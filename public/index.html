@@ -13,7 +13,7 @@
 <meta property="og:type" content="website">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..800&family=Inter+Tight:wght@600..800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/css/store.css">
 </head>
 <body>
@@ -35,11 +35,11 @@
 
     <nav class="store-nav-left" aria-label="Shop">
       <div class="nav-dropdown">
-        <button id="browseSets" aria-haspopup="true" aria-expanded="false" aria-controls="browseSetsMenu">
-          Browse Sets
+        <button id="browseSets" aria-expanded="false" aria-controls="browseSetsMenu">
+          <span><span class="browse-word">Browse </span>Sets</span>
           <svg class="i i-xs" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
         </button>
-        <div class="nav-dropdown-menu hidden" id="browseSetsMenu" role="menu">
+        <div class="nav-dropdown-menu hidden" id="browseSetsMenu">
           <input type="text" id="browseSetsSearch" class="menu-search" placeholder="Search sets" aria-label="Search sets">
           <div class="menu-list" id="browseSetsList"></div>
         </div>
@@ -61,14 +61,22 @@
         <span class="count" id="cartCount">0</span>
       </button>
       <div class="nav-dropdown mobile-nav-dropdown">
-        <button id="mobileNav" class="icon-btn" aria-haspopup="true" aria-expanded="false" aria-controls="mobileNavMenu" aria-label="Menu">
+        <button id="mobileNav" class="icon-btn" aria-expanded="false" aria-controls="mobileNavMenu" aria-label="Menu">
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
         </button>
-        <div class="nav-dropdown-menu hidden" id="mobileNavMenu" role="menu">
-          <a role="menuitem" href="#catalogue" id="mobileAllCards">All Cards</a>
-          <a role="menuitem" href="#catalogue" id="mobileLatestDrop">Latest Drop</a>
-          <a role="menuitem" href="/leftovers">Claim Sale Leftovers</a>
-          <a role="menuitem" href="/account">My Claims &amp; Orders</a>
+        <div class="nav-dropdown-menu hidden" id="mobileNavMenu">
+          <a href="#catalogue" id="mobileAllCards">All Cards</a>
+          <a href="#catalogue" id="mobileLatestDrop">Latest Drop</a>
+          <a href="/leftovers">Claim Sale Leftovers</a>
+          <a href="/account">My Claims &amp; Orders</a>
+          <!-- Narrow phones have no room for the Log In button in the bar, so it lives here. -->
+          <a href="#" id="mobileAccount" class="menu-account" hidden>Log In</a>
+          <div class="menu-divider" role="separator"></div>
+          <a href="#" data-track-order>Track My Order</a>
+          <a href="#" data-info="shipping">Shipping &amp; Pickup</a>
+          <a href="#" data-info="condition">Condition Guide</a>
+          <a href="#" data-info="faq">FAQ</a>
+          <a href="#" data-contact-link hidden>Message Us On Telegram</a>
         </div>
       </div>
     </div>
@@ -80,11 +88,11 @@
   <section class="hero">
     <div class="hero-copy">
       <div class="hero-chip" id="heroStock" hidden></div>
-      <h1>Vintage Pokémon Singles<br><em>Ready To Ship</em></h1>
-      <p>Hand-picked cards from every era, from $2.<br>Check out with PayNow and get your cards by tracked mailing.</p>
+      <h1>Vintage Pokémon Singles <br><em>Ready To Ship</em></h1>
+      <p>Hand-picked cards from every era, from $2. <br><span class="hero-more">Check out with PayNow and get your cards by tracked mailing.</span></p>
       <form class="hero-search" id="heroSearchForm" role="search">
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input id="heroSearch" type="search" placeholder="Search by card, set or artist" aria-label="Search cards" autocomplete="off">
+        <input id="heroSearch" type="search" placeholder="Search by card, set or artist" data-short-placeholder="Search cards or sets" aria-label="Search cards" autocomplete="off" enterkeyhint="search">
         <button type="submit">Search</button>
       </form>
       <div class="hero-links">
@@ -100,7 +108,7 @@
   <section class="features" aria-label="Why shop with us">
     <div class="feature">
       <span class="f-ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg></span>
-      <div><b>Cards From $2</b><span>Singles for every binder and budget</span></div>
+      <div><b>Cards From $2</b><span>Singles for every budget</span></div>
     </div>
     <div class="feature">
       <span class="f-ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="14" rx="2"/><path d="M2 10h20"/><path d="M16 15h2"/></svg></span>
@@ -108,7 +116,7 @@
     </div>
     <div class="feature">
       <span class="f-ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 4h14v12H1z"/><path d="M15 8h4l4 4v4h-8z"/><circle cx="5.5" cy="18.5" r="2"/><circle cx="18.5" cy="18.5" r="2"/></svg></span>
-      <div><b>Tracked Mailing</b><span>Every order is tracked and insured</span></div>
+      <div><b>Tracked Mailing</b><span>Every order is mailed with tracking</span></div>
     </div>
     <a class="feature feature-link" href="#" data-claim-link>
       <span class="f-ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg></span>
@@ -125,7 +133,10 @@
 
   <section class="rail-section hidden" id="newSection">
     <div class="rail-head">
-      <h2>Just Added</h2>
+      <div class="rail-title">
+        <h2>Just Added</h2>
+        <p>The newest cards in the shop.</p>
+      </div>
       <div class="rail-tools">
         <a href="#catalogue" id="newSeeAll">See All New Cards &rarr;</a>
         <div class="rail-arrows">
@@ -178,25 +189,27 @@
           <button class="close" id="facetsClose" aria-label="Close filters">&times;</button>
         </div>
         <div class="facets-body">
+          <p class="facet-none" id="facetNone" hidden>No filters apply to this search.</p>
           <section class="facet hidden" id="facetSaleWrap">
             <h4>Claim Sale</h4>
             <div class="facet-list" id="facetSale"></div>
           </section>
+          <!-- The grey placeholders are swapped for the real options once the cards load. -->
           <section class="facet">
             <h4>Price</h4>
-            <div class="chip-group" id="facetPrice"></div>
+            <div class="chip-group" id="facetPrice"><span class="sk-chip"></span><span class="sk-chip"></span><span class="sk-chip"></span></div>
           </section>
           <section class="facet" id="facetConditionWrap">
             <h4>Condition</h4>
-            <div class="chip-group" id="facetCondition"></div>
+            <div class="chip-group" id="facetCondition"><span class="sk-chip"></span><span class="sk-chip"></span><span class="sk-chip"></span></div>
           </section>
           <section class="facet">
             <h4>Variant</h4>
-            <div class="chip-group" id="facetVariant"></div>
+            <div class="chip-group" id="facetVariant"><span class="sk-chip"></span><span class="sk-chip"></span></div>
           </section>
           <section class="facet">
             <h4>Set</h4>
-            <div class="facet-list" id="facetSets"></div>
+            <div class="facet-list" id="facetSets"><span class="sk-row"></span><span class="sk-row"></span><span class="sk-row"></span><span class="sk-row"></span></div>
           </section>
         </div>
         <div class="facets-foot">
@@ -209,25 +222,36 @@
         <div class="toolbar">
           <label class="search">
             <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-            <input id="storeSearch" type="search" placeholder="Search by card, set or artist" aria-label="Search cards">
+            <input id="storeSearch" type="search" placeholder="Search by card, set or artist" data-short-placeholder="Search cards or sets" aria-label="Search cards" enterkeyhint="search" autocomplete="off">
           </label>
-          <button class="btn filters-btn" id="facetsOpen" type="button">
+          <button class="btn filters-btn" id="facetsOpen" type="button" aria-label="Filters">
             <svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M6 12h12M10 19h4"/></svg>
-            Filters<span class="filters-n" id="facetsCount" hidden></span>
+            <span class="filters-word">Filters</span><span class="filters-n" id="facetsCount" hidden></span>
           </button>
-          <span class="result-count" id="resultCount"></span>
-          <select id="storePrice" class="sort" aria-label="Sort by">
-            <option value="">Sort: Featured</option>
-            <option value="new">Newest first</option>
-            <option value="asc">Price: Low to high</option>
-            <option value="desc">Price: High to low</option>
-          </select>
+          <span class="result-count" id="resultCount" aria-live="polite"></span>
+          <!-- On phones the select shrinks to a square icon button; the native picker still opens on tap. -->
+          <span class="sort-wrap">
+            <svg class="i i-sm sort-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16M3 16l4 4 4-4"/><path d="M17 20V4M13 8l4-4 4 4"/></svg>
+            <select id="storePrice" class="sort" aria-label="Sort by">
+              <option value="new" selected>Sort: Newest first</option>
+              <option value="set">Sort: Set &amp; card number</option>
+              <option value="az">Sort: Name A–Z</option>
+              <option value="asc">Sort: Price, low to high</option>
+              <option value="desc">Sort: Price, high to low</option>
+            </select>
+          </span>
         </div>
         <div class="active-filters" id="activeFilters" hidden></div>
 
         <div class="grid" id="productGrid" aria-busy="true">
-          <div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>
-          <div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>
+          <div class="skeleton"><span class="sk-img"></span><span class="sk-line"></span><span class="sk-line"></span><span class="sk-line sk-short"></span><span class="sk-buy"><span class="sk-line"></span><span class="sk-btn"></span></span></div>
+          <div class="skeleton"><span class="sk-img"></span><span class="sk-line"></span><span class="sk-line"></span><span class="sk-line sk-short"></span><span class="sk-buy"><span class="sk-line"></span><span class="sk-btn"></span></span></div>
+          <div class="skeleton"><span class="sk-img"></span><span class="sk-line"></span><span class="sk-line"></span><span class="sk-line sk-short"></span><span class="sk-buy"><span class="sk-line"></span><span class="sk-btn"></span></span></div>
+          <div class="skeleton"><span class="sk-img"></span><span class="sk-line"></span><span class="sk-line"></span><span class="sk-line sk-short"></span><span class="sk-buy"><span class="sk-line"></span><span class="sk-btn"></span></span></div>
+          <div class="skeleton"><span class="sk-img"></span><span class="sk-line"></span><span class="sk-line"></span><span class="sk-line sk-short"></span><span class="sk-buy"><span class="sk-line"></span><span class="sk-btn"></span></span></div>
+          <div class="skeleton"><span class="sk-img"></span><span class="sk-line"></span><span class="sk-line"></span><span class="sk-line sk-short"></span><span class="sk-buy"><span class="sk-line"></span><span class="sk-btn"></span></span></div>
+          <div class="skeleton"><span class="sk-img"></span><span class="sk-line"></span><span class="sk-line"></span><span class="sk-line sk-short"></span><span class="sk-buy"><span class="sk-line"></span><span class="sk-btn"></span></span></div>
+          <div class="skeleton"><span class="sk-img"></span><span class="sk-line"></span><span class="sk-line"></span><span class="sk-line sk-short"></span><span class="sk-buy"><span class="sk-line"></span><span class="sk-btn"></span></span></div>
         </div>
         <div class="pagination" id="pagination"></div>
       </div>
@@ -258,6 +282,7 @@
       <div class="footer-social">
         <a class="social-btn" href="#" data-claim-link><svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg>Claim Sales</a>
         <a class="social-btn" href="#" data-main-link><svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg>Main Channel</a>
+        <a class="social-btn" href="#" data-contact-link hidden><svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>Message <span data-contact-handle>Us</span></span></a>
       </div>
     </div>
     <nav class="footer-col" aria-label="Shop">
@@ -269,18 +294,21 @@
     </nav>
     <nav class="footer-col" aria-label="Help">
       <h4>Help</h4>
-      <a href="#" id="conditionGuide">Condition Guide</a>
-      <a href="#" id="shippingInfo">Shipping &amp; Pickup</a>
-      <a href="#" id="trackOrder">Order Tracking</a>
+      <a href="#" id="trackOrder" data-track-order>Order Tracking</a>
+      <a href="#" id="shippingInfo" data-info="shipping">Shipping &amp; Pickup</a>
+      <a href="#" id="conditionGuide" data-info="condition">Condition Guide</a>
+      <a href="#" data-info="returns">Returns &amp; Refunds</a>
+      <a href="#" data-info="faq">FAQ</a>
     </nav>
-    <nav class="footer-col" aria-label="Seller">
-      <h4>Seller</h4>
-      <a href="/admin/login">Seller Login</a>
+    <nav class="footer-col" aria-label="About">
+      <h4>About</h4>
+      <a href="#" data-info="about">About Us</a>
+      <a href="#" data-contact-link hidden>Contact Us</a>
     </nav>
   </div>
   <div class="footer-base">
     <div class="footer-base-inner">
-      <span>&copy; <span id="year">2026</span> Crazed TCG. All rights reserved.</span>
+      <span>&copy; <span id="year">2026</span> Crazed TCG. All rights reserved. <a class="footer-seller" href="/admin/login">Seller Login</a></span>
       <span class="pay-badges" aria-label="Payment and delivery">
         <span class="pay-badge">PayNow</span><span class="pay-badge">Tracked Mailing</span>
       </span>
@@ -291,9 +319,9 @@
 
 <div class="overlay" id="overlay"></div>
 
-<aside class="drawer" id="cartDrawer" aria-label="Shopping cart">
+<div class="drawer" id="cartDrawer" role="dialog" aria-modal="true" aria-labelledby="cartTitle">
   <div class="panel-head">
-    <h3>Your Cart</h3>
+    <h3 id="cartTitle">Your Cart</h3>
     <div class="panel-head-actions">
       <button id="cartClearAll" class="remove hidden">Clear Cart</button>
       <button class="close" id="cartClose" aria-label="Close cart">&times;</button>
@@ -302,74 +330,96 @@
   <div class="cart-items" id="cartItems"></div>
   <div class="drawer-foot">
     <div class="summary"><span>Cards</span><span id="cartSubtotal">$0.00</span></div>
-    <div class="summary"><span>Tracked Mailing</span><span id="cartMailing">$0.00</span></div>
+    <div class="summary"><span id="cartMailingLabel">Tracked Mailing</span><span id="cartMailing">$0.00</span></div>
     <div class="summary total"><span>Total</span><span id="cartTotal">$0.00</span></div>
     <div class="small muted" id="cartHint"></div>
     <button class="checkout" id="checkoutOpen">Continue To Checkout</button>
   </div>
-</aside>
+</div>
 
 <div class="modal-bg" id="checkoutModal">
-  <div class="modal" style="width:min(680px,100%)">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="checkoutTitle" style="width:min(680px,100%)">
     <div class="panel-head">
       <div>
-        <h2>Checkout</h2>
-        <div class="small muted">Enter your details and place your order.</div>
+        <h2 id="checkoutTitle">Checkout</h2>
+        <div class="small muted">No payment yet. You'll see our PayNow details next.</div>
       </div>
       <button class="close modal-close" aria-label="Close">&times;</button>
     </div>
     <div class="panel-body">
       <div class="form-grid">
         <div><label for="buyerName">Name</label><input id="buyerName" placeholder="Your name" autocomplete="name"></div>
-        <div><label for="buyerTelegram">Telegram username</label><input id="buyerTelegram" placeholder="@username"></div>
+        <div><label for="buyerTelegram">Telegram username</label><input id="buyerTelegram" placeholder="@username" autocomplete="username" autocapitalize="off" spellcheck="false"></div>
         <div><label for="buyerEmail">Email (optional)</label><input id="buyerEmail" type="email" placeholder="you@example.com" autocomplete="email"></div>
-        <div><label for="buyerPhone">Phone number</label><input id="buyerPhone" type="tel" placeholder="For courier tracking" autocomplete="tel"></div>
-        <div>
-          <label for="buyerDelivery">Delivery</label>
-          <select id="buyerDelivery"><option>Tracked Mailing</option><option>Self-Pickup</option></select>
-        </div>
-        <div><label for="buyerPayment">Payment method</label><select id="buyerPayment"><option>PayNow</option></select></div>
+        <div><label for="buyerPhone" id="buyerPhoneLabel">Phone number</label><input id="buyerPhone" type="tel" placeholder="For courier tracking" autocomplete="tel"></div>
+        <!-- The radio cards drive the hidden select, which stays the value store.js reads. -->
+        <fieldset class="full delivery-field">
+          <legend>Delivery</legend>
+          <div class="delivery-opts">
+            <label class="delivery-opt is-on">
+              <input type="radio" name="deliveryChoice" value="Tracked Mailing" checked>
+              <span class="do-body"><span class="do-top"><b>Tracked Mailing</b><span class="do-price" id="deliveryMailPrice"></span></span><span class="do-note">SingPost tracked mail, tracking number on Telegram</span></span>
+            </label>
+            <label class="delivery-opt">
+              <input type="radio" name="deliveryChoice" value="Self-Pickup">
+              <span class="do-body"><span class="do-top"><b>Self-Pickup</b><span class="do-price">Free</span></span><span class="do-note" id="deliveryPickupNote">At a listed trade show, or by arrangement</span></span>
+            </label>
+          </div>
+          <select id="buyerDelivery" hidden tabindex="-1" aria-hidden="true"><option>Tracked Mailing</option><option>Self-Pickup</option></select>
+        </fieldset>
         <div class="full">
-          <label for="buyerAddress">Mailing address or pickup note</label>
-          <textarea id="buyerAddress" autocomplete="street-address"></textarea>
+          <label for="buyerAddress" id="buyerAddressLabel">Mailing address</label>
+          <textarea id="buyerAddress" autocomplete="street-address" placeholder="Blk 123 Example St, #04-56, Singapore 123456"></textarea>
         </div>
         <div class="full notice warn hidden" id="selfPickupHint"></div>
+        <div class="full pay-method">
+          <svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="14" rx="2"/><path d="M2 10h20"/><path d="M16 15h2"/></svg>
+          <span><b>Payment:</b> Pay by PayNow after placing your order</span>
+        </div>
       </div>
     </div>
     <div class="checkout-foot">
       <div class="promo-row">
-        <input id="promoInput" placeholder="Promo code" style="text-transform:uppercase">
+        <input id="promoInput" placeholder="Promo code" aria-label="Promo code" autocomplete="off" autocapitalize="characters" spellcheck="false" style="text-transform:uppercase">
         <button class="btn" id="promoApply" type="button">Apply</button>
       </div>
       <div class="small" id="promoMessage"></div>
+      <div class="summary"><span><span id="checkoutCardsLabel">0 cards</span> <button type="button" class="link-btn edit-cart" id="checkoutEditCart">Edit Cart</button></span><span id="checkoutSubtotal">$0.00</span></div>
+      <div class="summary"><span id="checkoutDeliveryLabel">Tracked Mailing</span><span id="checkoutFee">$0.00</span></div>
       <div class="summary" id="promoDiscountRow" style="display:none"><span>Discount</span><span id="checkoutDiscount">$0.00</span></div>
       <div class="summary total"><span>Order total</span><span id="checkoutTotal">$0.00</span></div>
-      <div id="checkoutError" class="notice error hidden" style="margin-top:12px"></div>
+      <div id="checkoutError" class="notice error hidden" role="alert" style="margin-top:12px"></div>
       <button class="checkout" id="submitOrder">Place Order</button>
       <div class="trust-badges">
-        <span><svg class="i i-xs" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Secure PayNow checkout</span>
-        <span><svg class="i i-xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 4h14v12H1z"/><path d="M15 8h4l4 4v4h-8z"/><circle cx="5.5" cy="18.5" r="2"/><circle cx="18.5" cy="18.5" r="2"/></svg>Tracked &amp; Insured Mailing</span>
+        <span><svg class="i i-xs" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Cards held for you while you pay</span>
+        <span><svg class="i i-xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 4h14v12H1z"/><path d="M15 8h4l4 4v4h-8z"/><circle cx="5.5" cy="18.5" r="2"/><circle cx="18.5" cy="18.5" r="2"/></svg>SingPost Tracked Mail</span>
       </div>
+      <p class="checkout-help" data-contact-wrap hidden>Questions? <a href="#" data-contact-link>Message <span data-contact-handle>us</span> on Telegram</a></p>
     </div>
   </div>
 </div>
 
 <div class="modal-bg" id="quickViewModal">
-  <div class="modal" style="width:min(760px,100%)">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="quickViewTitle" style="width:min(760px,100%)">
     <div class="panel-head">
       <h2 id="quickViewTitle"></h2>
-      <button class="close modal-close" aria-label="Close">&times;</button>
+      <div class="panel-head-actions">
+        <button class="close qv-share" id="quickViewShare" type="button" aria-label="Share this card" title="Share this card">
+          <svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>
+        </button>
+        <button class="close modal-close" aria-label="Close">&times;</button>
+      </div>
     </div>
     <div class="panel-body" id="quickViewBody"></div>
   </div>
 </div>
 
-<div class="modal-bg" id="confirmationModal">
-  <div class="modal" style="width:min(620px,100%)">
+<div class="modal-bg" id="confirmationModal" data-sticky>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="confirmationTitle" style="width:min(620px,100%)">
     <div class="panel-head">
       <div>
-        <h2>Order Confirmed</h2>
-        <div class="small muted">Your cards are reserved.</div>
+        <h2 id="confirmationTitle">Order Placed</h2>
+        <div class="small muted" id="confirmationSub">Pay to confirm your order.</div>
       </div>
       <button class="close modal-close" aria-label="Close">&times;</button>
     </div>
@@ -378,10 +428,10 @@
 </div>
 
 <div class="modal-bg" id="trackModal">
-  <div class="modal" style="width:min(560px,100%)">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="trackTitle" style="width:min(560px,100%)">
     <div class="panel-head">
       <div>
-        <h2>Track Your Order</h2>
+        <h2 id="trackTitle">Track Your Order</h2>
         <div class="small muted">Enter your order ID and the Telegram username or email you checked out with.</div>
       </div>
       <button class="close modal-close" aria-label="Close">&times;</button>
@@ -391,18 +441,19 @@
         <div><label for="trackId">Order ID</label><input id="trackId" placeholder="CTCG-1234"></div>
         <div><label for="trackContact">Telegram or email</label><input id="trackContact" placeholder="@username or you@example.com"></div>
       </div>
-      <div id="trackError" class="notice error hidden" style="margin-top:12px"></div>
+      <div id="trackError" class="notice error hidden" role="alert" style="margin-top:12px"></div>
       <button class="checkout" id="trackSubmit">Look Up Order</button>
+      <button class="btn hidden" id="trackLastOrder" type="button" style="width:100%;margin-top:10px">Show My Last Order</button>
       <div id="trackResult" style="margin-top:16px"></div>
     </div>
   </div>
 </div>
 
 <div class="modal-bg" id="accountModal">
-  <div class="modal" style="width:min(560px,100%)">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="accountTitle" style="width:min(560px,100%)">
     <div class="panel-head">
       <div>
-        <h2>Your Account</h2>
+        <h2 id="accountTitle">Your Account</h2>
         <div class="small muted">Log in with Telegram to see your claims and orders, and use referral codes.</div>
       </div>
       <button class="close modal-close" aria-label="Close">&times;</button>
@@ -412,7 +463,7 @@
 </div>
 
 <div class="modal-bg" id="infoModal">
-  <div class="modal" style="width:min(560px,100%)">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="infoTitle" style="width:min(560px,100%)">
     <div class="panel-head">
       <h2 id="infoTitle"></h2>
       <button class="close modal-close" aria-label="Close">&times;</button>
@@ -428,12 +479,38 @@
 <div class="added-pop" id="addedNotice" role="status" aria-live="polite" hidden></div>
 
 <div class="cart-bar" id="cartBar" hidden>
-  <div class="cart-bar-info"><b id="cartBarCount">0 cards</b><span id="cartBarTotal">$0.00</span></div>
+  <div class="cart-bar-info" role="status" aria-live="polite"><b id="cartBarCount">0 cards</b><span id="cartBarTotal">$0.00</span></div>
   <button class="cart-bar-btn" id="cartBarOpen" type="button">View Cart</button>
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "OnlineStore",
+      "@id": "https://crazedtcg.com/#store",
+      "name": "Crazed TCG",
+      "url": "https://crazedtcg.com/",
+      "logo": "https://crazedtcg.com/img/logo.jpg",
+      "description": "Vintage Pokémon singles from $2. PayNow checkout, Tracked Mailing and live claim sales on Telegram."
+    },
+    {
+      "@type": "WebSite",
+      "name": "Crazed TCG",
+      "url": "https://crazedtcg.com/",
+      "publisher": { "@id": "https://crazedtcg.com/#store" },
+      "potentialAction": {
+        "@type": "SearchAction",
+        "target": "https://crazedtcg.com/?q={search_term_string}",
+        "query-input": "required name=search_term_string"
+      }
+    }
+  ]
+}
+</script>
 <script src="/js/store.js"></script>
 </body>
 </html>

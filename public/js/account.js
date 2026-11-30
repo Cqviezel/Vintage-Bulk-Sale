@@ -33,6 +33,8 @@ const ICONS = {
   package: '<path d="M21 8a2 2 0 0 0-1-1.7l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.7l7 4a2 2 0 0 0 2 0l7-4a2 2 0 0 0 1-1.7z"/><path d="M3.3 7 12 12l8.7-5"/><path d="M12 22V12"/>',
   lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>',
+  help: '<circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
+  chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-5A8 8 0 1 1 21 12z"/>',
 };
 const icon = (name, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
 
@@ -49,6 +51,13 @@ const STATUS = {
 };
 const statusOf = (s) => STATUS[s] || { label: s, step: s, cls: '', group: 'progress' };
 const badge = (s) => `<span class="badge ${statusOf(s).cls}">${esc(statusOf(s).label)}</span>`;
+
+/* How long mailing takes once payment is confirmed. Kept in one place so every
+   status line quotes the same promise. */
+const MAIL_DAYS = '2⁠–⁠3 working days'; // word joiners keep "2–3" on one line
+const isPickup = (o) => /pick-?up/i.test(o.delivery || '');
+// Claim sale bills can be held so several sales go out in one parcel.
+const isHeld = (o) => /^hold/i.test(o.delivery || '');
 
 const fmtDate = (s, long) => {
   const d = new Date(String(s || '').replace(' ', 'T') + 'Z');
@@ -94,6 +103,22 @@ function telegramUrl() {
   if (/^https?:\/\//i.test(v)) return v;
   return `https://t.me/${encodeURIComponent(v.replace(/^@/, ''))}`;
 }
+/** The seller's contact handle as a t.me link, or "us" when none is set. Used in
+    payment copy that has to work for both claim sale and web store orders. */
+function contactLink() {
+  const user = String(state.settings.contactTelegram || '').trim().replace(/^@/, '');
+  if (!user) return 'us';
+  return `<a href="https://t.me/${esc(encodeURIComponent(user))}" target="_blank" rel="noopener">@${esc(user)}</a>`;
+}
+/** A t.me link that opens a chat with the seller, optionally with a message typed in
+    for the buyer. Empty when no contact handle is set, so callers can hide the link. */
+function contactUrl(text) {
+  const user = String(state.settings.contactTelegram || '').trim().replace(/^@/, '');
+  if (!user) return '';
+  return `https://t.me/${encodeURIComponent(user)}${text ? `?text=${encodeURIComponent(text)}` : ''}`;
+}
+/** Only http(s) links are shown as tracking links. */
+const safeUrl = (u) => (/^https?:\/\//i.test(String(u || '').trim()) ? String(u).trim() : '');
 
 /* ---------------------------------------------------------- derived data --- */
 
@@ -153,8 +178,8 @@ function emptyState(ico, title, text, withActions = true) {
       ${
         withActions
           ? `<div class="actions">
-              <a class="btn btn-primary" href="/">${icon('bag', 'i-sm')}Shop the store</a>
-              ${tg ? `<a class="btn btn-secondary" href="${esc(tg)}" target="_blank" rel="noopener">${icon('send', 'i-sm')}Claim sale channel</a>` : ''}
+              <a class="btn btn-primary" href="/">${icon('bag', 'i-sm')}Shop The Store</a>
+              ${tg ? `<a class="btn btn-secondary" href="${esc(tg)}" target="_blank" rel="noopener">${icon('send', 'i-sm')}Claim Sale Channel</a>` : ''}
             </div>`
           : ''
       }
@@ -162,9 +187,8 @@ function emptyState(ico, title, text, withActions = true) {
 }
 
 function tracker(status) {
-  if (status === 'cancelled') {
-    return '<div class="cancel-note">This order was cancelled, and its cards have gone back into the store.</div>';
-  }
+  // A cancelled order has no progress to show; statusNote() explains what happened.
+  if (status === 'cancelled') return '';
   const at = FLOW.indexOf(status);
   return `<div class="tracker">${FLOW.map((s, i) => {
     const done = i <= at;
@@ -173,6 +197,114 @@ function tracker(status) {
         <div class="t-label">${esc(statusOf(s).step)}</div>
       </div>`;
   }).join('')}</div>`;
+}
+
+/** The order's status in plain words, what happens next, its tracking number when we
+    have one, and a way to ask us about it. Headlines match the storefront's Order
+    Tracking so buyers see the same words in both places. */
+function statusNote(o) {
+  const contact = contactLink();
+  const pickup = isPickup(o);
+  const held = isHeld(o);
+  const heldText = 'so they can go out in one parcel with your later claims';
+  const mins = Number(state.settings.reservation) || 0;
+  const paynow = String(state.settings.paynow || '').trim();
+  const trackNo = String(o.trackingNumber || '').trim();
+  const trackUrl = safeUrl(o.trackingUrl);
+
+  let ico = 'checkCircle';
+  let tone = '';
+  let title = statusOf(o.status).label;
+  let text = '';
+  let steps = '';
+  switch (o.status) {
+    case 'awaiting payment':
+      ico = 'wallet';
+      tone = 'warn';
+      title = 'Waiting for your payment';
+      text = "We haven't received your payment for this order yet.";
+      steps = `<ol class="sn-steps">
+          <li>Pay <b>${money(o.total)}</b> by PayNow with reference <b>${esc(o.id)}</b>, then send the payment screenshot to ${contact} on Telegram.${
+            paynow ? `<span class="pay-note">${esc(paynow)}</span>` : ''
+          }</li>
+          <li>We confirm your payment and mark the order paid here.</li>
+          <li>${
+            pickup
+              ? 'We message you on Telegram to arrange pickup.'
+              : held
+                ? `We hold your cards ${heldText}.`
+                : `We mail it by SingPost tracked mail within ${MAIL_DAYS}, and send you the tracking number on Telegram.`
+          }</li>
+        </ol>`;
+      break;
+    case 'paid':
+      ico = 'wallet';
+      title = held ? 'Paid — on hold' : "Paid — we're packing it";
+      text = pickup
+        ? "We've confirmed your payment. We'll message you on Telegram to arrange pickup."
+        : held
+          ? `We've confirmed your payment. Your cards are on hold ${heldText}.`
+          : `We've confirmed your payment. Your order will be mailed by SingPost tracked mail within ${MAIL_DAYS}, and we'll send the tracking number on Telegram.`;
+      break;
+    case 'packed':
+      ico = 'package';
+      title = pickup ? 'Packed — ready for pickup' : held ? 'Packed — on hold' : 'Packed — mailing soon';
+      text = pickup
+        ? "Your cards are packed. We'll message you on Telegram to arrange pickup."
+        : held
+          ? `Your cards are packed and on hold ${heldText}.`
+          : "Your cards are packed and will go out by SingPost tracked mail shortly. We'll send the tracking number on Telegram.";
+      break;
+    case 'mailed':
+      ico = 'truck';
+      title = 'Mailed by SingPost tracked mail';
+      text = `Your parcel is on its way. ${
+        trackNo ? 'Use the tracking number below to follow it.' : "We've sent the tracking number on Telegram."
+      } Not arrived? Message ${contact} with your order ID and we'll trace it with SingPost.`;
+      break;
+    case 'completed':
+      title = 'Completed';
+      text = pickup
+        ? 'Your cards have been collected. Enjoy them!'
+        : `Your cards have been delivered. If a card arrived damaged or not as described, message ${contact} within 48 hours of delivery with photos for a refund or replacement.`;
+      break;
+    case 'cancelled':
+      ico = 'alert';
+      tone = 'bad';
+      title = 'Cancelled';
+      text = `This order was cancelled and its cards have gone back on sale. Store orders are cancelled automatically when payment isn't confirmed within ${
+        mins ? `${plural(mins, 'minute')} of ordering` : 'the payment window'
+      }. If you paid after it was cancelled, message ${contact} with the order ID and we'll refund you in full.`;
+      break;
+  }
+
+  const tracking =
+    trackNo || trackUrl
+      ? `<div class="sn-track">
+          ${trackNo ? `<div class="sn-track-no"><span>Tracking number</span><b>${esc(trackNo)}</b></div>` : ''}
+          <div class="sn-track-actions">
+            ${trackNo ? `<button type="button" class="btn btn-secondary btn-sm" data-copy="${esc(trackNo)}">Copy</button>` : ''}
+            ${trackUrl ? `<a class="btn btn-secondary btn-sm" href="${esc(trackUrl)}" target="_blank" rel="noopener">Track Parcel${icon('external', 'i-sm')}</a>` : ''}
+          </div>
+        </div>`
+      : '';
+  const ask = contactUrl(`Hi! I have a question about order ${o.id}.`);
+
+  return `
+    <div class="status-note ${tone}">
+      <div class="sn-head">
+        <span class="sn-ico">${icon(ico)}</span>
+        <div><b>${esc(title)}</b><p>${text}</p></div>
+      </div>
+      ${steps}
+      ${tracking}
+      ${
+        ask
+          ? `<div class="sn-foot">Questions about this order?
+              <a class="link" href="${esc(ask)}" target="_blank" rel="noopener">${icon('chat', 'i-sm')}Message Us On Telegram</a></div>`
+          : ''
+      }
+    </div>`;
 }
 
 function orderDetail(o) {
@@ -187,15 +319,11 @@ function orderDetail(o) {
         </div>`;
     })
     .join('');
-  const contact = state.settings.contactTelegram;
-  const pay =
-    o.status === 'awaiting payment'
-      ? `<div class="pay"><b>Payment due.</b> We've sent your invoice on Telegram${contact ? ` from ${esc(contact)}` : ''}. Pay by PayNow, and we'll mark it as paid here.</div>`
-      : '';
   return `
     <div class="detail">
       <div>
         ${tracker(o.status)}
+        ${statusNote(o)}
         <div class="lines">${lines}</div>
       </div>
       <aside class="summary">
@@ -206,7 +334,6 @@ function orderDetail(o) {
         ${o.discount ? `<div class="s-row"><span>Discount${o.promoCode ? ` (${esc(o.promoCode)})` : ''}</span><span class="num">−${money(o.discount)}</span></div>` : ''}
         ${o.fee ? `<div class="s-row"><span>Mailing</span><span class="num">${money(o.fee)}</span></div>` : ''}
         <div class="s-row total"><span>Total</span><span class="num">${money(o.total)}</span></div>
-        ${pay}
       </aside>
     </div>`;
 }
@@ -224,17 +351,16 @@ function viewOverview() {
   const items = claimedItems();
   const recent = state.orders.slice(0, 5);
   const tg = telegramUrl();
-  const contact = state.settings.contactTelegram;
 
   return `
     <div class="page-head">
       <div>
-        <h1>Welcome back, ${esc(c.firstName || handle(c))}</h1>
+        <h1 tabindex="-1">Welcome Back, ${esc(c.firstName || handle(c))}</h1>
         <p>Track your Telegram claims and store orders, or shop new cards any time.</p>
       </div>
       <div class="actions">
-        ${tg ? `<a class="btn btn-secondary" href="${esc(tg)}" target="_blank" rel="noopener">${icon('send', 'i-sm')}Claim sale channel</a>` : ''}
-        <a class="btn btn-primary" href="/">${icon('bag', 'i-sm')}Shop the store</a>
+        ${tg ? `<a class="btn btn-secondary" href="${esc(tg)}" target="_blank" rel="noopener">${icon('send', 'i-sm')}Claim Sale Channel</a>` : ''}
+        <a class="btn btn-primary" href="/">${icon('bag', 'i-sm')}Shop The Store</a>
       </div>
     </div>
 
@@ -243,8 +369,8 @@ function viewOverview() {
         ? `<div class="alert">
             <div class="ico">${icon('wallet')}</div>
             <div class="txt"><b>${money(s.owed)} due across ${plural(s.owingCount, 'order')}.</b>
-              Your invoice is on Telegram${contact ? ` from ${esc(contact)}` : ''}. Pay by PayNow to secure your cards.</div>
-            <a class="btn btn-secondary" href="#orders">View orders</a>
+              Pay each order by PayNow with its order ID as the reference, then send the payment screenshot to ${contactLink()} on Telegram to secure your cards.</div>
+            <a class="btn btn-secondary" href="#orders">View Orders</a>
           </div>`
         : ''
     }
@@ -275,8 +401,8 @@ function viewOverview() {
     <div class="cols">
       <section class="panel">
         <div class="panel-head">
-          <div><h3>Recent claims</h3><p>Your latest cards from Telegram and the store</p></div>
-          ${items.length ? `<a class="link" href="#claims">View all ${icon('arrow', 'i-sm')}</a>` : ''}
+          <div><h3>Recent Claims</h3><p>Your latest cards from Telegram and the store</p></div>
+          ${items.length ? `<a class="link" href="#claims">View All ${icon('arrow', 'i-sm')}</a>` : ''}
         </div>
         ${
           items.length
@@ -287,7 +413,7 @@ function viewOverview() {
 
       <div class="stack">
         <section class="panel">
-          <div class="panel-head"><div><h3>Order activity</h3></div>${recent.length ? `<a class="link" href="#orders">All orders</a>` : ''}</div>
+          <div class="panel-head"><div><h3>Order Activity</h3></div>${recent.length ? `<a class="link" href="#orders">All Orders</a>` : ''}</div>
           ${
             recent.length
               ? `<ul class="activity">${recent
@@ -305,9 +431,9 @@ function viewOverview() {
 
         <section class="promo">
           <div class="eyebrow">Online store · Open 24/7</div>
-          <h3>Shop between claim sales</h3>
-          <p>Browse our full range of vintage singles any time. Same PayNow payment and Tracked Mailing as our Telegram sales.</p>
-          <a class="btn" href="/">Browse the store ${icon('arrow', 'i-sm')}</a>
+          <h3>Shop Between Claim Sales</h3>
+          <p>Browse our full range of vintage singles any time. Same PayNow payment and SingPost tracked mail as our Telegram sales.</p>
+          <a class="btn" href="/">Browse The Store ${icon('arrow', 'i-sm')}</a>
           <img src="${esc(window.CTCG_LOGO)}" alt="">
         </section>
       </div>
@@ -316,8 +442,8 @@ function viewOverview() {
 
 const CLAIM_FILTERS = [
   ['all', 'All'],
-  ['topay', 'To pay'],
-  ['progress', 'In progress'],
+  ['topay', 'To Pay'],
+  ['progress', 'In Progress'],
   ['done', 'Completed'],
 ];
 
@@ -330,8 +456,7 @@ function filteredClaims() {
   });
 }
 
-function claimsGridHtml() {
-  const list = filteredClaims();
+function claimsGridHtml(list = filteredClaims()) {
   if (list.length) return `<div class="grid">${list.map(cardTile).join('')}</div>`;
   if (!claimedItems().length) {
     return `<div class="panel">${emptyState('layers', 'No claims yet', 'Cards you win in a Telegram claim sale, or buy from the store, will show up here.')}</div>`;
@@ -344,7 +469,7 @@ function viewClaims() {
   const count = (g) => (g === 'all' ? all.length : all.filter((i) => statusOf(i.order.status).group === g).length);
   return `
     <div class="page-head">
-      <div><h1>My claims</h1><p>Every card you've claimed or bought, and its current status.</p></div>
+      <div><h1 tabindex="-1">My Claims</h1><p>Every card you've claimed or bought, and its current status.</p></div>
     </div>
     <div class="toolbar">
       <div class="seg" role="tablist">
@@ -354,6 +479,7 @@ function viewClaims() {
       </div>
       <label class="search">${icon('search')}<input id="claimSearch" type="search" placeholder="Search cards, sets or order IDs" value="${esc(state.claimQuery)}" aria-label="Search claims"></label>
     </div>
+    <div class="sr-only" id="claimStatus" role="status"></div>
     <div id="claimGrid">${claimsGridHtml()}</div>`;
 }
 
@@ -362,23 +488,27 @@ function viewOrders() {
     .map((o) => {
       const open = state.openOrders.has(o.id);
       return `
-        <tr class="order-row ${open ? 'open' : ''}" data-toggle-order="${esc(o.id)}" aria-expanded="${open}">
+        <tr class="order-row ${open ? 'open' : ''}" data-toggle-order="${esc(o.id)}">
           <td><span class="oid">${esc(o.id)}</span></td>
           <td class="hide-xs muted">${esc(fmtDate(o.createdAt))}</td>
           <td class="hide-sm">${thumbs(o.items)}</td>
           <td class="hide-sm muted">${esc(o.delivery || '—')}</td>
           <td>${badge(o.status)}</td>
           <td class="r num"><b>${money(o.total)}</b></td>
-          <td class="r" style="width:44px"><span class="row-btn" aria-hidden="true">${icon('chevron', 'i-sm')}</span></td>
+          <td class="r c-btn"><button type="button" class="row-btn" data-toggle-order="${esc(o.id)}" aria-expanded="${open}" aria-label="Details for order ${esc(o.id)}">${icon('chevron', 'i-sm')}</button></td>
         </tr>
         ${open ? `<tr class="detail-row"><td colspan="7">${orderDetail(o)}</td></tr>` : ''}`;
     })
     .join('');
 
+  const ask = contactUrl();
   return `
     <div class="page-head">
-      <div><h1>Orders</h1><p>Check payment, packing and delivery for each order. Tap an order to see its details.</p></div>
-      <div class="actions"><a class="btn btn-secondary" href="/">${icon('bag', 'i-sm')}Shop the store</a></div>
+      <div><h1 tabindex="-1">Orders</h1><p>Check payment, packing and delivery for each order. Tap an order to see its details.</p></div>
+      <div class="actions">
+        ${ask ? `<a class="btn btn-secondary" href="${esc(ask)}" target="_blank" rel="noopener">${icon('chat', 'i-sm')}Message Us On Telegram</a>` : ''}
+        <a class="btn btn-secondary" href="/">${icon('bag', 'i-sm')}Shop The Store</a>
+      </div>
     </div>
     <section class="panel">
       ${
@@ -386,7 +516,7 @@ function viewOrders() {
           ? `<table class="table">
               <thead><tr>
                 <th>Order</th><th class="hide-xs">Placed</th><th class="hide-sm">Items</th><th class="hide-sm">Delivery</th>
-                <th>Status</th><th class="r">Total</th><th></th>
+                <th>Status</th><th class="r">Total</th><th><span class="sr-only">Details</span></th>
               </tr></thead>
               <tbody>${rows}</tbody>
             </table>`
@@ -398,9 +528,10 @@ function viewOrders() {
 function viewProfile() {
   const c = state.customer;
   const s = stats();
+  const ask = contactUrl();
   return `
     <div class="page-head">
-      <div><h1>Profile</h1><p>Your account details and how claims work.</p></div>
+      <div><h1 tabindex="-1">Profile</h1><p>Your account details and how claims work.</p></div>
     </div>
     <div class="cols">
       <div class="stack">
@@ -420,26 +551,36 @@ function viewProfile() {
           </dl>
         </section>
         <section class="panel">
-          <div class="panel-head"><div><h3>How claims work</h3></div></div>
+          <div class="panel-head"><div><h3>How Claims Work</h3></div></div>
           <ol class="steps">
-            <li><div><b>Claim a card</b><span>Reply "claim" on any card during a Telegram claim sale.</span></div></li>
-            <li><div><b>Get your invoice</b><span>We send your total on Telegram, and the card appears under My claims.</span></div></li>
-            <li><div><b>Pay by PayNow</b><span>Once we confirm your payment, your order is marked as Paid.</span></div></li>
-            <li><div><b>Packed and mailed</b><span>Track each step on the Orders page until your cards arrive.</span></div></li>
+            <li><div><b>Claim A Card</b><span>Reply "claim" on any card during a Telegram claim sale.</span></div></li>
+            <li><div><b>Get Your Invoice</b><span>We send your total on Telegram, and the card appears under My Claims.</span></div></li>
+            <li><div><b>Pay By PayNow</b><span>Send the payment screenshot to ${contactLink()} on Telegram. Once we've confirmed your payment, we mark the order paid.</span></div></li>
+            <li><div><b>Packed And Mailed</b><span>We mail your cards by SingPost tracked mail within ${MAIL_DAYS} and send the tracking number on Telegram. Follow each step on the Orders page.</span></div></li>
           </ol>
           ${c.username ? '' : '<div class="tip">Tip: Set a Telegram username so we can link claims under your handle to this account.</div>'}
         </section>
       </div>
-      <section class="panel">
-        <div class="panel-head"><div><h3>Logged in</h3><p>You're logged in with Telegram on this device.</p></div></div>
-        <div class="panel-body"><button class="btn btn-secondary btn-block" id="logoutBtn">${icon('logout', 'i-sm')}Log out</button></div>
-      </section>
+      <div class="stack">
+        ${
+          ask
+            ? `<section class="panel">
+                <div class="panel-head"><div><h3>Need Help?</h3><p>Questions about a claim, payment or delivery? Ask us on Telegram.</p></div></div>
+                <div class="panel-body"><a class="btn btn-secondary btn-block" href="${esc(ask)}" target="_blank" rel="noopener">${icon('chat', 'i-sm')}Message Us On Telegram</a></div>
+              </section>`
+            : ''
+        }
+        <section class="panel">
+          <div class="panel-head"><div><h3>Logged In</h3><p>You're logged in with Telegram on this device.</p></div></div>
+          <div class="panel-body"><button class="btn btn-secondary btn-block" id="logoutBtn">${icon('logout', 'i-sm')}Log Out</button></div>
+        </section>
+      </div>
     </div>`;
 }
 
 const VIEWS = {
   overview: { title: 'Overview', render: viewOverview },
-  claims: { title: 'My claims', render: viewClaims },
+  claims: { title: 'My Claims', render: viewClaims },
   orders: { title: 'Orders', render: viewOrders },
   profile: { title: 'Profile', render: viewProfile },
 };
@@ -449,6 +590,7 @@ const VIEWS = {
 function shellHtml() {
   const c = state.customer;
   const tg = telegramUrl();
+  const ask = contactUrl();
   const nav = (key, ico, label, extra = '') =>
     `<a href="#${key}" data-view="${key}">${icon(ico)}${label}${extra}</a>`;
   return `
@@ -462,14 +604,19 @@ function shellHtml() {
           <div class="nav-group">
             <div class="nav-label">Account</div>
             ${nav('overview', 'dashboard', 'Overview')}
-            ${nav('claims', 'layers', 'My claims', `<span class="count" id="claimCount">${claimedItems().length}</span>`)}
+            ${nav('claims', 'layers', 'My Claims', `<span class="count" id="claimCount">${claimedItems().length}</span>`)}
             ${nav('orders', 'receipt', 'Orders', `<span class="count">${state.orders.length}</span>`)}
             ${nav('profile', 'user', 'Profile')}
           </div>
           <div class="nav-group">
             <div class="nav-label">Shop</div>
-            <a href="/">${icon('bag')}Online store<span class="live-dot">Open</span></a>
-            ${tg ? `<a href="${esc(tg)}" target="_blank" rel="noopener">${icon('send')}Claim sale channel<span class="ext">${icon('external', 'i-sm')}</span></a>` : ''}
+            <a href="/">${icon('bag')}Online Store<span class="live-dot">Open</span></a>
+            ${tg ? `<a href="${esc(tg)}" target="_blank" rel="noopener">${icon('send')}Claim Sale Channel<span class="ext">${icon('external', 'i-sm')}</span></a>` : ''}
+          </div>
+          <div class="nav-group">
+            <div class="nav-label">Help</div>
+            ${ask ? `<a href="${esc(ask)}" target="_blank" rel="noopener">${icon('chat')}Message Us<span class="ext">${icon('external', 'i-sm')}</span></a>` : ''}
+            <a href="/#faq" title="Answers about payment, shipping, returns and card condition">${icon('help')}Shipping, Returns &amp; FAQ</a>
           </div>
         </nav>
         <div class="side-foot">
@@ -482,8 +629,8 @@ function shellHtml() {
       <div class="scrim" id="scrim"></div>
       <div class="main">
         <header class="topbar">
-          <button class="menu-btn" id="menuBtn" aria-label="Open menu">${icon('menu')}</button>
-          <div class="crumbs"><span>My account</span><span>/</span><b id="crumb">Overview</b></div>
+          <button class="menu-btn" id="menuBtn" aria-label="Open menu" aria-controls="side" aria-expanded="false">${icon('menu')}</button>
+          <div class="crumbs"><span>My Account</span><span>/</span><b id="crumb">Overview</b></div>
           <a class="btn btn-ghost hide-xs" href="/">${icon('bag', 'i-sm')}Store</a>
         </header>
         <main class="content" id="content"></main>
@@ -516,12 +663,12 @@ function gateHtml(botId) {
       <section class="gate-form">
         <div class="gate-col">
           <div class="gate-card">
-            <div class="eyebrow">${icon('user')}My account</div>
-            <h1>Welcome to Crazed TCG</h1>
+            <div class="eyebrow">${icon('user')}My Account</div>
+            <h1>Welcome To Crazed TCG</h1>
             <p class="sub">Log in with the Telegram account you use for claims, and we'll show all your cards and orders here.</p>
-            <a class="btn btn-lg btn-block btn-tg" id="gateLogin" href="${botId ? esc(loginUrl(botId)) : '#'}">${icon('send')}Log in with Telegram</a>
+            <a class="btn btn-lg btn-block btn-tg" id="gateLogin" href="${botId ? esc(loginUrl(botId)) : '#'}">${icon('send')}Log In With Telegram</a>
             <div class="divider">Or</div>
-            <a class="btn btn-lg btn-block btn-secondary" href="/">${icon('bag', 'i-sm')}Just browsing? Shop the store</a>
+            <a class="btn btn-lg btn-block btn-secondary" href="/">${icon('bag', 'i-sm')}Just Browsing? Shop The Store</a>
             <p class="fine">${icon('lock')}We never share your Telegram details.</p>
           </div>
           <p class="gate-help" id="gateHelp" hidden></p>
@@ -569,9 +716,22 @@ function render() {
   setMenu(false);
 }
 
+/** Opens or closes the phone side menu. Focus moves into the menu when it opens
+    and back to the menu button when it closes, so keyboard users don't get lost. */
 function setMenu(open) {
-  $('#side').classList.toggle('open', open);
+  const side = $('#side');
+  const menuBtn = $('#menuBtn');
+  const wasOpen = side.classList.contains('open');
+  side.classList.toggle('open', open);
   $('#scrim').classList.toggle('open', open);
+  menuBtn.setAttribute('aria-expanded', String(open));
+  if (open && !wasOpen) {
+    const first = side.querySelector('a');
+    if (first) first.focus();
+  } else if (!open && wasOpen) {
+    const active = document.activeElement;
+    if (!active || active === document.body || side.contains(active)) menuBtn.focus();
+  }
 }
 
 function bindShell() {
@@ -579,15 +739,38 @@ function bindShell() {
   window.addEventListener('hashchange', () => {
     render();
     window.scrollTo(0, 0);
+    // render() replaces the whole view, so move focus to its heading; screen readers
+    // then announce the new page instead of losing focus to the document.
+    const h1 = $('#content h1');
+    if (h1) h1.focus({ preventScroll: true });
   });
   $('#menuBtn').onclick = () => setMenu(true);
   $('#scrim').onclick = () => setMenu(false);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && $('#side').classList.contains('open')) setMenu(false);
+  });
 
   app.addEventListener('click', async (e) => {
+    // Close the phone menu on any menu link, including the view already showing
+    // (that one fires no hashchange, so render() wouldn't close it).
+    if (e.target.closest('#side a')) setMenu(false);
+    const copy = e.target.closest('[data-copy]');
+    if (copy) {
+      try {
+        await navigator.clipboard.writeText(copy.dataset.copy);
+        toast('Tracking number copied.');
+      } catch {
+        toast(`Tracking number: ${copy.dataset.copy}`);
+      }
+      return;
+    }
     const f = e.target.closest('[data-filter]');
     if (f) {
       state.claimFilter = f.dataset.filter;
       render();
+      // render() replaced the filter buttons; keep focus on the one just chosen.
+      const chosen = [...document.querySelectorAll('#content [data-filter]')].find((b) => b.dataset.filter === state.claimFilter);
+      if (chosen) chosen.focus();
       return;
     }
     const row = e.target.closest('[data-toggle-order]');
@@ -595,6 +778,12 @@ function bindShell() {
       const id = row.dataset.toggleOrder;
       state.openOrders.has(id) ? state.openOrders.delete(id) : state.openOrders.add(id);
       render();
+      // render() replaced the table; when the chevron button was used (keyboard or
+      // mouse), put focus back on the same order's button.
+      if (row.tagName === 'BUTTON') {
+        const again = [...document.querySelectorAll('#content button[data-toggle-order]')].find((b) => b.dataset.toggleOrder === id);
+        if (again) again.focus();
+      }
       return;
     }
     const jump = e.target.closest('[data-open-order]');
@@ -609,7 +798,10 @@ function bindShell() {
   app.addEventListener('input', (e) => {
     if (e.target.id !== 'claimSearch') return;
     state.claimQuery = e.target.value;
-    $('#claimGrid').innerHTML = claimsGridHtml();
+    const list = filteredClaims();
+    $('#claimGrid').innerHTML = claimsGridHtml(list);
+    // Announce only the result count, not the whole grid.
+    $('#claimStatus').textContent = `${plural(list.length, 'card')} shown`;
   });
 }
 

@@ -3,21 +3,49 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Seller Sign In — Crazed TCG</title>
+<title>Seller Login — Crazed TCG</title>
 <meta name="robots" content="noindex">
 <link rel="icon" href="/img/favicon.png" sizes="64x64">
+<link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..800&family=Inter+Tight:wght@600..800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/css/admin.css">
+<style>
+  /* The sign-in page wears the storefront's "Clean Modern" look (css/store.css) on top of admin.css. */
+  :root{
+    --bg:#fafaf9;--border:#e8e7e3;--border-strong:#d2d0ca;--text-3:#6b706c;
+    --gold:#b8913f;--gold-bright:#e2c47f;--pill:999px;
+    --shadow-xs:0 1px 2px rgba(20,24,22,.05);
+    --shadow-lg:0 2px 6px rgba(20,24,22,.05),0 16px 36px -10px rgba(20,24,22,.16),0 40px 80px -30px rgba(20,24,22,.30);
+    --display:'Inter Tight','Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif
+  }
+  :focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+  .login-wrap{padding:24px 16px;background:var(--bg)}
+  .login-card{width:min(420px,100%);padding:clamp(26px,5vw,36px);border-radius:18px;box-shadow:var(--shadow-lg)}
+  .login-logo{display:block;width:64px;height:64px;margin-bottom:16px;border-radius:14px;box-shadow:0 0 0 1px var(--border),var(--shadow-xs)}
+  /* the storefront's gold section rule above the heading */
+  .login-card h1{font-family:var(--display);font-size:26px;font-weight:750;letter-spacing:-.02em;line-height:1.15}
+  .login-card h1::before{content:"";display:block;width:28px;height:2px;margin-bottom:12px;border-radius:2px;background:linear-gradient(90deg,var(--gold),var(--gold-bright))}
+  .login-card p.sub{margin:6px 0 22px;font-size:14px;line-height:1.55}
+  .login-card p.sub a{font-weight:650;color:var(--brand-ink);text-decoration:underline;text-underline-offset:3px}
+  .login-card p.sub a:hover{color:var(--brand)}
+  .login-card label{margin-top:16px;font-size:13px;color:var(--text)}
+  .login-card input{min-height:44px;padding:10px 12px;border-color:var(--border-strong);border-radius:10px}
+  .login-card input:hover{border-color:#8a8f8b}
+  .login-card input:focus{border-color:var(--brand)}
+  .login-card .checkout{height:48px;margin-top:24px;border-radius:var(--pill);font-size:15px;font-weight:650;box-shadow:var(--shadow-xs)}
+  .login-error{border:1px solid #f0d3d0;border-radius:10px}
+  .login-back{display:block;width:max-content;margin:18px auto 0;padding:4px 8px;border-radius:var(--pill);font-weight:550;color:var(--text-2)}
+  .login-back:hover{color:var(--text);text-decoration:underline;text-underline-offset:3px}
+</style>
 </head>
 <body>
 <div class="login-wrap">
   <form class="login-card" id="loginForm" autocomplete="on">
-    <img src="/img/logo-460.jpg" alt="" width="72" height="72"
-         style="border-radius:14px;margin-bottom:14px">
-    <h1>Seller Sign In</h1>
-    <p class="sub">Sign in to manage your Crazed TCG store.</p>
+    <img class="login-logo" src="/img/logo-460.jpg" alt="" width="64" height="64">
+    <h1>Seller Login</h1>
+    <p class="sub">Log in to manage the Crazed TCG shop. Buyers can find their orders under <a href="/account">My Claims &amp; Orders</a>.</p>
 
     <label for="username">Username</label>
     <input id="username" name="username" autocomplete="username" required autofocus>
@@ -25,10 +53,10 @@
     <label for="password">Password</label>
     <input id="password" name="password" type="password" autocomplete="current-password" required>
 
-    <button class="checkout" type="submit" id="loginButton">Sign In</button>
+    <button class="checkout" type="submit" id="loginButton">Log In</button>
     <div class="login-error hidden" id="loginError"></div>
 
-    <a class="login-back" href="/">&larr; Back to storefront</a>
+    <a class="login-back" href="/">&larr; Back To The Shop</a>
   </form>
 </div>
 
@@ -42,7 +70,7 @@ form.addEventListener('submit', async (e) => {
   e.preventDefault();
   errorBox.classList.add('hidden');
   button.disabled = true;
-  button.textContent = 'Signing in…';
+  button.textContent = 'Logging in…';
 
   try {
     const res = await fetch('/api/admin/login', {
@@ -54,14 +82,14 @@ form.addEventListener('submit', async (e) => {
       }),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || 'Sign in failed.');
+    if (!res.ok) throw new Error(data.error || 'Login failed. Please check your username and password.');
     window.location.href = '/admin';
   } catch (err) {
     errorBox.textContent = err.message;
     errorBox.classList.remove('hidden');
     document.getElementById('password').value = '';
     button.disabled = false;
-    button.textContent = 'Sign In';
+    button.textContent = 'Log In';
   }
 });
 </script>

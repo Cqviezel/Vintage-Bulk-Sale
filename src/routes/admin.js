@@ -23,6 +23,12 @@ const UPLOAD_DIR = process.env.UPLOAD_DIR
   : path.join(__dirname, '..', '..', 'uploads');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
+/** "abc.jpg" -> "abc-thumb.jpg": the small copy saved next to every uploaded image. */
+function thumbName(filename) {
+  const ext = path.extname(filename);
+  return filename.slice(0, filename.length - ext.length) + '-thumb' + ext;
+}
+
 const CONDITIONS = new Set(['NM', 'LP', 'MP', 'HP']);
 const VARIANTS = new Set(['Normal', 'Holo', 'Reverse Holo', '1st Edition']);
 const STATUSES = new Set(['live', 'draft', 'reserved', 'sold', 'hidden']);
@@ -39,11 +45,18 @@ const loginLimiter = rateLimit({
   message: { error: 'Too many sign-in attempts. Try again in 15 minutes.' },
 });
 
-router.post('/login', loginLimiter, (req, res) => {
+router.post('/login', loginLimiter, async (req, res) => {
   const username = String((req.body && req.body.username) || '').trim();
   const password = String((req.body && req.body.password) || '');
 
-  if (!auth.verify(username, password)) {
+  let ok = false;
+  try {
+    ok = await auth.verifyAsync(username, password);
+  } catch (err) {
+    console.error('[admin] login check failed:', err.message);
+    return res.status(500).json({ error: 'Could not check the password. Try again.' });
+  }
+  if (!ok) {
     return res.status(401).json({ error: 'Incorrect username or password.' });
   }
   req.session.regenerate((err) => {
@@ -144,6 +157,7 @@ router.get('/products', (req, res) => {
 router.post('/products', (req, res) => {
   const { errors, values } = readProductBody(req.body || {});
   if (errors.length) return res.status(400).json({ error: errors.join(' ') });
+  if (refuseUnconfirmedOverwrite(req, res, [values])) return;
 
   // Same card, set, number, condition and variant already on the shelf? Merge the
   // incoming stock into that row instead of creating a fragmented duplicate listing.
@@ -168,7 +182,7 @@ router.post('/products', (req, res) => {
     });
     res.status(200).json(toAdminProduct(oneProduct.get(existing.id)));
     if (values.status === 'live' && current.status !== 'live') {
-      telegram.queueRestock(values.set_name, [values]);
+      telegram.queueRestock(values.set_name, [{ ...values, id: existing.id }]);
     }
     return;
   }
@@ -177,7 +191,7 @@ router.post('/products', (req, res) => {
   insertProduct.run({ id, ...values });
   res.status(201).json(toAdminProduct(oneProduct.get(id)));
   if (values.status === 'live') {
-    telegram.queueRestock(values.set_name, [values]);
+    telegram.queueRestock(values.set_name, [{ ...values, id }]);
   }
 });
 
@@ -197,7 +211,7 @@ router.put('/products/:id', (req, res) => {
   // live one at a time (the "Set Live" quick action, or the edit form) — only on an
   // actual draft/hidden -> live transition, not a no-op re-save of an already-live row.
   if (values.status === 'live' && existing.status !== 'live') {
-    telegram.queueRestock(values.set_name, [values]);
+    telegram.queueRestock(values.set_name, [{ ...values, id: existing.id }]);
   }
 });
 
@@ -213,9 +227,9 @@ router.delete('/products/:id', (req, res) => {
       .prepare('SELECT 1 FROM products WHERE image = ? LIMIT 1')
       .get(existing.image);
     if (!stillUsed) {
-      fs.promises
-        .unlink(path.join(UPLOAD_DIR, path.basename(existing.image)))
-        .catch(() => {});
+      const filename = path.basename(existing.image);
+      fs.promises.unlink(path.join(UPLOAD_DIR, filename)).catch(() => {});
+      fs.promises.unlink(path.join(UPLOAD_DIR, thumbName(filename))).catch(() => {});
     }
   }
   res.json({ ok: true });
@@ -235,9 +249,18 @@ router.post('/products/backfill-artist', async (req, res) => {
   const rows = db.prepare("SELECT id, name, set_name, number FROM products WHERE artist = ''").all();
   if (!rows.length) return res.json({ checked: 0, updated: 0, rateLimited: false });
 
-  const { results, rateLimited } = await ptcg.lookupMany(
-    rows.map((r) => ({ name: r.name, set: r.set_name, number: r.number }))
-  );
+  // Express 4 doesn't catch a rejected async handler; an uncaught API failure here
+  // would take the whole server down.
+  let results;
+  let rateLimited;
+  try {
+    ({ results, rateLimited } = await ptcg.lookupMany(
+      rows.map((r) => ({ name: r.name, set: r.set_name, number: r.number }))
+    ));
+  } catch (err) {
+    console.error('[backfill artist]', err);
+    return res.status(502).json({ error: `The Pokémon TCG API isn't responding right now. ${CATALOG_DOWN_HINT}` });
+  }
 
   const updateArtist = db.prepare("UPDATE products SET artist = ?, updated_at = datetime('now') WHERE id = ?");
   let updated = 0;
@@ -267,7 +290,15 @@ router.post('/products/backfill-set-symbols', async (req, res) => {
     .map((r) => r.set_name);
   if (!setNames.length) return res.json({ checked: 0, updated: 0 });
 
-  const sets = await ptcg.listSets();
+  // listSets throws when the API is rate-limiting or down; uncaught, that rejection
+  // would crash the server (Express 4 doesn't handle async handlers).
+  let sets;
+  try {
+    sets = await ptcg.listSets();
+  } catch (err) {
+    console.error('[backfill set symbols]', err);
+    return res.status(502).json({ error: `The Pokémon TCG API isn't responding right now. ${CATALOG_DOWN_HINT}` });
+  }
   const byName = new Map(sets.map((s) => [s.name.toLowerCase(), s.symbol || s.logo || '']));
 
   const updateSetSymbol = db.prepare(
@@ -373,10 +404,33 @@ function readImportRow(record) {
   };
 }
 
+// Store stock only. Claim sale leftovers (channel 'claim') live on /leftovers and expire
+// after a week, so new shop stock must never be merged into one of them.
 const findDuplicate = db.prepare(
-  'SELECT id FROM products WHERE lower(name) = lower(?) AND lower(set_name) = lower(?) ' +
+  "SELECT id FROM products WHERE channel = 'store' AND lower(name) = lower(?) AND lower(set_name) = lower(?) " +
     'AND lower(number) = lower(?) AND condition = ? AND variant = ? LIMIT 1'
 );
+
+// Image lookups from recent previews, keyed by a hash of the CSV text.
+const PREVIEW_LOOKUP_TTL_MS = 30 * 60 * 1000;
+const PREVIEW_LOOKUP_MAX = 20;
+const previewLookups = new Map();
+
+function rememberPreviewLookup(key, lookup) {
+  previewLookups.delete(key);
+  previewLookups.set(key, { at: Date.now(), lookup });
+  while (previewLookups.size > PREVIEW_LOOKUP_MAX) previewLookups.delete(previewLookups.keys().next().value);
+}
+
+/** The cached lookup for this CSV, if fresh. A commit uses it up. */
+function takePreviewLookup(key, consume) {
+  for (const [k, v] of previewLookups) {
+    if (Date.now() - v.at > PREVIEW_LOOKUP_TTL_MS) previewLookups.delete(k);
+  }
+  const hit = previewLookups.get(key);
+  if (hit && consume) previewLookups.delete(key);
+  return hit ? hit.lookup : null;
+}
 
 router.post('/products/bulk', (req, res) => {
   uploadCsv(req, res, async (uploadErr) => {
@@ -432,13 +486,24 @@ router.post('/products/bulk', (req, res) => {
       if (fetchImages) {
         const needing = parsed.filter((r) => !r.errors.length && !r.values.image);
         if (needing.length) {
-          const { results, rateLimited: limited } = await ptcg.lookupMany(
-            needing.map((r) => ({
-              name: r.values.name,
-              set: r.values.set_name,
-              number: r.values.number,
-            }))
-          );
+          // The commit reuses the images its preview found for this exact CSV, so it
+          // imports what was shown (and doesn't repeat every lookup, or lose images to a
+          // rate limit the preview didn't hit). Which rows need a lookup depends only on
+          // the CSV text, so the cached results line up row for row.
+          // A fresh preview retries a lookup that was rate-limited last time.
+          const cacheKey = crypto.createHash('sha256').update(text).digest('hex');
+          const previous = takePreviewLookup(cacheKey, commit);
+          const cached = previous && (commit || !previous.rateLimited) ? previous : null;
+          const { results, rateLimited: limited } =
+            cached ||
+            (await ptcg.lookupMany(
+              needing.map((r) => ({
+                name: r.values.name,
+                set: r.values.set_name,
+                number: r.values.number,
+              }))
+            ));
+          if (!commit && !cached) rememberPreviewLookup(cacheKey, { results, rateLimited: limited });
           rateLimited = limited;
           needing.forEach((row, i) => {
             const hit = results[i];
@@ -512,6 +577,15 @@ router.post('/products/bulk', (req, res) => {
         skipped: parsed.length - importable.length,
         rateLimited,
       });
+
+      // Same restock announcement and wishlist alerts as the other ways of adding cards,
+      // grouped per set (queueRestock itself keeps only the live rows).
+      const bySet = new Map();
+      for (const row of importable) {
+        if (!bySet.has(row.values.set_name)) bySet.set(row.values.set_name, []);
+        bySet.get(row.values.set_name).push(row.values);
+      }
+      for (const [setName, setRows] of bySet) telegram.queueRestock(setName, setRows);
     } catch (err) {
       console.error('[bulk import]', err);
       res.status(500).json({ error: 'Could not process that CSV.' });
@@ -556,6 +630,54 @@ router.get('/cards/search', async (req, res) => {
 });
 
 const MAX_SET_IMPORT_ROWS = 500;
+
+/**
+ * Adding a card that's already listed merges into that listing and takes the NEW price
+ * and status. That silently changed prices, so the add routes first report what would
+ * change and only go ahead once the admin confirms (body.confirmOverwrite === true).
+ * A conflict is a different price, or a live listing that the add would take off sale.
+ */
+function listingConflicts(rows) {
+  const conflicts = [];
+  for (const row of rows) {
+    const hit = findDuplicate.get(row.name, row.set_name, row.number, row.condition, row.variant);
+    if (!hit) continue;
+    const current = oneProduct.get(hit.id);
+    const priceChanges = Math.abs(Number(current.price) - Number(row.price)) >= 0.005;
+    const goesOffSale = current.status === 'live' && row.status !== 'live';
+    if (!priceChanges && !goesOffSale) continue;
+    conflicts.push({
+      id: current.id,
+      name: current.name,
+      set: current.set_name,
+      number: current.number,
+      condition: current.condition,
+      variant: current.variant,
+      qty: current.qty,
+      status: current.status,
+      oldPrice: current.price,
+      newPrice: row.price,
+      newStatus: row.status,
+    });
+  }
+  return conflicts;
+}
+
+/** Sends the 409 the admin UI turns into a confirm dialog. Returns true if it did. */
+function refuseUnconfirmedOverwrite(req, res, rows) {
+  if (req.body && req.body.confirmOverwrite === true) return false;
+  const conflicts = listingConflicts(rows);
+  if (!conflicts.length) return false;
+  res.status(409).json({
+    code: 'existing_listing',
+    error:
+      conflicts.length === 1
+        ? `"${conflicts[0].name}" is already listed at $${Number(conflicts[0].oldPrice).toFixed(2)}.`
+        : `${conflicts.length} of these cards are already listed with a different price or status.`,
+    conflicts,
+  });
+  return true;
+}
 
 // Same merge-or-insert rule as the single-card endpoint — a batch import often overlaps
 // with cards already on the shelf (added by hand, by CSV, or from an earlier import),
@@ -631,6 +753,7 @@ router.post('/products/bulk-set', (req, res) => {
       error: 'Nothing to import — set a quantity of at least 1 on the cards you want to add.',
     });
   }
+  if (refuseUnconfirmedOverwrite(req, res, rows)) return;
 
   const merged = insertOrMergeRows(rows);
 
@@ -686,6 +809,7 @@ router.post('/products/bulk-cards', (req, res) => {
       error: 'Nothing to import — set a quantity of at least 1 on the cards you want to add.',
     });
   }
+  if (refuseUnconfirmedOverwrite(req, res, rows)) return;
 
   const merged = insertOrMergeRows(rows);
 
@@ -727,7 +851,12 @@ const setDelivery = db.prepare(
 );
 const CLAIM_DELIVERY = { mail: 'Tracked Mailing', mailpaid: 'Tracked Mailing (Paid)', hold: 'Hold Mailing', holdpaid: 'Hold Mailing (Paid)', pickup: 'Self-Pickup' };
 
-function toClaimOrder(o) {
+/** The Telegram link for a claim post, or '' when the channel has no public @name. */
+function claimPostLink(ref, postId) {
+  return postId && ref && ref.startsWith('@') ? `https://t.me/${ref.slice(1)}/${postId}` : '';
+}
+
+function toClaimOrder(o, ref = claimSale.channelRef(getSettings().claimTelegram)) {
   return {
     id: o.id,
     sale: o.claim_sale,
@@ -739,19 +868,29 @@ function toClaimOrder(o) {
     total: o.total,
     status: o.status,
     billed: Boolean(o.billed_at),
+    // When the bill was sent (ISO), so the tracker can flag payments that are overdue.
+    billedAt: o.billed_at || '',
     createdAt: o.created_at,
+    // SingPost tracking number and link ('' = none yet).
+    ...orders.trackingFields(o),
+    // Whether the bot can message this buyer about the order (their Telegram ID is known).
+    telegramLinked: Boolean(o.telegram_user_id),
     items: orders.getOrderItems(o.id).map((i) => ({
       id: i.id,
       label: i.label || [i.name, i.number, i.set_name].filter(Boolean).join(' '),
       price: i.price,
       image: i.image,
       postId: i.claim_post_id,
+      // Built here from the same parser the userbot uses, so a channel saved as a
+      // t.me URL still links correctly (and a numeric id gives no broken link).
+      link: claimPostLink(ref, i.claim_post_id),
     })),
   };
 }
 
 router.get('/claim-orders', (req, res) => {
-  res.json(claimOrders.all().map(toClaimOrder));
+  const ref = claimSale.channelRef(getSettings().claimTelegram);
+  res.json(claimOrders.all().map((o) => toClaimOrder(o, ref)));
 });
 
 router.patch('/claim-orders/:id', (req, res) => {
@@ -768,8 +907,13 @@ router.patch('/claim-orders/:id', (req, res) => {
     setDelivery.run({ id: row.id, delivery, fee, billed_at: billedAt });
   }
   if (body.billed !== undefined) setBilled.run(body.billed ? new Date().toISOString() : '', row.id);
+  const tracking = body.trackingNumber === undefined ? undefined : String(body.trackingNumber);
   if (body.status !== undefined) {
-    const result = orders.advanceOrderStatus(row.id, String(body.status));
+    // A tracking number sent with 'mailed' is saved first, so the buyer's message has it.
+    const result = orders.advanceOrderStatus(row.id, String(body.status), { trackingNumber: tracking });
+    if (!result.ok) return res.status(result.httpStatus).json({ error: result.error });
+  } else if (tracking !== undefined) {
+    const result = orders.setTrackingNumber(row.id, tracking);
     if (!result.ok) return res.status(result.httpStatus).json({ error: result.error });
   }
   res.json(toClaimOrder(orders.findOrder(row.id)));
@@ -810,7 +954,12 @@ router.get('/claim-sales/status', (req, res) => {
 
 router.post('/claim-sales/run', async (req, res) => {
   const summary = await claimSale.autoRun();
-  if (summary.error) return res.status(502).json({ error: summary.error });
+  // Switched off, or another check already running: a deliberate skip, not a failure.
+  if (summary.error) {
+    return res
+      .status(summary.skipped ? 409 : 502)
+      .json(summary.skipped ? { error: summary.error, skipped: summary.skipped } : { error: summary.error });
+  }
   res.json({ listed: summary.listed.length, pulled: summary.pulled.length, claimed: summary.claimed, expired: summary.expired.length });
 });
 
@@ -863,6 +1012,43 @@ async function processImage(buffer, mimetype) {
   }
 }
 
+// About the width the storefront grid, rails and cart show an image at (with room for
+// high-density screens), instead of the full 1400px upload.
+const THUMB_WIDTH = 400;
+
+/**
+ * Writes the small "<name>-thumb<ext>" copy next to an upload. The storefront falls back
+ * to the full image when a thumb is missing, so a failure is only logged, never thrown.
+ */
+async function writeThumbnail(processed, mimetype, filename) {
+  try {
+    const img = sharp(processed, { animated: mimetype === 'image/gif' }).resize({
+      width: THUMB_WIDTH,
+      withoutEnlargement: true,
+    });
+    let out;
+    switch (mimetype) {
+      case 'image/jpeg':
+        out = await img.jpeg({ quality: 78, mozjpeg: true }).toBuffer();
+        break;
+      case 'image/png':
+        out = await img.png({ compressionLevel: 8 }).toBuffer();
+        break;
+      case 'image/webp':
+        out = await img.webp({ quality: 78 }).toBuffer();
+        break;
+      case 'image/gif':
+        out = await img.gif().toBuffer();
+        break;
+      default:
+        return;
+    }
+    await fs.promises.writeFile(path.join(UPLOAD_DIR, thumbName(filename)), out);
+  } catch (err) {
+    console.error('[upload] thumbnail failed:', err.message);
+  }
+}
+
 router.post('/upload', (req, res) => {
   upload.single('image')(req, res, async (err) => {
     if (err) {
@@ -877,6 +1063,7 @@ router.post('/upload', (req, res) => {
       const ext = ALLOWED_IMAGE.get(req.file.mimetype) || '.bin';
       const filename = crypto.randomBytes(12).toString('hex') + ext;
       await fs.promises.writeFile(path.join(UPLOAD_DIR, filename), processed);
+      await writeThumbnail(processed, req.file.mimetype, filename);
       res.status(201).json({ url: '/uploads/' + filename });
     } catch (procErr) {
       console.error('[upload] image processing failed:', procErr);
@@ -907,6 +1094,10 @@ function toAdminOrder(row, items) {
     createdAt: row.created_at,
     source: row.source || 'store',
     claimSale: row.claim_sale || '',
+    // SingPost tracking number and link ('' = none yet).
+    ...orders.trackingFields(row),
+    // Whether the bot can message this buyer about the order (they checked out logged in).
+    telegramLinked: Boolean(row.telegram_user_id),
     items: (items || []).map((i) => ({
       id: i.product_id,
       name: i.name,
@@ -920,23 +1111,30 @@ function toAdminOrder(row, items) {
   };
 }
 
+// Every online shop order, uncapped. Claim sale orders are left out (they have their own
+// page and endpoint), so a busy claim sale can never push shop orders off this list.
 router.get('/orders', (req, res) => {
-  const rows = orders.listAllOrders();
-  res.json(rows.map((row) => toAdminOrder(row, orders.getOrderItems(row.id))));
+  res.json(orders.listShopOrders().map(({ row, items }) => toAdminOrder(row, items)));
+});
+
+// The dashboard's latest few orders of any kind, shop and claim sale.
+// Must come before /orders/:id, like export.csv below.
+router.get('/orders/recent', (req, res) => {
+  res.json(orders.listRecentOrders(5).map((row) => toAdminOrder(row, [])));
 });
 
 // Must come before /orders/:id or that route would swallow this path as an id lookup.
 const ORDER_EXPORT_HEADERS = [
   'order_id', 'date', 'buyer', 'telegram', 'email', 'phone', 'delivery',
-  'card', 'set', 'number', 'condition', 'variant', 'price', 'status',
+  'card', 'set', 'number', 'condition', 'variant', 'price', 'status', 'tracking_number',
 ];
 
 router.get('/orders/export.csv', (req, res) => {
   const rows = [];
   // ?source=store or ?source=claim narrows the export to one kind of order.
   const source = ['store', 'claim'].includes(req.query.source) ? req.query.source : '';
-  for (const o of orders.listAllOrders()) {
-    if (source && (o.source || 'store') !== source) continue;
+  // Every order of that source, uncapped: this file is the seller's bookkeeping record.
+  for (const { row: o, items } of orders.listOrdersForExport(source)) {
     const base = {
       order_id: o.id,
       date: o.created_at,
@@ -946,8 +1144,8 @@ router.get('/orders/export.csv', (req, res) => {
       phone: o.phone,
       delivery: o.delivery,
       status: o.status,
+      tracking_number: o.tracking_number || '',
     };
-    const items = orders.getOrderItems(o.id);
     if (!items.length) {
       rows.push({ ...base, card: '', set: '', number: '', condition: '', variant: '', price: '' });
       continue;
@@ -977,7 +1175,25 @@ router.get('/orders/:id', (req, res) => {
 });
 
 router.post('/orders/:id/status', (req, res) => {
-  const result = orders.advanceOrderStatus(req.params.id, req.body && req.body.status);
+  // Cancelling a mailed/completed order is refused unless the seller explicitly confirmed
+  // the cards came back (restockShipped: true), since it puts them back on sale.
+  // An optional trackingNumber is saved with the new status (marking an order mailed),
+  // so the buyer's Telegram message can include the tracking link.
+  const body = req.body || {};
+  const result = orders.advanceOrderStatus(req.params.id, body.status, {
+    restockShipped: Boolean(body.restockShipped === true),
+    trackingNumber: body.trackingNumber === undefined ? undefined : String(body.trackingNumber),
+  });
+  if (!result.ok) return res.status(result.httpStatus).json({ error: result.error });
+  res.json(toAdminOrder(result.order, result.items));
+});
+
+// Edits an order's own details. For now only the SingPost tracking number ('' clears it).
+// A new number on an order that has already gone out is sent to the buyer on Telegram.
+router.patch('/orders/:id', (req, res) => {
+  const body = req.body || {};
+  if (body.trackingNumber === undefined) return res.status(400).json({ error: 'Nothing to change.' });
+  const result = orders.setTrackingNumber(req.params.id, String(body.trackingNumber));
   if (!result.ok) return res.status(result.httpStatus).json({ error: result.error });
   res.json(toAdminOrder(result.order, result.items));
 });
@@ -1113,10 +1329,16 @@ function toAdminPromo(row) {
     expiresAt: row.expires_at || '',
     minSubtotal: row.min_subtotal,
     createdAt: row.created_at,
+    // 'manual' (made here), or a member's auto-made 'referral' / 'reward' code.
+    kind: row.kind || 'manual',
+    ownerTelegramId: row.owner_telegram_id || 0,
   };
 }
 
-const allPromoCodes = db.prepare('SELECT * FROM promo_codes ORDER BY created_at DESC');
+// The seller's own codes first; members' referral and reward codes after them.
+const allPromoCodes = db.prepare(
+  "SELECT * FROM promo_codes ORDER BY CASE WHEN COALESCE(kind, 'manual') = 'manual' THEN 0 ELSE 1 END, created_at DESC"
+);
 const onePromoCode = db.prepare('SELECT * FROM promo_codes WHERE code = ?');
 const insertPromoCode = db.prepare(
   `INSERT INTO promo_codes (code, type, value, active, max_uses, expires_at, min_subtotal)
@@ -1219,6 +1441,7 @@ router.put('/settings', (req, res) => {
   if (body.telegram !== undefined) patch.telegram = String(body.telegram).trim().slice(0, 80);
   if (body.claimTelegram !== undefined) patch.claimTelegram = String(body.claimTelegram).trim().slice(0, 80);
   if (body.autoLeftovers !== undefined) patch.autoLeftovers = body.autoLeftovers === 'off' ? 'off' : 'on';
+  if (body.buyerUpdates !== undefined) patch.buyerUpdates = body.buyerUpdates === 'off' ? 'off' : 'on';
   if (body.paynowNumber !== undefined) patch.paynowNumber = String(body.paynowNumber).trim().slice(0, 40);
   if (body.billingTemplate !== undefined) patch.billingTemplate = String(body.billingTemplate).slice(0, 4000);
   if (body.leftoverCondition !== undefined) {
@@ -1275,21 +1498,28 @@ router.get('/stats', (req, res) => {
 // Same "counts as a real sale" definition already used by /stats above.
 const SALE_STATUSES = ORDER_FLOW.slice(1); // paid, packed, mailed, completed
 
+// The shop runs on Singapore time (as claim sales do, see claimSale.js), while
+// created_at is stored in UTC. Days are counted in shop time, so an order placed at
+// 1am belongs to that day, not the one before.
+const STORE_TZ_OFFSET_HOURS = 8;
+const LOCAL_DAY = `'+${STORE_TZ_OFFSET_HOURS} hours'`;
+
 router.get('/analytics', (req, res) => {
   const rawDays = String(req.query.days || '30');
   const days = rawDays === 'all' ? null : Number(rawDays) || 30;
 
-  const today = new Date();
+  // "Now" shifted into shop time, then read with the UTC getters.
+  const today = new Date(Date.now() + STORE_TZ_OFFSET_HOURS * 3600 * 1000);
   const to = today.toISOString().slice(0, 10);
   let from = null;
   if (days) {
     const d = new Date(today);
-    d.setDate(d.getDate() - (days - 1)); // inclusive of today
+    d.setUTCDate(d.getUTCDate() - (days - 1)); // inclusive of today
     from = d.toISOString().slice(0, 10);
   }
 
   const statusPlaceholders = SALE_STATUSES.map(() => '?').join(',');
-  const dateSql = from ? 'AND date(o.created_at) >= ?' : '';
+  const dateSql = from ? `AND date(o.created_at, ${LOCAL_DAY}) >= ?` : '';
   const dateParams = from ? [from] : [];
 
   const summary = db
@@ -1308,13 +1538,13 @@ router.get('/analytics', (req, res) => {
 
   const dailyRows = db
     .prepare(
-      `SELECT date(o.created_at) day, SUM(o.total) revenue, COUNT(*) orders
+      `SELECT date(o.created_at, ${LOCAL_DAY}) day, SUM(o.total) revenue, COUNT(*) orders
        FROM orders o WHERE status IN (${statusPlaceholders}) ${dateSql}
        GROUP BY day ORDER BY day`
     )
     .all(...SALE_STATUSES, ...dateParams);
 
-  const pvDateSql = from ? 'AND date(created_at) >= ?' : '';
+  const pvDateSql = from ? `AND date(created_at, ${LOCAL_DAY}) >= ?` : '';
 
   const visitSummary = db
     .prepare(`SELECT COUNT(*) views, COUNT(DISTINCT visitor) uniques FROM page_views WHERE 1=1 ${pvDateSql}`)
@@ -1322,7 +1552,7 @@ router.get('/analytics', (req, res) => {
 
   const visitDailyRows = db
     .prepare(
-      `SELECT date(created_at) day, COUNT(*) views, COUNT(DISTINCT visitor) uniques
+      `SELECT date(created_at, ${LOCAL_DAY}) day, COUNT(*) views, COUNT(DISTINCT visitor) uniques
        FROM page_views WHERE 1=1 ${pvDateSql}
        GROUP BY day ORDER BY day`
     )
@@ -1376,7 +1606,7 @@ router.get('/analytics', (req, res) => {
     const end = new Date(to);
     while (cursor <= end) {
       daily.push(dayRow(cursor.toISOString().slice(0, 10)));
-      cursor.setDate(cursor.getDate() + 1);
+      cursor.setUTCDate(cursor.getUTCDate() + 1);
     }
   } else {
     const allDays = new Set([...dailyMap.keys(), ...visitMap.keys()]);
