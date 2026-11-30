@@ -81,7 +81,7 @@ function parseObjects(text) {
   const records = rows.slice(1).map((cells, index) => {
     const obj = { _line: index + 2 }; // +2: 1-based, and past the header row
     headers.forEach((h, c) => {
-      obj[h] = (cells[c] === undefined ? '' : cells[c]).trim();
+      obj[h] = unguardFormula(cells[c] === undefined ? '' : cells[c]).trim();
     });
     return obj;
   });
@@ -89,8 +89,25 @@ function parseObjects(text) {
   return { headers, records };
 }
 
+// A cell starting with one of these is run as a formula by Excel / Google Sheets, so
+// text from shoppers (buyer names, emails) could otherwise plant e.g. =HYPERLINK(...)
+// in the seller's export. A leading apostrophe makes the spreadsheet treat it as text.
+const FORMULA_START = /^[=+\-@\t\r]/;
+// A plain number such as "-5" or "+65" is not a formula, so it is left untouched.
+const PLAIN_NUMBER = /^[+-]?\d+(\.\d+)?$/;
+
+function guardFormula(s) {
+  return FORMULA_START.test(s) && !PLAIN_NUMBER.test(s) ? "'" + s : s;
+}
+
+/** Undoes guardFormula, so re-importing an exported CSV gets the original text back. */
+function unguardFormula(s) {
+  return s.charAt(0) === "'" && FORMULA_START.test(s.slice(1)) ? s.slice(1) : s;
+}
+
 function escapeField(value) {
-  const s = value == null ? '' : String(value);
+  // Only strings can carry a formula; numbers (including negatives) are written as is.
+  const s = value == null ? '' : typeof value === 'string' ? guardFormula(value) : String(value);
   return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 

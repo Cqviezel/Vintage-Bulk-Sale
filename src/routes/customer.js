@@ -4,6 +4,7 @@ const express = require('express');
 const crypto = require('crypto');
 const rateLimit = require('express-rate-limit');
 
+const { getSettings } = require('../db');
 const orders = require('../orders');
 const telegram = require('../telegram');
 
@@ -86,6 +87,7 @@ router.get('/orders', (req, res) => {
     return res.status(401).json({ error: 'Log in with Telegram to see your orders.' });
   }
   const rows = orders.listOrdersForCustomer(req.session.customer.id, req.session.customer.username);
+  const minutes = getSettings().reservation;
   res.json(
     rows.map((order) => ({
       id: order.id,
@@ -97,6 +99,10 @@ router.get('/orders', (req, res) => {
       fee: order.fee,
       total: order.total,
       createdAt: order.created_at,
+      // When an unpaid shop order's cards go back on sale (ISO, or null), and the
+      // SingPost tracking number and link ('' until the order is mailed with one).
+      ...orders.reservationFields(order, minutes),
+      ...orders.trackingFields(order),
       items: orders.getOrderItems(order.id).map((i) => ({
         name: i.name,
         set: i.set_name,

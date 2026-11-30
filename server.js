@@ -19,6 +19,7 @@ const { router: customerRoutes } = require('./src/routes/customer');
 const adminRoutes = require('./src/routes/admin');
 const claimSale = require('./src/claimSale');
 const csiTracker = require('./src/csiTracker');
+const reservations = require('./src/reservations');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -38,6 +39,20 @@ if (process.env.TRUST_PROXY === 'true' || IS_PROD) {
 }
 
 app.disable('x-powered-by');
+
+// Baseline security headers. deploy/Caddyfile and nginx.conf.example send the same
+// values, but a host without that proxy (Railway etc.) needs the app to send them, or
+// /admin could be framed by another site. No Content-Security-Policy yet: the pages
+// still rely on inline scripts and onerror/onload attributes.
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  // Matches the proxies' "/admin*" rule: the seller pages should never be indexed.
+  if (req.path.startsWith('/admin')) res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  next();
+});
+
 app.use(express.json({ limit: '256kb' }));
 app.use(express.urlencoded({ extended: false, limit: '256kb' }));
 
@@ -73,6 +88,93 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 const UPLOAD_DIR = process.env.UPLOAD_DIR
   ? path.resolve(process.env.UPLOAD_DIR)
   : path.join(__dirname, 'uploads');
+const INDEX_FILE = path.join(PUBLIC_DIR, 'index.html');
+const ROBOTS_FILE = path.join(PUBLIC_DIR, 'robots.txt');
+const NOT_FOUND_FILE = path.join(PUBLIC_DIR, '404.html');
+
+// Files served through a template are read again only when they change on disk, so an
+// edit still shows up without a restart but a normal request skips the read.
+const fileCache = new Map(); // absolute path -> { mtimeMs, text }
+function readCached(file) {
+  const { mtimeMs } = fs.statSync(file);
+  const hit = fileCache.get(file);
+  if (hit && hit.mtimeMs === mtimeMs) return hit.text;
+  const text = fs.readFileSync(file, 'utf8');
+  fileCache.set(file, { mtimeMs, text });
+  return text;
+}
+
+const escAttr = (s) =>
+  String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+// Link previews, the canonical link and the sitemap need absolute URLs. SITE_URL
+// (e.g. https://crazedtcg.com) pins the address; without it the request's own address
+// is used, and with trust proxy on req.protocol follows the proxy's X-Forwarded-Proto.
+const SITE_URL = (() => {
+  const raw = String(process.env.SITE_URL || '').trim().replace(/\/+$/, '');
+  if (!raw) return '';
+  if (/^https?:\/\/[A-Za-z0-9.-]+(:\d{1,5})?$/i.test(raw)) return raw;
+  console.warn(`  ! SITE_URL "${raw}" is not like https://example.com; using each request's host instead.`);
+  return '';
+})();
+
+function siteOrigin(req) {
+  if (SITE_URL) return SITE_URL;
+  const host = req.get('host') || '';
+  // Only a plain host[:port] goes into the page, never anything that could break out of an attribute.
+  if (!/^[A-Za-z0-9.-]+(:\d{1,5})?$/.test(host)) return '';
+  return `${req.protocol === 'https' ? 'https' : 'http'}://${host}`;
+}
+
+const LEFTOVERS_TITLE = 'Claim Sale Leftovers — Crazed TCG';
+const LEFTOVERS_DESCRIPTION =
+  "Vintage Pokémon singles left unclaimed after Crazed TCG's live Telegram claim sales. " +
+  'First come, first served, with PayNow checkout and Tracked Mailing.';
+
+/** index.html for "/" (page 'home') or "/leftovers" (page 'leftovers'). */
+function renderStorefront(req, page) {
+  const origin = siteOrigin(req);
+  let html = readCached(INDEX_FILE);
+
+  if (page === 'leftovers') {
+    // The same storefront page, told to show only 'claim' cards, with its own copy.
+    const title = escAttr(LEFTOVERS_TITLE);
+    const description = escAttr(LEFTOVERS_DESCRIPTION);
+    html = html
+      .replace(/<body([^>]*)>/, (m, attrs) => `<body data-store="leftovers"${attrs}>`)
+      .replace(/<title>[^<]*<\/title>/, () => `<title>${title}</title>`)
+      .replace(/(<meta\s+name="description"\s+content=")[^"]*"/, (m, start) => `${start}${description}"`)
+      .replace(/(<meta\s+(?:name|property)="(?:og|twitter):title"\s+content=")[^"]*"/g, (m, start) => `${start}${title}"`)
+      .replace(
+        /(<meta\s+(?:name|property)="(?:og|twitter):description"\s+content=")[^"]*"/g,
+        (m, start) => `${start}${description}"`
+      );
+  }
+
+  if (origin) {
+    const pageUrl = origin + (page === 'leftovers' ? '/leftovers' : '/');
+    const headTags = [
+      `<link rel="canonical" href="${pageUrl}">`,
+      `<meta property="og:url" content="${pageUrl}">`,
+    ];
+    if (!/<meta\s+name="twitter:card"/.test(html)) headTags.push('<meta name="twitter:card" content="summary">');
+    html = html
+      // Telegram, WhatsApp and Facebook previews need an absolute image URL.
+      .replace(
+        /(<meta\s+(?:name|property)="(?:og|twitter):image(?::url|:secure_url)?"\s+content=")\/(?!\/)/g,
+        (m, start) => `${start}${origin}/`
+      )
+      // "/", "/index" and "/index.html" all reach this page; point them at one URL.
+      .replace(/<link\s+rel="canonical"[^>]*>\s*/g, '')
+      .replace(/<meta\s+property="og:url"[^>]*>\s*/g, '')
+      .replace('</head>', () => `${headTags.join('\n')}\n</head>`);
+  }
+  return html;
+}
+
+function sendStorefront(req, res, page) {
+  res.type('html').set('Cache-Control', 'no-cache').send(renderStorefront(req, page));
+}
 
 app.get('/admin/login', (req, res) => {
   if (req.session && req.session.user) return res.redirect('/admin');
@@ -105,16 +207,40 @@ app.get('/', (req, res, next) => {
   next();
 });
 
+app.get('/', (req, res) => {
+  sendStorefront(req, res, 'home');
+});
+
 // Claim sale leftovers: the same storefront page, told to show only 'claim' cards.
-let leftoversPage = null;
 app.get('/leftovers', (req, res) => {
-  if (!leftoversPage) {
-    leftoversPage = fs
-      .readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8')
-      .replace('<body>', '<body data-store="leftovers">')
-      .replace(/<title>[^<]*<\/title>/, '<title>Claim Sale Leftovers — Crazed TCG</title>');
-  }
-  res.type('html').set('Cache-Control', 'no-cache').send(leftoversPage);
+  sendStorefront(req, res, 'leftovers');
+});
+
+// express.static would also serve the storefront at these; keep one URL for it.
+app.get(['/index', '/index.html'], (req, res) => {
+  const q = req.originalUrl.indexOf('?');
+  res.redirect(301, q === -1 ? '/' : '/' + req.originalUrl.slice(q));
+});
+
+// public/robots.txt plus a Sitemap line, which has to be an absolute URL.
+app.get('/robots.txt', (req, res) => {
+  const origin = siteOrigin(req);
+  let text = readCached(ROBOTS_FILE);
+  if (origin && !/^sitemap:/im.test(text)) text = `${text.trimEnd()}\n\nSitemap: ${origin}/sitemap.xml\n`;
+  res.type('text/plain').set('Cache-Control', 'public, max-age=3600').send(text);
+});
+
+app.get('/sitemap.xml', (req, res) => {
+  const origin = siteOrigin(req);
+  if (!origin) return res.status(404).type('text/plain').send('Not found');
+  const urls = ['/', '/leftovers'].map((p) => `  <url><loc>${origin}${p}</loc></url>`).join('\n');
+  res
+    .type('application/xml')
+    .set('Cache-Control', 'public, max-age=3600')
+    .send(
+      '<?xml version="1.0" encoding="UTF-8"?>\n' +
+        `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`
+    );
 });
 
 // Customer-uploaded card photos. Long cache: filenames are content-random.
@@ -134,12 +260,26 @@ app.use(
     // immediately instead of waiting out a stale browser cache.
     maxAge: 0,
     extensions: ['html'],
+    setHeaders: (res, filePath) => {
+      // Except logos and icons: they rarely change, and revalidating them on every
+      // page load is wasted round trips. CSS and JS keep max-age=0 since their names
+      // aren't fingerprinted and must update together with the html.
+      if (path.relative(PUBLIC_DIR, filePath).split(path.sep)[0] === 'img') {
+        res.setHeader('Cache-Control', 'public, max-age=604800');
+      }
+    },
   })
 );
 
 app.use((req, res) => {
   if (req.path.startsWith('/api/')) return res.status(404).json({ error: 'Not found' });
-  res.status(404).sendFile(path.join(PUBLIC_DIR, 'index.html'));
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    return res.status(404).type('text/plain').send('Not found');
+  }
+  res.status(404).set('Cache-Control', 'no-cache');
+  res.sendFile(NOT_FOUND_FILE, (err) => {
+    if (err && !res.headersSent) res.status(404).type('text/plain').send('Not found');
+  });
 });
 
 /* -------------------------------------------------------------- errors --- */
@@ -194,6 +334,9 @@ const server = app.listen(PORT, HOST, () => {
   // CoolStuffInc stock tracker: scans hourly and posts changes to its own topic.
   // Only runs when TELEGRAM_TOPIC_CSI_TRACKER is set.
   csiTracker.startAutoRun();
+
+  // Cancels online shop orders left unpaid past Settings → Reservation Minutes.
+  reservations.start();
 });
 
 async function shutdown(signal) {
@@ -205,6 +348,7 @@ async function shutdown(signal) {
   telegramUserbot.stop().catch(() => {});
   telegramUserbot2.stop().catch(() => {});
   csiTracker.stop();
+  reservations.stop();
   await telegram.flushRestocks().catch((err) => console.error('[telegram] flush on shutdown failed:', err.message));
   server.close(() => {
     try {
@@ -216,3 +360,9 @@ async function shutdown(signal) {
 
 process.on('SIGTERM', () => { shutdown('SIGTERM'); });
 process.on('SIGINT', () => { shutdown('SIGINT'); });
+
+// A stray rejected promise (e.g. a background job whose Telegram or card-API call fails)
+// would otherwise terminate the whole store on Node 15+. Log it and keep serving.
+process.on('unhandledRejection', (reason) => {
+  console.error('[server] unhandled promise rejection:', (reason && reason.stack) || reason);
+});

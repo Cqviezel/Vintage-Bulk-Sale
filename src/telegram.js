@@ -1,6 +1,6 @@
 'use strict';
 
-const { db } = require('./db');
+const { db, getSettings } = require('./db');
 const orders = require('./orders');
 const events = require('./events');
 const referrals = require('./referrals');
@@ -34,6 +34,11 @@ function escapeHtml(s) {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
+}
+
+/** For a value inside a double-quoted HTML attribute (a link's href). */
+function escapeAttr(s) {
+  return escapeHtml(s).replace(/"/g, '&quot;');
 }
 
 // Displayed on the order card and its live status updates — the same card is sent once
@@ -83,6 +88,7 @@ function buildMessage(order, items) {
     '<b>Address / note</b>',
     escapeHtml(order.address || '-')
   );
+  if (order.tracking_number) lines.push('', `<b>Tracking:</b> <code>${escapeHtml(order.tracking_number)}</code>`);
 
   return lines.join('\n');
 }
@@ -141,7 +147,10 @@ function buildOrderKeyboard(order, mode = 'default') {
   const next = i >= 0 && i < orders.ORDER_FLOW.length - 1 ? orders.ORDER_FLOW[i + 1] : null;
   const rows = [];
   if (next) rows.push([{ text: ADVANCE_LABEL[next], callback_data: `order:${order.id}:advance` }]);
-  rows.push([{ text: '❌ Cancel & Restock', callback_data: `order:${order.id}:cancel_ask` }]);
+  // A mailed order's cards have left; the server refuses to restock them, so don't offer it.
+  if (order.status !== 'mailed') {
+    rows.push([{ text: '❌ Cancel & Restock', callback_data: `order:${order.id}:cancel_ask` }]);
+  }
   return { inline_keyboard: rows };
 }
 
@@ -294,6 +303,49 @@ const RESTOCK_HEADER_EMOJI = '<tg-emoji emoji-id="5375338737028841420">🔄</tg-
 const STOREFRONT_LINK_EMOJI = '<tg-emoji emoji-id="5253767677670862169">🔜</tg-emoji>';
 const STOREFRONT_URL = 'https://crazedtcg.com/';
 
+// Links into the shop (one card, one set, the buyer's orders page) use SITE_URL, the same
+// setting server.js uses for its canonical links, and otherwise the shop's public address.
+const SITE_ORIGIN = (() => {
+  const raw = String(process.env.SITE_URL || '').trim().replace(/\/+$/, '');
+  return /^https?:\/\/[A-Za-z0-9.-]+(:\d{1,5})?$/i.test(raw) ? raw : STOREFRONT_URL.replace(/\/+$/, '');
+})();
+
+function siteLink(path) {
+  return SITE_ORIGIN + path;
+}
+
+const productById = db.prepare('SELECT id, channel FROM products WHERE id = ?');
+// Rows merged into an existing listing on import carry an id that was never saved, so
+// those are found by the same listing match the importer uses.
+const productByListing = db.prepare(
+  `SELECT id, channel FROM products
+   WHERE lower(name) = lower(@name) AND lower(set_name) = lower(@set_name) AND lower(number) = lower(@number)
+     AND condition = @condition AND variant = @variant AND status = 'live'
+   ORDER BY channel = 'store' DESC, created_at ASC LIMIT 1`
+);
+
+/** The link that opens this card's Quick View on the storefront (or /leftovers), or the homepage if it can't be found. */
+function cardLink(p) {
+  if (!p) return siteLink('/');
+  let row = p.id ? productById.get(String(p.id)) : null;
+  if (!row) {
+    row = productByListing.get({
+      name: String(p.name || ''),
+      set_name: String(p.set_name || ''),
+      number: String(p.number || ''),
+      condition: String(p.condition || ''),
+      variant: String(p.variant || 'Normal'),
+    });
+  }
+  if (!row) return siteLink('/');
+  return siteLink(`${row.channel === 'claim' ? '/leftovers' : '/'}#card=${encodeURIComponent(row.id)}`);
+}
+
+/** The storefront filtered to one set. */
+function setLink(setName) {
+  return setName ? siteLink('/?set=' + encodeURIComponent(setName)) : siteLink('/');
+}
+
 // Time since the LAST import before posting, and a hard ceiling on how long a
 // continuously-active import session can delay the first post. Tuned for a single admin
 // doing a multi-set import session, not a high-traffic queue: 75s covers the gap between
@@ -319,7 +371,7 @@ function queueRestock(setName, liveRows) {
   if (!isRestockChannelConfigured()) return;
   const cards = (liveRows || [])
     .filter((r) => r.status === 'live')
-    .map((r) => ({ name: r.name, price: r.price, condition: r.condition, variant: r.variant }));
+    .map((r) => ({ name: r.name, price: r.price, condition: r.condition, variant: r.variant, link: cardLink(r) }));
   if (!cards.length) return;
 
   if (!pendingRestocks) pendingRestocks = new Map();
@@ -384,9 +436,11 @@ async function sendRestockSummary(sets, totalCount) {
       const tags = [c.condition, c.variant && c.variant !== 'Normal' ? c.variant : null]
         .filter(Boolean)
         .join(' ');
-      return `• ${escapeHtml(c.name)} — ${escapeHtml(tags)} — ${money(c.price)}`;
+      const name = c.link ? `<a href="${escapeAttr(c.link)}">${escapeHtml(c.name)}</a>` : escapeHtml(c.name);
+      return `• ${name} — ${escapeHtml(tags)} — ${money(c.price)}`;
     });
-    const nameLabel = escapeHtml(s.setName);
+    // The set's name opens the storefront filtered to that set.
+    const nameLabel = s.setName ? `<a href="${escapeAttr(setLink(s.setName))}">${escapeHtml(s.setName)}</a>` : '';
     const whole = `<blockquote expandable><b>${nameLabel}</b> (${cardLines.length})\n${cardLines.join('\n')}</blockquote>`;
     if (whole.length <= CONTENT_BUDGET) {
       setBlocks.push(whole);
@@ -425,7 +479,7 @@ async function sendRestockSummary(sets, totalCount) {
       `${sets.length} set${sets.length === 1 ? '' : 's'}${multiPart ? ` — part ${i + 1}/${messageGroups.length}` : ''}` +
       `${sets.length > 1 ? `\n${setNames}` : ''}`;
     const messageLines = [heading, '', messageGroups[i].join('\n\n')];
-    if (last) messageLines.push('', `${STOREFRONT_LINK_EMOJI} ${STOREFRONT_URL}`);
+    if (last) messageLines.push('', `${STOREFRONT_LINK_EMOJI} ${siteLink('/')}`);
     const result = await post('sendMessage', {
       chat_id: process.env.TELEGRAM_RESTOCK_CHANNEL,
       message_thread_id: threadId('TELEGRAM_RESTOCK_TOPIC'),
@@ -819,9 +873,10 @@ function wishlistMessage(products) {
   const lines = products.map((p) => {
     const detail = [p.set_name, p.number].filter(Boolean).join(' ');
     const tag = p.variant && p.variant !== 'Normal' ? `${p.condition}, ${p.variant}` : p.condition;
-    return `• ${escapeHtml(p.name)}${detail ? ' — ' + escapeHtml(detail) : ''} [${escapeHtml(tag)}] ${money(p.price)}`;
+    // The card's name opens it on the storefront, so the buyer doesn't have to search.
+    return `• <a href="${escapeAttr(cardLink(p))}">${escapeHtml(p.name)}</a>${detail ? ' — ' + escapeHtml(detail) : ''} [${escapeHtml(tag)}] ${money(p.price)}`;
   });
-  return ['🔔 <b>Now in stock, from your wishlist</b>', '', ...lines, '', STOREFRONT_URL].join('\n');
+  return ['🔔 <b>Now in stock, from your wishlist</b>', '', ...lines, '', siteLink('/')].join('\n');
 }
 
 /**
@@ -1035,7 +1090,7 @@ function handleReferralCommand(msg) {
       `<b>Your referral code:</b> <code>${escapeHtml(code)}</code>`,
       `Friends get ${referrals.REFERRAL_DISCOUNT}% off with it at checkout. Once their order is paid, you get ${referrals.REWARD_DISCOUNT}% off your next order.`,
       'Both of you log in with Telegram on the storefront to use codes.',
-      STOREFRONT_URL,
+      siteLink('/'),
     ].join('\n')
   );
 }
@@ -1043,9 +1098,11 @@ function handleReferralCommand(msg) {
 async function handlePrivateMessage(msg) {
   const text = typeof msg.text === 'string' ? msg.text.trim() : '';
   if (!text) return;
-  const [head = ''] = text.split(/\s+/);
+  const [head = '', payload = ''] = text.split(/\s+/);
   const command = head.split('@')[0].toLowerCase();
 
+  // t.me/<bot>?start=wishlist (the storefront's "Tell Me When It's Back") opens the wishlist.
+  if (command === '/start' && payload.toLowerCase() === 'wishlist') return handleWishlistCommand(msg);
   if (command === '/start' || command === '/help') return replyPrivate(msg, PRIVATE_HELP);
   if (command === '/wishlist') return handleWishlistCommand(msg);
   if (command === '/referral') return handleReferralCommand(msg);
@@ -1062,6 +1119,93 @@ events.on('referralRewarded', async ({ ownerId, code, value }) => {
 
 events.on('productsLive', (rows) => {
   alertWishlists(rows).catch((err) => console.error('[telegram] wishlist alerts failed:', err.message));
+});
+
+/* ------------------------------------------------------ buyer order updates --- */
+
+const NOT_YET_SHIPPED = new Set(['awaiting payment', 'paid', 'packed']);
+
+function trackingLines(order) {
+  const number = order.tracking_number || '';
+  if (!number) return '';
+  return (
+    `\nTracking number: <code>${escapeHtml(number)}</code>` +
+    `\n<a href="${escapeAttr(orders.trackingUrl(number))}">Track your parcel on SingPost</a>`
+  );
+}
+
+function accountFooter() {
+  return `\n\n<a href="${escapeAttr(siteLink('/account'))}">See your orders</a>`;
+}
+
+/**
+ * The short message a buyer gets when their order moves on, or '' for steps that don't
+ * need one. Shop orders: paid, mailed and cancelled. Claim sale orders: paid and mailed
+ * (anything else about a claim bill is handled in the seller's own chat).
+ */
+function buyerStatusMessage(order, from, to, reason, settings) {
+  const id = `<code>${escapeHtml(order.id)}</code>`;
+  const contact = escapeHtml(settings.contactTelegram || 'us');
+  const pickup = order.delivery === 'Self-Pickup';
+  const held = /^Hold Mailing/.test(order.delivery || '');
+
+  if (to === 'paid' && from === 'awaiting payment') {
+    const next = pickup
+      ? 'Your cards are set aside for pickup.'
+      : held
+        ? "We'll hold your cards for a combined parcel, as you asked."
+        : "We'll mail it by SingPost tracked mail within 2–3 working days and send you the tracking number here.";
+    return `✅ <b>Payment received</b>\nThank you! Order ${id} is paid. ${next}${accountFooter()}`;
+  }
+  if (to === 'mailed' && NOT_YET_SHIPPED.has(from) && !pickup) {
+    return `📮 <b>Your order is on its way</b>\nOrder ${id} has been mailed by SingPost tracked mail.${trackingLines(order)}${accountFooter()}`;
+  }
+  if (to === 'cancelled' && order.source !== 'claim') {
+    if (reason === 'expired') {
+      return (
+        `<b>Order cancelled</b>\nOrder ${id} was cancelled because payment wasn't confirmed within ${settings.reservation} minutes, so the cards are back on sale.\n` +
+        `If you already paid, message ${contact} with your order ID and we'll refund you in full.${accountFooter()}`
+      );
+    }
+    return `<b>Order cancelled</b>\nOrder ${id} has been cancelled. If you have any questions, message ${contact}.${accountFooter()}`;
+  }
+  return '';
+}
+
+/** Sends one order update to the buyer, if they logged in with Telegram. */
+async function messageBuyer(order, text) {
+  if (!text || !process.env.TELEGRAM_BOT_TOKEN) return;
+  const userId = Number(order.telegram_user_id);
+  if (!Number.isSafeInteger(userId) || userId <= 0) return;
+  // A buyer who never started the bot can't be messaged; that's expected, so just log it.
+  const result = await sendDm(userId, text);
+  if (!result.ok) console.error(`[telegram] order update for ${order.id} to ${userId} failed: ${result.reason}`);
+}
+
+// These never throw: the status change is already saved by the time they run, and a
+// failed message must not look like a failed change to the seller.
+events.on('orderStatusChanged', ({ order, from, to, reason }) => {
+  Promise.resolve()
+    .then(() => {
+      const settings = getSettings();
+      if (settings.buyerUpdates === 'off') return;
+      return messageBuyer(order, buyerStatusMessage(order, from, to, reason, settings));
+    })
+    .catch((err) => console.error('[telegram] order update failed:', err.message));
+});
+
+// A tracking number added after the order was already marked mailed.
+events.on('orderTrackingChanged', ({ order }) => {
+  Promise.resolve()
+    .then(() => {
+      if (getSettings().buyerUpdates === 'off') return;
+      if (!['mailed', 'completed'].includes(order.status) || order.delivery === 'Self-Pickup') return;
+      return messageBuyer(
+        order,
+        `📮 <b>Tracking number for order <code>${escapeHtml(order.id)}</code></b>${trackingLines(order)}${accountFooter()}`
+      );
+    })
+    .catch((err) => console.error('[telegram] tracking update failed:', err.message));
 });
 
 async function handleUpdate(update) {

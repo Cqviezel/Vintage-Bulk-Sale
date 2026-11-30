@@ -6,6 +6,8 @@
 const LOGO = '/img/logo-460.jpg';
 const CART_KEY = 'ctcg_cart_v3';
 const CART_KEY_LEGACY = 'ctcg_cart_v2'; // pre-quantity cart shape: a plain array of ids
+const LAST_ORDER_KEY = 'ctcg_last_order'; // the last confirmation, so a closed tab doesn't lose the order ID
+const BUYER_KEY = 'ctcg_buyer_v1'; // checkout details, prefilled for repeat buyers
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
@@ -23,6 +25,17 @@ let cart = new Map(loadCart()); // id -> quantity
 let appliedPromo = null; // { code, discount } — cleared whenever the cart contents change
 
 const CONDITION_NAMES = { NM: 'Near Mint', LP: 'Lightly Played', MP: 'Moderately Played', HP: 'Heavily Played' };
+// One line per grade: the Condition Guide and every Quick View read these.
+const CONDITION_NOTES = {
+  NM: 'Pack fresh, no visible wear',
+  LP: 'Minor edge or surface wear',
+  MP: 'Noticeable whitening or scuffs',
+  HP: 'Heavy wear, creasing possible',
+};
+
+// Shop facts quoted in the help panels, the order confirmation and Order Tracking.
+const SELF_PICKUP_MIN = 50; // self-pickup is normally for card subtotals of at least this much
+const MAIL_DAYS = '2–3 working days'; // how soon a paid order is mailed
 
 const PRICE_RANGES = [
   { value: 'u5', label: 'Under $5', min: 0, max: 5 },
@@ -46,7 +59,7 @@ let currentPage = 1;
  * instead of being dropped, so browsing never silently loses a card.
  */
 const SET_ERAS = [
-  { label: 'Base Era', sets: ['Base', 'Jungle', 'Fossil', 'Base Set 2', 'Team Rocket'] },
+  { label: 'Base Era', sets: ['Base', 'Jungle', 'Fossil', 'Base Set 2', 'Team Rocket', 'Wizards Black Star Promos'] },
   { label: 'Gym Series', sets: ['Gym Heroes', 'Gym Challenge'] },
   { label: 'Neo Series', sets: ['Neo Genesis', 'Neo Discovery', 'Neo Revelation', 'Neo Destiny'] },
   { label: 'Legendary Collection', sets: ['Legendary Collection'] },
@@ -58,26 +71,30 @@ const SET_ERAS = [
       'EX Hidden Legends', 'EX FireRed & LeafGreen', 'EX Team Rocket Returns', 'EX Deoxys',
       'EX Emerald', 'EX Unseen Forces', 'EX Delta Species', 'EX Legend Maker',
       'EX Holon Phantoms', 'EX Crystal Guardians', 'EX Dragon Frontiers', 'EX Power Keepers',
+      'Nintendo Black Star Promos',
     ],
   },
   {
     label: 'Diamond & Pearl Series',
     sets: [
       'Diamond & Pearl', 'Mysterious Treasures', 'Secret Wonders', 'Great Encounters',
-      'Majestic Dawn', 'Legends Awakened', 'Stormfront',
+      'Majestic Dawn', 'Legends Awakened', 'Stormfront', 'DP Black Star Promos',
     ],
   },
   { label: 'Platinum Series', sets: ['Platinum', 'Rising Rivals', 'Supreme Victors', 'Arceus'] },
   {
     label: 'HeartGold & SoulSilver Series',
-    sets: ['HeartGold & SoulSilver', 'HS—Unleashed', 'HS—Undaunted', 'HS—Triumphant', 'Call of Legends'],
+    sets: [
+      'HeartGold & SoulSilver', 'HS—Unleashed', 'HS—Undaunted', 'HS—Triumphant', 'Call of Legends',
+      'HGSS Black Star Promos',
+    ],
   },
   {
     label: 'Black & White Series',
     sets: [
       'Black & White', 'Emerging Powers', 'Noble Victories', 'Next Destinies', 'Dark Explorers',
       'Dragons Exalted', 'Boundaries Crossed', 'Plasma Storm', 'Plasma Freeze', 'Plasma Blast',
-      'Legendary Treasures',
+      'Legendary Treasures', 'BW Black Star Promos',
     ],
   },
   {
@@ -85,7 +102,7 @@ const SET_ERAS = [
     sets: [
       'XY', 'Flashfire', 'Furious Fists', 'Phantom Forces', 'Primal Clash', 'Roaring Skies',
       'Ancient Origins', 'BREAKthrough', 'BREAKpoint', 'Generations', 'Fates Collide',
-      'Steam Siege', 'Evolutions',
+      'Steam Siege', 'Evolutions', 'XY Black Star Promos',
     ],
   },
   {
@@ -94,7 +111,7 @@ const SET_ERAS = [
       'Sun & Moon', 'Guardians Rising', 'Burning Shadows', 'Shining Legends', 'Crimson Invasion',
       'Ultra Prism', 'Forbidden Light', 'Celestial Storm', 'Dragon Majesty', 'Lost Thunder',
       'Team Up', 'Detective Pikachu', 'Unbroken Bonds', 'Unified Minds', 'Hidden Fates',
-      'Cosmic Eclipse',
+      'Cosmic Eclipse', 'SM Black Star Promos',
     ],
   },
   {
@@ -103,7 +120,7 @@ const SET_ERAS = [
       'Sword & Shield', 'Rebel Clash', 'Darkness Ablaze', "Champion's Path", 'Vivid Voltage',
       'Shining Fates', 'Battle Styles', 'Chilling Reign', 'Evolving Skies', 'Celebrations',
       'Fusion Strike', 'Brilliant Stars', 'Astral Radiance', 'Pokémon GO', 'Lost Origin',
-      'Silver Tempest', 'Crown Zenith',
+      'Silver Tempest', 'Crown Zenith', 'SWSH Black Star Promos',
     ],
   },
   {
@@ -112,9 +129,17 @@ const SET_ERAS = [
       'Scarlet & Violet', 'Paldea Evolved', 'Obsidian Flames', '151', 'Paradox Rift',
       'Paldean Fates', 'Temporal Forces', 'Twilight Masquerade', 'Shrouded Fable',
       'Stellar Crown', 'Surging Sparks', 'Prismatic Evolutions', 'Journey Together',
+      'Destined Rivals', 'Black Bolt', 'White Flare', 'Scarlet & Violet Black Star Promos',
     ],
   },
+  {
+    label: 'Mega Evolution Series',
+    sets: ['Mega Evolution', 'Phantasmal Flames', 'Ascended Heroes', 'Perfect Order', 'Mega Evolution Black Star Promos'],
+  },
 ];
+// Era position of each set, for the "Set & card number" sort.
+const SET_ERA_INDEX = new Map();
+SET_ERAS.forEach((era, e) => era.sets.forEach((name, i) => SET_ERA_INDEX.set(name, e * 1000 + i)));
 
 // Wizards of the Coast era sets. Their reference pictures are often 1st Edition scans,
 // so any copy not listed as 1st Edition is labelled Unlimited for buyers.
@@ -162,6 +187,96 @@ function slug(s) {
   return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-');
 }
 
+/** The condition as a colour-coded tag (NM green, LP teal, MP gold, HP red), with the
+    full grade name on hover. Same markup in the grid, Quick View, cart and Just Added. */
+function condTagHtml(condition) {
+  const c = String(condition || '');
+  if (!c) return '';
+  const known = Object.prototype.hasOwnProperty.call(CONDITION_NAMES, c);
+  return `<span class="tag${known ? ' cond-' + c.toLowerCase() : ''}"${known ? ` title="${esc(CONDITION_NAMES[c])}"` : ''}>${esc(c)}</span>`;
+}
+
+/** "Last one", "Only 2 left" or "8 in stock", plus how urgent it is ('low', 'few' or ''). */
+function stockLabel(p) {
+  const n = Number(p.qty) || 0;
+  if (n <= 1) return { text: 'Last one', level: 'low' };
+  if (n <= 3) return { text: `Only ${n} left`, level: 'few' };
+  return { text: `${n} in stock`, level: '' };
+}
+
+/** Claim sale leftovers are always single copies, so a stock line there says nothing. */
+const showsStock = (p) => p.channel !== 'claim';
+
+const REDUCED_MOTION = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+
+/** 'smooth', unless the shopper has asked their device to reduce motion. */
+function scrollBehavior() {
+  return REDUCED_MOTION && REDUCED_MOTION.matches ? 'auto' : 'smooth';
+}
+
+/** The small version of a card image, for anywhere it's shown at thumbnail size.
+    Pokémon TCG API pictures have a ~245px variant next to the _hires one; new uploads
+    get a "-thumb" copy written beside them. Anything else is used as-is. */
+function thumb(url) {
+  const u = String(url || '');
+  const tcg = /^(https:\/\/images\.pokemontcg\.io\/.+)_hires\.png$/.exec(u);
+  if (tcg) return tcg[1] + '.png';
+  const upload = /^(\/uploads\/[^?#]+?)(\.[A-Za-z0-9]+)$/.exec(u);
+  if (upload && !/-thumb$/.test(upload[1])) return upload[1] + '-thumb' + upload[2];
+  return u;
+}
+
+/** True for a picture the seller uploaded (a photo of the actual card), false for a
+    stock reference image such as a Pokémon TCG API scan. */
+function isActualPhoto(url) {
+  return /^(https?:\/\/[^/]+)?\/uploads\//i.test(String(url || ''));
+}
+
+/** src (and fallback) attributes for a thumbnail <img>: the thumbnail first, then the
+    full image (older uploads have no thumbnail), then the logo. */
+function thumbAttrs(url) {
+  const full = url || LOGO;
+  const small = url ? thumb(url) : LOGO;
+  return small === full
+    ? `src="${esc(full)}" onerror="this.onerror=null;this.src='${LOGO}'"`
+    : `src="${esc(small)}" data-full="${esc(full)}" onerror="thumbFailed(this)"`;
+}
+
+// Global on purpose: called by name from the inline onerror that thumbAttrs() writes.
+function thumbFailed(img) {
+  const full = img.getAttribute('data-full');
+  if (full) {
+    img.removeAttribute('data-full');
+    img.src = full;
+  } else {
+    img.onerror = null;
+    img.src = LOGO;
+  }
+}
+
+/** Cached images fire onload too, so without this every re-render fades them in again. */
+function markLoadedImages(root) {
+  root.querySelectorAll('img').forEach((img) => {
+    if (img.complete && img.naturalWidth) img.classList.add('loaded');
+  });
+}
+
+/** Lowercase with accents stripped, so "pokemon" finds "Pokémon". */
+function foldText(s) {
+  return String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+}
+
+const searchHayCache = new WeakMap();
+/** Everything a search can match on for one card, folded once per product object. */
+function searchHay(p) {
+  let hay = searchHayCache.get(p);
+  if (hay === undefined) {
+    hay = foldText([p.name, p.set, p.number, p.artist, p.variant, p.condition].filter(Boolean).join(' '));
+    searchHayCache.set(p, hay);
+  }
+  return hay;
+}
+
 function toast(msg, isError) {
   const t = $('#toast');
   t.textContent = msg;
@@ -201,11 +316,155 @@ async function api(url, options) {
     ...options,
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  if (!res.ok) {
+    const err = new Error(data.error || `Request failed (${res.status})`);
+    err.status = res.status;
+    throw err;
+  }
   return data;
 }
 
+/** The shopper's own saved JSON blobs (last order, checkout details); null when absent. */
+function readStored(key) {
+  try {
+    const value = JSON.parse(localStorage.getItem(key) || 'null');
+    return value && typeof value === 'object' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStored(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch { /* private browsing, ignore */ }
+}
+
+/** The card id in a shared "#card=<id>" link, or ''. */
+function cardIdFromHash() {
+  const match = /^#card=([^&]+)/.exec(location.hash);
+  if (!match) return '';
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return '';
+  }
+}
+
+/** The card's name from a "#card=<id>&n=<name>" link, or ''. Lets a link to a card that
+    has since sold search for other copies instead of landing nowhere. */
+function cardNameFromHash() {
+  const match = /^#card=[^&]*&(?:[^&]*&)*n=([^&]*)/.exec(location.hash);
+  if (!match) return '';
+  try {
+    return decodeURIComponent(match[1].replace(/\+/g, ' ')).trim().slice(0, 80);
+  } catch {
+    return '';
+  }
+}
+
+/* ------------------------------------------------------ filters in the URL --- */
+
+// The catalogue's search, filters, sort and page live in the address bar
+// (/?set=Base&cond=NM&page=2), so a link or a refresh shows the same cards, and
+// Back steps through set and page changes.
+const URL_KEYS = ['q', 'set', 'cond', 'variant', 'price', 'sale', 'sort', 'page'];
+const SORTS = ['new', 'set', 'az', 'asc', 'desc'];
+// False until the shopper picks a sort themselves; until then a chosen set shows in
+// card-number order and everything else newest first.
+let sortChosen = false;
+// "<set>\n<page>" as last written, so a change to either adds a history entry.
+let lastUrlKey = null;
+
+function autoSort() {
+  return $('#storeSet').value ? 'set' : 'new';
+}
+
+/** The query string the current filters describe (defaults left out). Parameters that
+    aren't ours, such as utm_source, are kept. */
+function filtersQuery() {
+  const params = new URLSearchParams();
+  const add = (key, value) => {
+    if (value) params.set(key, value);
+  };
+  add('q', $('#storeSearch').value.trim());
+  add('set', $('#storeSet').value);
+  add('cond', $('#storeCondition').value);
+  add('variant', $('#storeVariant').value);
+  add('price', $('#storePriceRange').value);
+  add('sale', $('#storeSale').value);
+  if ($('#storePrice').value !== autoSort()) add('sort', $('#storePrice').value);
+  if (currentPage > 1) add('page', String(currentPage));
+  new URLSearchParams(location.search).forEach((value, key) => {
+    if (!URL_KEYS.includes(key)) params.append(key, value);
+  });
+  const s = params.toString();
+  return s ? '?' + s : '';
+}
+
+/** Puts the filters in the address bar. A new set or page adds a history entry (so Back
+    goes to the previous one); anything else replaces the current entry. */
+function writeFiltersToUrl(replaceOnly) {
+  const search = filtersQuery();
+  const key = `${$('#storeSet').value}\n${currentPage}`;
+  const prevKey = lastUrlKey;
+  lastUrlKey = key;
+  if (search === location.search) return;
+  // Keep a "#card=" link and the Telegram login's hash; drop a stale "#faq" or "#track"
+  // once the first load has acted on it.
+  const keepHash = firstLoad || /^#card=|tgAuthResult=/.test(location.hash);
+  const url = location.pathname + search + (keepHash ? location.hash : '');
+  try {
+    if (!replaceOnly && prevKey !== null && prevKey !== key) history.pushState(null, '', url);
+    else history.replaceState(history.state, '', url);
+  } catch { /* history unavailable (sandboxed frame); filtering still works */ }
+}
+
+/** Sets the filters from the address bar. Values that don't match anything here are
+    ignored. Returns { any: the link carried filters, missingSet: a ?set= with no cards }. */
+function applyFiltersFromUrl() {
+  const params = new URLSearchParams(location.search);
+  const get = (key) => (params.get(key) || '').trim();
+  const pick = (id, value, allowed) => {
+    $('#' + id).value = allowed.includes(value) ? value : '';
+  };
+
+  const q = get('q').slice(0, 100);
+  $('#storeSearch').value = q;
+  $('#heroSearch').value = q;
+  pick('storeCondition', get('cond'), FACET_OPTIONS.storeCondition);
+  pick('storeVariant', get('variant'), FACET_OPTIONS.storeVariant);
+  pick('storePriceRange', get('price'), PRICE_RANGES.map((r) => r.value));
+
+  const set = get('set');
+  const setInStock = Boolean(set) && catalog.some((p) => p.set === set);
+  $('#storeSet').value = setInStock ? set : '';
+
+  const sale = get('sale');
+  const saleSelect = $('#storeSale');
+  if (sale && catalog.some((p) => p.claimSale === sale)) {
+    // The sale options are built with the facets; add this one so the select can hold it.
+    if (!Array.from(saleSelect.options).some((o) => o.value === sale)) saleSelect.add(new Option(sale, sale));
+    saleSelect.value = sale;
+  } else {
+    saleSelect.value = '';
+  }
+
+  const sort = get('sort');
+  sortChosen = SORTS.includes(sort);
+  $('#storePrice').value = sortChosen ? sort : autoSort();
+
+  const page = parseInt(get('page'), 10);
+  currentPage = page > 0 ? page : 1;
+  lastUrlKey = `${$('#storeSet').value}\n${currentPage}`;
+
+  return { any: URL_KEYS.some((k) => get(k)), missingSet: set && !setInStock ? set : '' };
+}
+
 /* -------------------------------------------------------------- loading --- */
+
+// Things only the first successful load does: filters from the URL or a "#card=" link.
+let firstLoad = true;
 
 async function load() {
   try {
@@ -237,22 +496,69 @@ async function load() {
       const parts = [];
       if (dropped) parts.push(`${dropped} card${dropped === 1 ? ' was' : 's were'} sold and removed from your cart`);
       if (reduced) parts.push(`${reduced} card${reduced === 1 ? "'s quantity was" : "s' quantities were"} lowered to match stock`);
+      // Same rule as commitCartChange(): a changed cart invalidates an applied code.
+      if (appliedPromo) {
+        clearPromo();
+        parts.push('the promo code was removed, so please re-apply it');
+      }
       toast(parts.join('; ') + '.', true);
     }
 
     renderSetOptions();
+    // A link with "?q=", "?set=" and friends (a search engine's site search box, a
+    // Telegram post, a shared or refreshed page) starts with those filters.
+    const fromUrl = firstLoad ? applyFiltersFromUrl() : { any: false, missingSet: '' };
+    if (fromUrl.any) renderBrowseSetsList(browseSetGroups); // marks the linked set as current
     renderProducts();
-    renderCart();
+    // Not just renderCart(): an open checkout's total and discount must follow the cart too.
+    updateCheckoutTotals();
     renderHero();
     renderLeftoversPromo();
     wireTelegramLinks();
     if (STORE_MODE === 'main' && location.hash === '#latest') {
       history.replaceState(null, '', location.pathname + location.search);
       goToLatestDrop({ preventDefault() {} });
+    } else if (firstLoad && cardIdFromHash()) {
+      const sharedId = cardIdFromHash();
+      if (products.some((p) => p.id === sharedId)) {
+        openQuickView(sharedId, { fromHistory: true });
+      } else {
+        const name = cardNameFromHash();
+        history.replaceState(null, '', location.pathname + location.search);
+        if (name) {
+          // Sold: look for other copies of the same card instead of a dead end.
+          resetFilters();
+          $('#storeSearch').value = name;
+          $('#heroSearch').value = name;
+          currentPage = 1;
+          renderProducts();
+          $('#catalogue').scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
+          toast(`That card has sold, so here's what we have for “${name}”.`, true);
+        } else {
+          toast('That card has sold or is no longer listed.', true);
+        }
+      }
+    } else if (firstLoad && location.hash === '#track') {
+      openTrackOrder();
+    } else if (firstLoad && INFO_PAGES[location.hash.slice(1)]) {
+      // "/#faq", "/#returns" and friends open that help panel, so other pages can link to it.
+      openInfoPage(location.hash.slice(1));
+    } else if (fromUrl.any) {
+      $('#catalogue').scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
+      if (fromUrl.missingSet) toast(`Nothing from ${fromUrl.missingSet} is in stock right now.`, true);
     }
+    firstLoad = false;
   } catch (err) {
+    // A network failure's message is just "Failed to fetch", which helps nobody.
+    const detail = err instanceof TypeError ? '' : `<span class="small">${esc(err.message)}</span>`;
     $('#productGrid').innerHTML =
-      `<div class="empty">Could not load the catalogue.<br><span class="small">${esc(err.message)}</span></div>`;
+      `<div class="empty">We couldn't load the cards. Check your connection and try again.${detail}` +
+      '<button class="btn" id="retryLoad" type="button" style="margin-top:14px">Try Again</button></div>';
+    $('#retryLoad').onclick = () => {
+      $('#productGrid').setAttribute('aria-busy', 'true');
+      $('#productGrid').innerHTML = SKELETON_CARD.repeat(8);
+      load();
+    };
   }
 
   // Non-critical: a failed fetch here shouldn't block the catalogue from loading.
@@ -266,17 +572,26 @@ async function load() {
 
 /* ------------------------------------------------------------ rendering --- */
 
-/** Live stock count in the hero, plus the "Just added" rail (main shop only). */
+// A grey stand-in shaped like a product card, shown while the cards load.
+const SKELETON_CARD =
+  '<div class="skeleton"><span class="sk-img"></span><span class="sk-line"></span><span class="sk-line"></span>' +
+  '<span class="sk-line sk-short"></span><span class="sk-buy"><span class="sk-line"></span><span class="sk-btn"></span></span></div>';
+
+/** Live stock count in the hero, plus the "Just added" rail (main shop only). The count
+    is listings, the same number the catalogue shows, plus total copies when they differ. */
 function renderHero() {
-  const count = catalog.reduce((n, p) => n + (Number(p.qty) || 0), 0);
+  const listings = catalog.length;
+  const copies = catalog.reduce((n, p) => n + (Number(p.qty) || 0), 0);
   const chip = $('#heroStock');
-  if (chip && count) {
+  if (chip && listings) {
+    const cards = `${listings.toLocaleString()} card${listings === 1 ? '' : 's'}`;
     chip.textContent = STORE_MODE === 'leftovers'
-      ? `${count.toLocaleString()} leftover card${count === 1 ? '' : 's'} available`
-      : `${count.toLocaleString()} cards in stock now`;
+      ? `${listings.toLocaleString()} leftover card${listings === 1 ? '' : 's'} available`
+      : copies > listings
+        ? `${cards} · ${copies.toLocaleString()} copies in stock`
+        : `${cards} in stock`;
     chip.hidden = false;
   }
-
 
   const fresh = catalog
     .filter((p) => p.image)
@@ -286,13 +601,15 @@ function renderHero() {
   $('#newRail').innerHTML = fresh
     .map(
       (p) => `<button type="button" class="new-card" data-rail-view="${esc(p.id)}">
-        <span class="new-card-img"><img src="${esc(p.image)}" alt="" loading="lazy" onload="this.classList.add('loaded')" onerror="this.onerror=null;this.src='${LOGO}'"></span>
+        <span class="new-card-img"><img ${thumbAttrs(p.image)} alt="" loading="lazy" decoding="async" onload="this.classList.add('loaded')"></span>
         <span class="new-card-name">${esc(p.name)}</span>
-        <span class="new-card-meta">${esc(p.set)}${p.condition ? ' · ' + esc(p.condition) : ''}</span>
+        <span class="new-card-meta">${esc(p.set)}</span>
+        <span class="new-card-tags">${condTagHtml(p.condition)}</span>
         <span class="new-card-price">${money(p.price)}</span>
       </button>`
     )
     .join('');
+  markLoadedImages($('#newRail'));
   $$('#newRail [data-rail-view]').forEach((b) => (b.onclick = () => openQuickView(b.dataset.railView)));
   updateRailArrows();
 }
@@ -339,13 +656,13 @@ function renderBrowseSetsList(groups) {
   const setButton = (s) => {
     const symbol = setSymbolByName.get(s);
     const icon = symbol ? `<img class="set-icon" src="${esc(symbol)}" alt="" loading="lazy">` : '';
-    return `<button role="menuitem" data-set="${esc(s)}"${s === current ? ' class="active"' : ''}>${icon}${esc(s)}</button>`;
+    return `<button type="button" data-set="${esc(s)}"${s === current ? ' class="active" aria-current="true"' : ''}>${icon}${esc(s)}</button>`;
   };
 
   let body;
   if (hasQuery) {
     body =
-      groups.map((g) => `<div class="menu-era" role="presentation">${esc(g.label)}</div>` + g.sets.map(setButton).join('')).join('') ||
+      groups.map((g) => `<div class="menu-era">${esc(g.label)}</div>` + g.sets.map(setButton).join('')).join('') ||
       '<div class="menu-empty">No sets match.</div>';
   } else {
     const singleGroup = groups.length === 1;
@@ -362,7 +679,7 @@ function renderBrowseSetsList(groups) {
   }
 
   $('#browseSetsList').innerHTML =
-    (hasQuery ? '' : `<button role="menuitem" data-set=""${current === '' ? ' class="active"' : ''}>All Sets</button>`) + body;
+    (hasQuery ? '' : `<button type="button" data-set=""${current === '' ? ' class="active" aria-current="true"' : ''}>All Sets</button>`) + body;
 
   $$('#browseSetsList button[data-set]').forEach((btn) => {
     btn.onclick = () => {
@@ -371,7 +688,7 @@ function renderBrowseSetsList(groups) {
       renderProducts();
       renderSetOptions();
       closeBrowseSetsMenu();
-      $('#catalogue').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      $('#catalogue').scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
     };
   });
 }
@@ -471,14 +788,18 @@ function stepperHtml(id, cartQty, stock) {
 }
 
 /** A listing with only 1 in stock can never go above qty 1, so there's nothing to
-    step — this is the pre-quantity "✓ Added" toggle instead, tapping it removes. */
-function inCartHtml(id) {
-  return `<button class="add added" data-remove="${esc(id)}">&check; Added</button>`;
+    step: an "In Cart" label instead, with its own small remove button, so tapping the
+    label to check on a card can't quietly take it out of the cart. */
+function inCartHtml(id, name) {
+  return `<div class="in-cart">
+      <span class="in-cart-label"><svg class="i i-xs" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>In Cart</span>
+      <button type="button" class="in-cart-remove" data-remove="${esc(id)}" aria-label="Remove ${esc(name || 'this card')} from cart" title="Remove from cart">&times;</button>
+    </div>`;
 }
 
 /** Picks between the two above based on whether stepping actually means anything. */
-function cartControlHtml(id, cartQty, stock) {
-  return stock <= 1 ? inCartHtml(id) : stepperHtml(id, cartQty, stock);
+function cartControlHtml(id, cartQty, stock, name) {
+  return stock <= 1 ? inCartHtml(id, name) : stepperHtml(id, cartQty, stock);
 }
 
 /** Binds every stepper's +/- buttons within `root` (a freshly-rendered container). */
@@ -492,28 +813,117 @@ function wireQtySteppers(root) {
   });
 }
 
-function renderProducts() {
-  const q = $('#storeSearch').value.trim().toLowerCase();
-  const set = $('#storeSet').value;
-  const sort = $('#storePrice').value;
-  const condition = $('#storeCondition').value;
-  const variant = $('#storeVariant').value;
-  const priceRange = $('#storePriceRange').value;
-  const sale = $('#storeSale').value;
+/** Price plus the Add button or cart control: the part of a grid card a cart change touches. */
+function productBuyHtml(p) {
+  const cartQty = cart.get(p.id) || 0;
+  return `<span class="price">${money(p.price)}</span>
+            ${
+              cartQty > 0
+                ? cartControlHtml(p.id, cartQty, p.qty, p.name)
+                : `<button class="add" data-add="${esc(p.id)}" aria-label="Add ${esc(p.name)} to cart">
+                     <svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add
+                   </button>`
+            }`;
+}
 
-  const list = catalog.filter(
-    (p) =>
-      (!q || `${p.name} ${p.set} ${p.number} ${p.artist || ''}`.toLowerCase().includes(q)) &&
-      (!set || p.set === set) &&
-      (!condition || p.condition === condition) &&
-      (!variant || p.variant === variant) &&
-      inPriceRange(Number(p.price), priceRange) &&
-      (!sale || p.claimSale === sale)
+/** Binds the Add / "In Cart" remove / stepper buttons within `root`. They stop propagation so
+    the click doesn't also reach the card and open the quick view. */
+function wireProductBuy(root) {
+  root.querySelectorAll('[data-add]').forEach((b) => {
+    b.onclick = (e) => {
+      e.stopPropagation();
+      addToCart(b.dataset.add);
+    };
+  });
+  root.querySelectorAll('[data-remove]').forEach((b) => {
+    b.onclick = (e) => {
+      e.stopPropagation();
+      removeFromCart(b.dataset.remove);
+    };
+  });
+  wireQtySteppers(root);
+}
+
+/** After a cart change, swaps just the buy area of each card whose cart quantity changed,
+    instead of rebuilding the grid, so images don't blink and keyboard focus survives. */
+function refreshGridCartControls() {
+  const byId = new Map(products.map((p) => [p.id, p]));
+  $$('#productGrid .product-buy[data-cart-qty]').forEach((buy) => {
+    const card = buy.closest('[data-view]');
+    const p = card && byId.get(card.dataset.view);
+    if (!p) return;
+    const qty = String(cart.get(p.id) || 0);
+    if (buy.dataset.cartQty === qty) return;
+
+    const active = document.activeElement;
+    const hadFocus = buy.contains(active);
+    const step = hadFocus ? active.getAttribute('data-step') : null;
+    buy.innerHTML = productBuyHtml(p);
+    buy.dataset.cartQty = qty;
+    wireProductBuy(buy);
+    if (hadFocus) {
+      const next =
+        (step && buy.querySelector(`[data-step="${step}"]:not([disabled])`)) || buy.querySelector('button:not([disabled])');
+      if (next) next.focus();
+    }
+  });
+}
+
+/** The catalogue filters as currently set (the hidden selects are the source of truth). */
+function readFilters() {
+  return {
+    tokens: foldText($('#storeSearch').value.trim()).split(/\s+/).filter(Boolean),
+    set: $('#storeSet').value,
+    condition: $('#storeCondition').value,
+    variant: $('#storeVariant').value,
+    priceRange: $('#storePriceRange').value,
+    sale: $('#storeSale').value,
+  };
+}
+
+/** Whether `p` passes every active filter. `skip` (a filter's select id) leaves that one
+    out, so each facet can count what tapping its options would actually return. Search
+    needs every word to appear somewhere, in any order ("base charizard"). */
+function passesFilters(p, f, skip) {
+  return (
+    (!f.tokens.length || f.tokens.every((t) => searchHay(p).includes(t))) &&
+    (skip === 'storeSet' || !f.set || p.set === f.set) &&
+    (skip === 'storeCondition' || !f.condition || p.condition === f.condition) &&
+    (skip === 'storeVariant' || !f.variant || p.variant === f.variant) &&
+    (skip === 'storePriceRange' || inPriceRange(Number(p.price), f.priceRange)) &&
+    (skip === 'storeSale' || !f.sale || p.claimSale === f.sale)
   );
+}
+
+const byName = (a, b) => String(a.name || '').localeCompare(String(b.name || ''));
+
+/** Release order: era, then the set's place in it (sets we don't know go last, A–Z),
+    then card number with "4" before "10", then name. */
+function compareSetNumber(a, b) {
+  const ia = SET_ERA_INDEX.has(a.set) ? SET_ERA_INDEX.get(a.set) : Infinity;
+  const ib = SET_ERA_INDEX.has(b.set) ? SET_ERA_INDEX.get(b.set) : Infinity;
+  if (ia !== ib) return ia < ib ? -1 : 1;
+  if (a.set !== b.set) return String(a.set || '').localeCompare(String(b.set || ''));
+  const na = String(a.number || '');
+  const nb = String(b.number || '');
+  if (!na !== !nb) return na ? -1 : 1; // cards without a number after the numbered ones
+  return na.localeCompare(nb, undefined, { numeric: true, sensitivity: 'base' }) || byName(a, b);
+}
+
+/** `replaceUrl`: showing a URL that's already in the address bar (Back/Forward), so
+    don't add a history entry for it. */
+function renderProducts(replaceUrl) {
+  // Until the shopper picks a sort: card-number order inside a set, newest first otherwise.
+  if (!sortChosen) $('#storePrice').value = autoSort();
+  const sort = $('#storePrice').value;
+  const filters = readFilters();
+  const list = catalog.filter((p) => passesFilters(p, filters));
 
   if (sort === 'asc') list.sort((a, b) => a.price - b.price);
   if (sort === 'desc') list.sort((a, b) => b.price - a.price);
   if (sort === 'new') list.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  if (sort === 'az') list.sort(byName);
+  if (sort === 'set') list.sort(compareSetNumber);
 
   $('#resultCount').textContent = `${list.length.toLocaleString()} card${list.length === 1 ? '' : 's'}`;
 
@@ -529,8 +939,8 @@ function renderProducts() {
           return `
       <article class="product" data-view="${esc(p.id)}">
         <div class="product-image${p.variant && p.variant !== 'Normal' ? ' variant' : ''}" role="button" tabindex="0" aria-label="View details for ${esc(p.name)}">
-          <img src="${esc(p.image || LOGO)}" alt="${esc(p.name)}" loading="lazy"
-               onload="this.classList.add('loaded')" onerror="this.onerror=null;this.src='${LOGO}'">
+          <img ${thumbAttrs(p.image)} alt="${esc(p.name)}" loading="lazy" decoding="async"
+               onload="this.classList.add('loaded')">
         </div>
         <div class="product-body">
           <div class="meta">${p.setSymbol ? `<img class="set-icon" src="${esc(p.setSymbol)}" alt="" loading="lazy">` : ''}${esc(p.set)}${p.number ? ' &middot; ' + esc(p.number) : ''}</div>
@@ -538,20 +948,13 @@ function renderProducts() {
           <div class="tags">
             ${p.channel === 'claim'
               ? `<span class="tag claim-tag">${esc(claimSaleLabel(p.claimSale))}</span>`
-              : `<span class="tag">${esc(p.condition)}</span>`}
+              : condTagHtml(p.condition)}
             ${p.variant && p.variant !== 'Normal' ? `<span class="tag variant">${esc(p.variant)}</span>` : ''}
             ${isUnlimitedWotc(p) ? '<span class="tag unlimited-tag">Unlimited</span>' : ''}
-            ${p.qty > 1 ? `<span class="stock-note">${p.qty} in stock</span>` : ''}
+            ${showsStock(p) ? stockNoteHtml(p) : ''}
           </div>
-          <div class="product-buy">
-            <span class="price">${money(p.price)}</span>
-            ${
-              cartQty > 0
-                ? cartControlHtml(p.id, cartQty, p.qty)
-                : `<button class="add" data-add="${esc(p.id)}" aria-label="Add ${esc(p.name)} to cart">
-                     <svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add
-                   </button>`
-            }
+          <div class="product-buy" data-cart-qty="${cartQty}">
+            ${productBuyHtml(p)}
           </div>
         </div>
       </article>`;
@@ -559,7 +962,7 @@ function renderProducts() {
         .join('')
     : STORE_MODE === 'leftovers' && !catalog.length
       ? `<div class="empty-state"><span class="es-ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg></span><h3>No Leftovers Right Now</h3><p>Every card from our recent claim sales has found a home. Cards nobody claims show up here about 2 hours after they're posted.</p><div class="es-actions"><a class="btn-solid" href="#" data-claim-link>Join The Claim Channel</a><a class="btn-outline" href="/">Browse All Cards</a></div></div>`
-      : '<div class="empty">No cards match these filters.<br><button class="btn" id="emptyClearFilters" type="button" style="margin-top:14px">Clear Filters</button></div>';
+      : noResultsHtml(filters);
 
   // Nothing at all on /leftovers: drop the filters and show a proper empty state.
   $('#catalogue').classList.toggle('is-empty', STORE_MODE === 'leftovers' && !catalog.length);
@@ -567,30 +970,23 @@ function renderProducts() {
   const emptyClearBtn = $('#emptyClearFilters');
   if (emptyClearBtn) {
     emptyClearBtn.onclick = () => {
-      resetFilters();
-      currentPage = 1;
-      renderProducts();
+      $('#heroSearch').value = '';
+      clearAllFilters();
+      $('#catalogue').scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
     };
   }
 
-  $$('[data-add]').forEach((b) => {
-    b.onclick = (e) => {
-      e.stopPropagation();
-      addToCart(b.dataset.add);
-    };
-  });
-  $$('#productGrid [data-remove]').forEach((b) => {
-    b.onclick = (e) => {
-      e.stopPropagation();
-      removeFromCart(b.dataset.remove);
-    };
-  });
-  wireQtySteppers($('#productGrid'));
+  markLoadedImages($('#productGrid'));
+  wireProductBuy($('#productGrid'));
 
-  $$('[data-view]').forEach((el) => {
-    el.onclick = () => openQuickView(el.dataset.view);
+  $$('#productGrid [data-view]').forEach((el) => {
+    el.onclick = (e) => {
+      // A buy-area button never means "open the card", even if a handler forgot to stop the click.
+      if (e.target.closest('button')) return;
+      openQuickView(el.dataset.view);
+    };
   });
-  $$('.product-image[role="button"]').forEach((el) => {
+  $$('#productGrid .product-image[role="button"]').forEach((el) => {
     el.onkeydown = (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
@@ -600,7 +996,62 @@ function renderProducts() {
   });
 
   renderPagination(totalPages);
-  renderFacets();
+  renderFacets(filters);
+  writeFiltersToUrl(replaceUrl === true);
+}
+
+function stockNoteHtml(p) {
+  const s = stockLabel(p);
+  return `<span class="stock-note${s.level ? ' ' + s.level : ''}">${esc(s.text)}</span>`;
+}
+
+/** A search or filter with no cards: a way to hear when the card comes back (the
+    Telegram bot's wishlist), a way to ask us, and a way out. */
+function noResultsHtml(f) {
+  const query = $('#storeSearch').value.trim();
+  const hasFilters = Boolean(f.set || f.condition || f.variant || f.priceRange || f.sale);
+  const title = query ? `No “${query}” in stock right now` : 'No cards match these filters';
+  const alertUrl =
+    telegramBotUsername && (query || f.set)
+      ? `https://t.me/${encodeURIComponent(telegramBotUsername)}?start=wishlist`
+      : '';
+  const askUrl = contactUrl(query ? `Hi, I'm looking for ${query}. Do you have it?` : '');
+  const hint = alertUrl
+    ? 'Add it to your wishlist on our Telegram bot and we\'ll message you when it\'s back.'
+    : query
+      ? 'Check the spelling, or try just the Pokémon\'s name.'
+      : 'Try removing a filter or two.';
+
+  // The same search on the other page: leftovers from the main shop, and the other way round.
+  const elsewhere = query
+    ? products.filter(
+        (p) => (p.channel === 'claim') !== (STORE_MODE === 'leftovers') && f.tokens.every((t) => searchHay(p).includes(t))
+      ).length
+    : 0;
+  const elsewhereLink = elsewhere
+    ? `<a class="es-more" href="${STORE_MODE === 'leftovers' ? '/' : '/leftovers'}?q=${esc(encodeURIComponent(query))}">${elsewhere} match${
+        elsewhere === 1 ? '' : 'es'
+      } in ${STORE_MODE === 'leftovers' ? 'the main shop' : 'Claim Sale Leftovers'} &rarr;</a>`
+    : '';
+
+  const clearLabel = query && hasFilters ? 'Clear All' : query ? 'Clear Search' : 'Clear Filters';
+  return `<div class="empty-state no-results" data-no-results>
+      <span class="es-ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+      <h3>${esc(title)}</h3>
+      <p>${esc(hint)}${query && hasFilters ? ' Or clear the filters to search everything.' : ''}</p>
+      <div class="es-actions">
+        ${
+          alertUrl
+            ? `<a class="btn-solid" href="${esc(alertUrl)}" target="_blank" rel="noopener">
+                 <svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>Tell Me When It's Back
+               </a>`
+            : ''
+        }
+        ${askUrl ? `<a class="btn-outline" href="${esc(askUrl)}" target="_blank" rel="noopener">Ask Us On Telegram</a>` : ''}
+        <button class="btn-outline" id="emptyClearFilters" type="button">${clearLabel}</button>
+      </div>
+      ${elsewhereLink}
+    </div>`;
 }
 
 /* --------------------------------------------------------------- facets --- */
@@ -621,14 +1072,18 @@ function setFilter(id, value) {
   el.dispatchEvent(new Event('input'));
 }
 
-function countBy(key) {
+function countBy(key, items = catalog) {
   const m = new Map();
-  for (const p of catalog) m.set(p[key], (m.get(p[key]) || 0) + 1);
+  for (const p of items) m.set(p[key], (m.get(p[key]) || 0) + 1);
   return m;
 }
 
-function renderFacets() {
+function renderFacets(filters) {
   if (!$('#facets')) return;
+
+  // Each facet counts against every *other* active filter, so its numbers match what a tap returns.
+  const f = filters || readFilters();
+  const pool = (skip) => catalog.filter((p) => passesFilters(p, f, skip));
 
   const chipGroup = (id, counts) => {
     const current = $('#' + id).value;
@@ -642,33 +1097,41 @@ function renderFacets() {
       .join('');
   };
   const currentRange = $('#storePriceRange').value;
+  const pricePool = pool('storePriceRange');
   $('#facetPrice').innerHTML = PRICE_RANGES.map((r) => {
-    const n = catalog.filter((p) => inPriceRange(Number(p.price), r.value)).length;
+    const n = pricePool.filter((p) => inPriceRange(Number(p.price), r.value)).length;
     const on = currentRange === r.value;
     return `<button type="button" class="chip${on ? ' on' : ''}" data-facet="storePriceRange" data-value="${r.value}"
       aria-pressed="${on}"${n || on ? '' : ' hidden'}>${esc(r.label)}<span>${n}</span></button>`;
   }).join('');
-  $('#facetCondition').innerHTML = chipGroup('storeCondition', countBy('condition'));
+  $('#facetCondition').innerHTML = chipGroup('storeCondition', countBy('condition', pool('storeCondition')));
 
   // Leftovers page: filter by which claim sale, newest first; no condition filter.
   if (STORE_MODE === 'leftovers') {
     const currentSale = $('#storeSale').value;
-    const saleCounts = countBy('claimSale');
-    const sales = [...saleCounts.keys()].filter(Boolean).sort().reverse();
+    // The select keeps every sale in stock; the rows only show ones the other filters leave cards in.
+    const sales = [...countBy('claimSale').keys()].filter(Boolean).sort().reverse();
     $('#storeSale').innerHTML = '<option value="">All sales</option>' + sales.map((d) => `<option value="${esc(d)}">${esc(d)}</option>`).join('');
     $('#storeSale').value = currentSale;
+    const salePool = pool('storeSale');
+    const saleCounts = countBy('claimSale', salePool);
     const saleRow = (value, label, n) => `<button type="button" class="facet-row${currentSale === value ? ' on' : ''}" data-facet="storeSale" data-value="${esc(value)}">
       <span class="fr-name">${esc(label)}</span><span class="fr-n">${n}</span></button>`;
     $('#facetSale').innerHTML =
-      saleRow('', 'All sales', catalog.length) + sales.map((d) => saleRow(d, claimSaleLabel(d), saleCounts.get(d))).join('');
+      saleRow('', 'All sales', salePool.length) +
+      sales
+        .filter((d) => saleCounts.get(d) || d === currentSale)
+        .map((d) => saleRow(d, claimSaleLabel(d), saleCounts.get(d) || 0))
+        .join('');
     $('#facetSaleWrap').classList.remove('hidden');
     $('#facetConditionWrap').classList.add('hidden');
   }
-  $('#facetVariant').innerHTML = chipGroup('storeVariant', countBy('variant'));
+  $('#facetVariant').innerHTML = chipGroup('storeVariant', countBy('variant', pool('storeVariant')));
 
-  const setCounts = countBy('set');
+  const setPool = pool('storeSet');
+  const setCounts = countBy('set', setPool);
   const currentSet = $('#storeSet').value;
-  const sets = browseSetGroups.flatMap((g) => g.sets);
+  const sets = browseSetGroups.flatMap((g) => g.sets).filter((s) => setCounts.get(s) || s === currentSet);
   let shown = showAllSets ? sets : sets.slice(0, SETS_COLLAPSED);
   if (currentSet && !shown.includes(currentSet)) shown = [...shown, currentSet];
   const setRow = (value, label, n) => {
@@ -678,11 +1141,20 @@ function renderFacets() {
     </button>`;
   };
   $('#facetSets').innerHTML =
-    setRow('', 'All sets', catalog.length) +
+    setRow('', 'All sets', setPool.length) +
     shown.map((s) => setRow(s, s, setCounts.get(s) || 0)).join('') +
     (sets.length > SETS_COLLAPSED
       ? `<button type="button" class="facet-more" id="facetMore">${showAllSets ? 'Show fewer' : `Show all ${sets.length} sets`}</button>`
       : '');
+
+  // A group with nothing left to pick (every option filtered away) hides instead of
+  // showing an empty heading. A selected option always keeps its group visible.
+  ['facetPrice', 'facetCondition', 'facetVariant', 'facetSets'].forEach((id) => {
+    const list = $('#' + id);
+    list.closest('.facet').hidden = !list.querySelector('[data-facet]:not([hidden]):not([data-value=""])');
+  });
+  // Every group gone (a search that found nothing): say so rather than leave an empty box.
+  $('#facetNone').hidden = $$('#facets .facet').some((s) => !s.hidden && !s.classList.contains('hidden'));
 
   $$('#facets [data-facet]').forEach((b) => {
     b.onclick = () => {
@@ -726,17 +1198,25 @@ function renderFacets() {
 
 function clearAllFilters() {
   const sort = $('#storePrice').value;
+  const chosen = sortChosen;
   resetFilters();
-  $('#storePrice').value = sort; // clearing filters shouldn't throw away the chosen sort
+  // Clearing filters shouldn't throw away a sort the shopper picked.
+  $('#storePrice').value = sort;
+  sortChosen = chosen;
   currentPage = 1;
   renderProducts();
 }
 
 // On phones the sidebar becomes a slide-up panel.
 function setFacetsOpen(open) {
-  $('#facets').classList.toggle('open', open);
+  const facets = $('#facets');
+  const wasOpen = facets.classList.contains('open');
+  facets.classList.toggle('open', open);
   $('#facetsScrim').classList.toggle('show', open);
   document.body.classList.toggle('no-scroll', open);
+  // The closed sheet is hidden from Tab, so move focus in with it and back out after.
+  if (open && !wasOpen) $('#facetsClose').focus();
+  else if (!open && wasOpen && facets.contains(document.activeElement)) $('#facetsOpen').focus();
 }
 
 function renderPagination(totalPages) {
@@ -746,10 +1226,12 @@ function renderPagination(totalPages) {
     return;
   }
 
-  // First, last, and two either side of the current page, with gaps shown as "…".
+  // First, last, and two either side of the current page (one on phones, so the row
+  // fits), with gaps shown as "…".
+  const radius = window.matchMedia && window.matchMedia('(max-width:600px)').matches ? 1 : 2;
   const pages = [];
   for (let n = 1; n <= totalPages; n++) {
-    if (n === 1 || n === totalPages || Math.abs(n - currentPage) <= 2) pages.push(n);
+    if (n === 1 || n === totalPages || Math.abs(n - currentPage) <= radius) pages.push(n);
     else if (pages[pages.length - 1] !== '…') pages.push('…');
   }
   el.innerHTML = `
@@ -766,27 +1248,53 @@ function renderPagination(totalPages) {
   const goTo = (page) => {
     currentPage = page;
     renderProducts();
-    $('#catalogue').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    $('#catalogue').scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
   };
   if (currentPage > 1) $('#pagePrev').onclick = () => goTo(currentPage - 1);
   if (currentPage < totalPages) $('#pageNext').onclick = () => goTo(currentPage + 1);
   el.querySelectorAll('[data-page]').forEach((b) => (b.onclick = () => goTo(Number(b.dataset.page))));
 }
 
-/** Bigger photo + full condition notes, plus a few other cards from the same set. */
-function openQuickView(id) {
+// True while the "#card=" history entry on top was pushed by openQuickView(), so closing
+// the quick view steps back off it (and phone Back closes the quick view, not the shop).
+let quickViewPushed = false;
+// The card the quick view is showing, for its Share button.
+let quickViewId = '';
+
+/** Bigger photo + full condition notes, plus a few other cards from the same set.
+    `opts.fromHistory`: opened from a "#card=" URL already in the address bar, so leave history alone. */
+function openQuickView(id, opts) {
   const p = products.find((x) => x.id === id);
   if (!p) return;
+  const fromHistory = Boolean(opts && opts.fromHistory);
+  const modal = $('#quickViewModal');
+  const wasOpen = modal.classList.contains('show');
 
+  quickViewId = p.id;
   $('#quickViewTitle').textContent = p.name;
 
-  const cartQty = cart.get(p.id) || 0;
   const related = catalog.filter((x) => x.set === p.set && x.id !== p.id).slice(0, 6);
+
+  // Most listings use a stock picture, so say which kind this one is.
+  const conditionName = CONDITION_NAMES[p.condition] || p.condition;
+  const caption = !p.image
+    ? ''
+    : isActualPhoto(p.image)
+      ? 'Photo of the actual card'
+      : p.channel === 'claim'
+        ? 'Reference image. See the Telegram post for the actual card.'
+        : `Reference image. Actual card is ${conditionName || 'as listed'}.`;
+  const askUrl = contactUrl(
+    `Hi, I'm interested in ${p.name} (${[p.set, p.number && '#' + p.number, p.channel === 'claim' ? '' : p.condition].filter(Boolean).join(', ')}).`
+  );
 
   $('#quickViewBody').innerHTML = `
     <div class="quick-view">
-      <div class="product-image quick-view-image${p.variant && p.variant !== 'Normal' ? ' variant' : ''}">
-        <img src="${esc(p.image || LOGO)}" alt="${esc(p.name)}" onload="this.classList.add('loaded')" onerror="this.onerror=null;this.src='${LOGO}'">
+      <div class="qv-media">
+        <div class="product-image quick-view-image${p.variant && p.variant !== 'Normal' ? ' variant' : ''}">
+          <img src="${esc(p.image || LOGO)}" alt="${esc(p.name)}" onload="this.classList.add('loaded')" onerror="this.onerror=null;this.src='${LOGO}'">
+        </div>
+        ${caption ? `<p class="qv-caption">${esc(caption)}</p>` : ''}
       </div>
       <div class="quick-view-info">
         <div class="meta">${p.setSymbol ? `<img class="set-icon" src="${esc(p.setSymbol)}" alt="" loading="lazy">` : ''}${esc(p.set)}${p.number ? ' &middot; ' + esc(p.number) : ''}</div>
@@ -794,30 +1302,38 @@ function openQuickView(id) {
         <div class="tags">
           ${p.channel === 'claim'
             ? `<span class="tag claim-tag">${esc(claimSaleLabel(p.claimSale))}</span>`
-            : `<span class="tag">${esc(p.condition)}</span>`}
+            : condTagHtml(p.condition)}
           ${p.variant && p.variant !== 'Normal' ? `<span class="tag variant">${esc(p.variant)}</span>` : ''}
           ${isUnlimitedWotc(p) ? '<span class="tag unlimited-tag">Unlimited</span>' : ''}
-          <span class="tag stock">${p.qty} available</span>
+          ${showsStock(p) ? `<span class="tag stock${stockLabel(p).level ? ' ' + stockLabel(p).level : ''}">${esc(stockLabel(p).text)}</span>` : ''}
         </div>
         <dl class="qv-details">
           <div><dt>Set</dt><dd>${esc(p.set || '—')}</dd></div>
           ${p.number ? `<div><dt>Number</dt><dd>${esc(p.number)}</dd></div>` : ''}
           ${p.channel === 'claim'
             ? `<div><dt>Condition</dt><dd>${p.claimLink ? `<a href="${esc(p.claimLink)}" target="_blank" rel="noopener">Refer to Telegram post &nearr;</a>` : 'Refer to Telegram post'}</dd></div>`
-            : `<div><dt>Condition</dt><dd>${esc(CONDITION_NAMES[p.condition] || p.condition)}</dd></div>`}
+            : `<div><dt>Condition</dt><dd>${esc(conditionName)}<span class="qv-dd-note">${
+                CONDITION_NOTES[p.condition] ? `${esc(CONDITION_NOTES[p.condition])} &middot; ` : ''
+              }<button type="button" class="link-btn" data-info="condition">Condition Guide</button></span></dd></div>`}
           ${p.variant ? `<div><dt>Variant</dt><dd>${esc(p.variant)}</dd></div>` : ''}
           ${WOTC_SETS.has(p.set) ? `<div><dt>Edition</dt><dd>${isUnlimitedWotc(p) ? 'Unlimited' : '1st Edition'}</dd></div>` : ''}
           ${p.artist ? `<div><dt>Artist</dt><dd>${esc(p.artist)}</dd></div>` : ''}
         </dl>
         ${isUnlimitedWotc(p) ? '<div class="notice warn" style="margin-top:14px">This is an <b>Unlimited</b> print, not 1st Edition. The reference picture may show a 1st Edition stamp.</div>' : ''}
         ${p.notes ? `<div class="notice" style="margin-top:14px">${esc(p.notes)}</div>` : ''}
-        <div id="quickViewAddWrap" style="margin-top:16px">
-          ${cartQty > 0 ? cartControlHtml(p.id, cartQty, p.qty) : `<button class="add" id="quickViewAdd">Add To Cart</button>`}
-        </div>
+        <div id="quickViewAddWrap" class="qv-buy"></div>
         <div class="qv-assure">
           <span><svg class="i i-xs" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>PayNow checkout</span>
           <span><svg class="i i-xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 4h14v12H1z"/><path d="M15 8h4l4 4v4h-8z"/><circle cx="5.5" cy="18.5" r="2"/><circle cx="18.5" cy="18.5" r="2"/></svg>Tracked Mailing ${money(settings.mailing)}</span>
         </div>
+        ${
+          askUrl
+            ? `<a class="qv-ask" href="${esc(askUrl)}" target="_blank" rel="noopener">
+                 <svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                 <span>Questions or want real photos? <b>Message ${esc(contactLabel())}</b></span>
+               </a>`
+            : ''
+        }
       </div>
     </div>
     ${
@@ -830,8 +1346,8 @@ function openQuickView(id) {
                  ${related
                    .map(
                      (r) => `
-                   <button class="related-card" data-view="${esc(r.id)}">
-                     <img src="${esc(r.image || LOGO)}" alt="" onload="this.classList.add('loaded')" onerror="this.onerror=null;this.src='${LOGO}'">
+                   <button type="button" class="related-card" data-view="${esc(r.id)}">
+                     <img ${thumbAttrs(r.image)} alt="" decoding="async" onload="this.classList.add('loaded')">
                      <span class="related-name">${esc(r.name)}</span>
                      <span class="related-price">${money(r.price)}</span>
                    </button>`
@@ -844,38 +1360,123 @@ function openQuickView(id) {
         : ''
     }`;
 
-  const addBtn = $('#quickViewAdd');
-  if (addBtn) {
-    addBtn.onclick = () => {
-      addToCart(p.id);
-      openQuickView(id);
-    };
-  }
-  // Re-opens quick view after each tap (rather than just wireQtySteppers) so the
-  // stepper's own count and the +/- disabled state stay in sync with the new qty.
-  $$('#quickViewAddWrap [data-step]').forEach((b) => {
-    b.onclick = (e) => {
-      e.stopPropagation();
-      const stepId = b.closest('[data-stepper]').dataset.stepper;
-      (b.dataset.step === '1' ? incrementQty : decrementQty)(stepId);
-      openQuickView(id);
-    };
-  });
-  const removeBtn = $('#quickViewAddWrap [data-remove]');
-  if (removeBtn) {
-    removeBtn.onclick = () => {
-      removeFromCart(removeBtn.dataset.remove);
-      openQuickView(id);
-    };
-  }
+  renderQuickViewBuy(p.id, false);
+  markLoadedImages($('#quickViewBody'));
 
   $$('#quickViewBody [data-view]').forEach((btn) => {
     btn.onclick = () => openQuickView(btn.dataset.view);
   });
 
+  if (!fromHistory) {
+    const url = location.pathname + location.search + '#card=' + encodeURIComponent(p.id);
+    try {
+      if (wasOpen) {
+        history.replaceState({ qv: p.id }, '', url);
+      } else {
+        history.pushState({ qv: p.id }, '', url);
+        quickViewPushed = true;
+      }
+    } catch { /* history unavailable (sandboxed frame); the quick view still works */ }
+  }
+
   openModal('#quickViewModal');
+  if (wasOpen) {
+    // A related card replaced the body, and the button that had focus with it.
+    modal.querySelector('.modal').scrollTop = 0;
+    const first = focusablesIn(modal)[0];
+    if (first) first.focus();
+  }
   wireRelatedScroll();
 }
+
+/** (Re)renders just the quick view's Add / stepper control, so a cart change inside the
+    quick view doesn't rebuild the body, jump the modal to the top, or drop focus. */
+function renderQuickViewBuy(id, restoreFocus) {
+  const wrap = $('#quickViewAddWrap');
+  const p = products.find((x) => x.id === id);
+  if (!wrap || !p) return;
+
+  const active = document.activeElement;
+  const step = restoreFocus && wrap.contains(active) ? active.getAttribute('data-step') : null;
+  const cartQty = cart.get(p.id) || 0;
+  // The price repeats here for phones, where this row stays pinned to the bottom of the
+  // screen while the details scroll; the stylesheet hides it on wider screens.
+  wrap.innerHTML = `
+    <span class="qv-buy-price">${money(p.price)}</span>
+    <div class="qv-buy-control">${
+      cartQty > 0 ? cartControlHtml(p.id, cartQty, p.qty, p.name) : '<button class="add" id="quickViewAdd">Add To Cart</button>'
+    }</div>
+    ${cartQty > 0 ? '<button type="button" class="btn qv-view-cart" data-qv-cart>View Cart</button>' : ''}`;
+
+  const viewCart = wrap.querySelector('[data-qv-cart]');
+  if (viewCart) {
+    viewCart.onclick = () => {
+      closeModals();
+      $('#cartOpen').click();
+    };
+  }
+
+  const addBtn = $('#quickViewAdd');
+  if (addBtn) {
+    addBtn.onclick = () => {
+      addToCart(p.id);
+      renderQuickViewBuy(p.id, true);
+    };
+  }
+  wrap.querySelectorAll('[data-step]').forEach((b) => {
+    b.onclick = (e) => {
+      e.stopPropagation();
+      (b.dataset.step === '1' ? incrementQty : decrementQty)(p.id);
+      renderQuickViewBuy(p.id, true);
+    };
+  });
+  const removeBtn = wrap.querySelector('[data-remove]');
+  if (removeBtn) {
+    removeBtn.onclick = () => {
+      removeFromCart(p.id);
+      renderQuickViewBuy(p.id, true);
+    };
+  }
+
+  if (restoreFocus) {
+    const next =
+      (step && wrap.querySelector(`[data-step="${step}"]:not([disabled])`)) || wrap.querySelector('button:not([disabled])');
+    if (next) next.focus();
+  }
+}
+
+/** Takes the "#card=" off the address bar once the quick view closes. */
+function clearCardHash() {
+  if (quickViewPushed) {
+    quickViewPushed = false;
+    history.back(); // the popstate this fires finds the quick view already closed
+    return;
+  }
+  if (/^#card=/.test(location.hash)) {
+    try {
+      history.replaceState(null, '', location.pathname + location.search);
+    } catch { /* ignore */ }
+  }
+}
+
+window.addEventListener('popstate', (e) => {
+  // Back or Forward to another set, page or search: show the cards that URL describes.
+  if (!firstLoad && location.search !== filtersQuery()) {
+    applyFiltersFromUrl();
+    renderBrowseSetsList(browseSetGroups);
+    renderProducts(true);
+  }
+  const id = cardIdFromHash();
+  if (id && products.some((p) => p.id === id)) {
+    // Forward onto a card entry: closing it again should step back.
+    quickViewPushed = Boolean(e.state && e.state.qv);
+    openQuickView(id, { fromHistory: true });
+  } else if ($('#quickViewModal').classList.contains('show')) {
+    // Back off a card entry: we're already where closing would have taken us.
+    quickViewPushed = false;
+    closeModals();
+  }
+});
 
 /** Arrow buttons for the "More from this set" row — the hidden native scrollbar gave no clue it scrolled. */
 function wireRelatedScroll() {
@@ -895,8 +1496,8 @@ function wireRelatedScroll() {
   };
   update();
   row.addEventListener('scroll', update);
-  prevBtn.onclick = () => row.scrollBy({ left: -240, behavior: 'smooth' });
-  nextBtn.onclick = () => row.scrollBy({ left: 240, behavior: 'smooth' });
+  prevBtn.onclick = () => row.scrollBy({ left: -240, behavior: scrollBehavior() });
+  nextBtn.onclick = () => row.scrollBy({ left: 240, behavior: scrollBehavior() });
 }
 
 // `cartQty` names the line quantity — `p.qty` on a product already means its live
@@ -915,13 +1516,14 @@ function clearPromo() {
 
 /** Every cart mutator below ends here: saves, drops a now-stale promo (with a toast,
     but only if one was actually applied — a silent clearPromo() no-ops for shoppers who
-    never applied a code), and re-renders. */
+    never applied a code), and re-renders. A cart change never affects which cards the
+    filters show, so only the grid cards' buy areas are patched, not the whole grid. */
 function commitCartChange() {
   const hadPromo = Boolean(appliedPromo);
   saveCart();
   clearPromo();
   if (hadPromo) toast('Your cart changed, so the promo code was removed. Please re-apply it.', true);
-  renderProducts();
+  refreshGridCartControls();
   renderCart();
 }
 
@@ -937,9 +1539,20 @@ function showAddedNotice(id) {
   const p = products.find((x) => x.id === id);
   const box = $('#addedNotice');
   if (!p || !box) return;
+  // Phones and small tablets: the popup would cover the cards being browsed. Inside the
+  // quick view its own button already says "In Cart"; elsewhere the cart bar, already on
+  // screen, says "Added" for a moment instead.
+  if (window.matchMedia && window.matchMedia('(max-width:860px)').matches) {
+    if ($('#quickViewModal').classList.contains('show')) return;
+    if (!$('#cartBar').hidden) {
+      hideAddedNotice();
+      flashCartBar(p);
+      return;
+    }
+  }
   const n = cartItems().reduce((sum, x) => sum + x.cartQty, 0);
   box.innerHTML = `
-    <img src="${esc(p.image || LOGO)}" alt="" onerror="this.onerror=null;this.src='${LOGO}'">
+    <img ${thumbAttrs(p.image)} alt="">
     <div class="added-info">
       <span class="added-title"><svg class="i i-xs" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>Added To Cart</span>
       <b>${esc(p.name)}</b>
@@ -959,6 +1572,8 @@ function showAddedNotice(id) {
   box.querySelectorAll('[data-added]').forEach((b) => {
     b.onclick = () => {
       hideAddedNotice();
+      // Added from the quick view: the drawer opens beneath modals, so close it first.
+      if (b.dataset.added !== 'close' && $('#quickViewModal').classList.contains('show')) closeModals();
       if (b.dataset.added === 'cart') $('#cartOpen').click();
       if (b.dataset.added === 'checkout') {
         $('#cartOpen').click();
@@ -975,6 +1590,27 @@ function hideAddedNotice() {
   setTimeout(() => {
     if (!box.classList.contains('show')) box.hidden = true;
   }, 200);
+}
+
+/** The phone cart bar says "✓ Added <card>" and offers Checkout for about two seconds. */
+function flashCartBar(p) {
+  const bar = $('#cartBar');
+  bar.classList.remove('flash');
+  void bar.offsetWidth; // replay the highlight on back-to-back adds
+  bar.classList.add('flash');
+  $('#cartBarCount').textContent = `✓ Added ${p.name}`;
+  $('#cartBarOpen').textContent = 'Checkout';
+  clearTimeout(flashCartBar.timer);
+  flashCartBar.timer = setTimeout(endCartBarFlash, 2200);
+}
+
+function endCartBarFlash() {
+  clearTimeout(flashCartBar.timer);
+  const bar = $('#cartBar');
+  if (!bar.classList.contains('flash')) return;
+  bar.classList.remove('flash');
+  $('#cartBarCount').textContent = $('#cartBarCount').dataset.text || '';
+  $('#cartBarOpen').textContent = 'View Cart';
 }
 
 /** Restarts the cart-count pulse animation (removing then re-adding the class so it
@@ -1012,27 +1648,43 @@ function renderCart() {
   const items = cartItems();
   const cardCount = items.reduce((n, p) => n + p.cartQty, 0);
   $('#cartCount').textContent = cardCount;
+  // The visible "Cart" label is hidden on phones, so the count lives in the button's name.
+  $('#cartOpen').setAttribute('aria-label', `Open cart, ${cardCount} card${cardCount === 1 ? '' : 's'}`);
 
   // Phone-only bar so the cart is always one tap away while browsing.
   $('#cartBar').hidden = !cardCount;
   document.body.classList.toggle('has-cartbar', cardCount > 0);
-  $('#cartBarCount').textContent = `${cardCount} card${cardCount === 1 ? '' : 's'}`;
+  const barCount = $('#cartBarCount');
+  barCount.dataset.text = `${cardCount} card${cardCount === 1 ? '' : 's'}`;
+  // While it says "✓ Added …", the count waits until the flash ends.
+  if (!$('#cartBar').classList.contains('flash')) barCount.textContent = barCount.dataset.text;
   $('#cartBarTotal').textContent = money(items.reduce((sum, p) => sum + Number(p.price) * p.cartQty, 0));
   $('#cartClearAll').classList.toggle('hidden', !items.length);
+
+  // Re-rendering destroys the focused +/- or Remove button; remember it to put focus back.
+  const active = document.activeElement;
+  const refocus =
+    active && $('#cartItems').contains(active)
+      ? {
+          id: active.closest('[data-stepper]') ? active.closest('[data-stepper]').dataset.stepper : active.dataset.remove,
+          step: active.dataset.step,
+        }
+      : null;
 
   $('#cartItems').innerHTML = items.length
     ? items
         .map(
           (p) => `
     <div class="cart-item">
-      <img src="${esc(p.image || LOGO)}" alt="" onerror="this.onerror=null;this.src='${LOGO}'">
+      <img ${thumbAttrs(p.image)} alt="">
       <div>
         <h4>${esc(p.name)}</h4>
-        <div class="small muted">${esc(p.set)} &middot; ${esc(
-              [p.channel === 'claim' ? claimSaleLabel(p.claimSale) : p.condition, p.variant !== 'Normal' && p.variant, isUnlimitedWotc(p) && 'Unlimited']
-                .filter(Boolean)
-                .join(', ')
-            )}</div>
+        <div class="small muted">${esc(p.set)}${p.number ? ' &middot; ' + esc(p.number) : ''}</div>
+        <div class="tags cart-tags">
+          ${p.channel === 'claim' ? `<span class="tag claim-tag">${esc(claimSaleLabel(p.claimSale))}</span>` : condTagHtml(p.condition)}
+          ${p.variant && p.variant !== 'Normal' ? `<span class="tag variant">${esc(p.variant)}</span>` : ''}
+          ${isUnlimitedWotc(p) ? '<span class="tag unlimited-tag">Unlimited</span>' : ''}
+        </div>
         ${
           p.qty > 1
             ? `<div class="small muted">${money(p.price)} each</div>${stepperHtml(p.id, p.cartQty, p.qty)}`
@@ -1041,24 +1693,38 @@ function renderCart() {
       </div>
       <div style="text-align:right">
         <b>${money(p.price * p.cartQty)}</b><br>
-        <button class="remove" data-remove="${esc(p.id)}">Remove</button>
+        <button type="button" class="remove" data-remove="${esc(p.id)}" aria-label="Remove ${esc(p.name)}">Remove</button>
       </div>
     </div>`
         )
         .join('')
     : '<div class="empty">Your cart is empty.</div>';
 
-  $$('[data-remove]').forEach((b) => {
+  // Scoped to the drawer: a document-wide match would also rebind the grid's "In Cart" remove
+  // buttons with a handler that lets the click through to the card's quick view.
+  $$('#cartItems [data-remove]').forEach((b) => {
     b.onclick = () => removeFromCart(b.dataset.remove);
   });
   wireQtySteppers($('#cartItems'));
+  if (refocus) {
+    const buttons = $$('#cartItems button:not([disabled])');
+    const inStepper = (b) => Boolean(b.dataset.step) && b.closest('[data-stepper]').dataset.stepper === refocus.id;
+    const match =
+      Boolean(refocus.id) &&
+      (buttons.find((b) => (refocus.step ? inStepper(b) && b.dataset.step === refocus.step : b.dataset.remove === refocus.id)) ||
+        // "+" just hit the stock limit and disabled itself: stay on that line's stepper,
+        // not the close button, so a repeated Enter can't shut the drawer.
+        (refocus.step && buttons.find(inStepper)));
+    (match || $('#cartClose')).focus();
+  }
 
   const subtotal = items.reduce((sum, p) => sum + Number(p.price) * p.cartQty, 0);
   const posting = $('#buyerDelivery').value !== 'Self-Pickup';
   const fee = items.length && posting ? Number(settings.mailing) : 0;
 
   $('#cartSubtotal').textContent = money(subtotal);
-  $('#cartMailing').textContent = money(fee);
+  $('#cartMailingLabel').textContent = posting ? 'Tracked Mailing' : 'Self-Pickup';
+  $('#cartMailing').textContent = posting ? money(fee) : 'Free';
   $('#cartTotal').textContent = money(subtotal + fee);
 
   const belowMinimum = items.length > 0 && subtotal < Number(settings.minimum);
@@ -1068,13 +1734,13 @@ function renderCart() {
   $('#checkoutOpen').disabled = !items.length || belowMinimum;
 
   // Self-pickup is meant for larger orders or trade-show meetups — remind, don't block.
-  const selfPickupUnder50 = !posting && items.length > 0 && subtotal < 50;
-  $('#selfPickupHint').classList.toggle('hidden', !selfPickupUnder50);
-  $('#selfPickupHint').textContent = selfPickupUnder50
-    ? 'Heads up: self-pickup is normally for orders of $50 or more, or arranged at a listed trade show. You can still place this order.'
+  const selfPickupSmall = !posting && items.length > 0 && subtotal < SELF_PICKUP_MIN;
+  $('#selfPickupHint').classList.toggle('hidden', !selfPickupSmall);
+  $('#selfPickupHint').textContent = selfPickupSmall
+    ? `Heads up: self-pickup is normally for orders of $${SELF_PICKUP_MIN} or more, or arranged at a listed trade show. You can still place this order.`
     : '';
 
-  return { subtotal, fee, total: subtotal + fee };
+  return { subtotal, fee, total: subtotal + fee, cardCount, posting };
 }
 
 /* --------------------------------------------------------------- modals --- */
@@ -1082,15 +1748,21 @@ function renderCart() {
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 let modalReturnFocus = null;
 
+/** Focusable controls in `root` that are actually rendered, skipping display:none ones
+    such as an empty cart's hidden Clear Cart button. */
+function focusablesIn(root) {
+  return Array.from(root.querySelectorAll(FOCUSABLE)).filter((el) => el.getClientRects().length > 0);
+}
+
 /** Keeps Tab from leaving the open modal, so keyboard users can't land on the page behind it. */
 function trapFocus(modal) {
-  const focusable = modal.querySelectorAll(FOCUSABLE);
-  if (!focusable.length) return;
-  const first = focusable[0];
-  const last = focusable[focusable.length - 1];
-
   modal.onkeydown = (e) => {
     if (e.key !== 'Tab') return;
+    // Looked up per keypress: the cart and the quick view re-render their contents while open.
+    const focusable = focusablesIn(modal);
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
     if (e.shiftKey && document.activeElement === first) {
       e.preventDefault();
       last.focus();
@@ -1103,25 +1775,64 @@ function trapFocus(modal) {
 
 function openModal(sel) {
   const modal = $(sel);
-  modalReturnFocus = document.activeElement;
+  // Re-opening one that's already showing (the quick view moving to a related card) must
+  // not overwrite where focus goes back to, or yank focus to the close button.
+  const alreadyOpen = modal.classList.contains('show');
+  if (!alreadyOpen) modalReturnFocus = document.activeElement;
   modal.classList.add('show');
   trapFocus(modal);
-  const target = modal.querySelector(FOCUSABLE);
-  if (target) target.focus();
+  if (!alreadyOpen) {
+    const target = focusablesIn(modal)[0];
+    if (target) target.focus();
+  }
 }
 function closeModals() {
+  const quickViewWasOpen = $('#quickViewModal').classList.contains('show');
   $$('.modal-bg').forEach((m) => {
     m.classList.remove('show');
     m.onkeydown = null;
   });
+  infoReturnFocus = null;
+  stopPayCountdown();
+  if (quickViewWasOpen) clearCardHash();
   if (modalReturnFocus && typeof modalReturnFocus.focus === 'function') modalReturnFocus.focus();
   modalReturnFocus = null;
 }
 
+// Set while a help panel is open on top of another modal (the Condition Guide from a
+// Quick View): closing the panel then goes back to that modal instead of closing both.
+let infoReturnFocus = null;
+
 function openInfo(title, body) {
+  const info = $('#infoModal');
   $('#infoTitle').textContent = title;
   $('#infoBody').innerHTML = body;
+  info.querySelector('.modal').scrollTop = 0;
+  const under = $('.modal-bg.show:not(#infoModal)');
+  if (under && !info.classList.contains('show')) {
+    infoReturnFocus = document.activeElement;
+    info.classList.add('show');
+    trapFocus(info);
+    const first = focusablesIn(info)[0];
+    if (first) first.focus();
+    return;
+  }
   openModal('#infoModal');
+}
+
+/** The close button, a backdrop tap or Escape: only the help panel when it sits on top
+    of another modal, otherwise everything. */
+function dismissModal() {
+  const info = $('#infoModal');
+  if (infoReturnFocus && info.classList.contains('show')) {
+    info.classList.remove('show');
+    info.onkeydown = null;
+    const back = infoReturnFocus;
+    infoReturnFocus = null;
+    if (typeof back.focus === 'function') back.focus();
+    return;
+  }
+  closeModals();
 }
 
 /* ----------------------------------------------------------- checkout --- */
@@ -1130,6 +1841,14 @@ function openInfo(title, body) {
 function updateCheckoutTotals() {
   const totals = renderCart();
   const discount = appliedPromo ? Math.min(appliedPromo.discount, totals.subtotal) : 0;
+
+  // The breakdown above the total, so switching delivery shows why the total moved.
+  $('#checkoutCardsLabel').textContent = `${totals.cardCount} card${totals.cardCount === 1 ? '' : 's'}`;
+  $('#checkoutSubtotal').textContent = money(totals.subtotal);
+  $('#checkoutDeliveryLabel').textContent = totals.posting ? 'Tracked Mailing' : 'Self-Pickup';
+  $('#checkoutFee').textContent = totals.posting ? money(totals.fee) : 'Free';
+  $('#deliveryMailPrice').textContent = `+${money(settings.mailing)}`;
+  $('#deliveryPickupNote').textContent = `At a listed trade show, or for orders of $${SELF_PICKUP_MIN} or more`;
 
   $('#promoDiscountRow').style.display = discount ? '' : 'none';
   $('#checkoutDiscount').textContent = `−${money(discount)}`;
@@ -1166,27 +1885,103 @@ async function applyPromo() {
   updateCheckoutTotals();
 }
 
-/** Every problem with the checkout form at once, not just the first one hit — the
-    server re-validates all of this independently, this is purely a friendlier UX pass. */
+/** "johnsmith", "t.me/johnsmith" or "https://t.me/johnsmith" -> "@johnsmith". Anything
+    still malformed after that is left for validateCheckout() to flag. */
+function normalizeTelegram(value) {
+  let v = String(value || '')
+    .trim()
+    .replace(/^(https?:\/\/)?(www\.)?(t|telegram)\.me\//i, '')
+    .replace(/[/?#].*$/, '');
+  if (v && !v.startsWith('@')) v = '@' + v;
+  return v;
+}
+
+/** Every problem with the checkout form at once, not just the first one hit, as
+    { field, message } pairs (one per field). The server re-validates all of this
+    independently; this is purely a friendlier UX pass. */
 function validateCheckout(payload) {
   const errors = [];
-  if (!payload.buyer) errors.push('Please enter your name.');
+  const add = (field, message) => {
+    if (!errors.some((e) => e.field === field)) errors.push({ field, message });
+  };
+  if (!payload.buyer) add('buyerName', 'Please enter your name.');
   if (!payload.telegram && !payload.email) {
-    errors.push('Add a Telegram handle or an email so we can reach you.');
+    add('buyerTelegram', 'Add a Telegram username or an email so we can reach you.');
   }
   if (payload.telegram && !/^@[A-Za-z0-9_]{4,32}$/.test(payload.telegram)) {
-    errors.push('Telegram handle should look like @yourname.');
+    add('buyerTelegram', 'Telegram username should look like @yourname.');
   }
-  if (payload.delivery === 'Tracked Mailing' && !payload.address) {
-    errors.push('Please enter your mailing address.');
+  if (payload.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.email)) {
+    add('buyerEmail', 'That email address does not look valid.');
   }
   if (payload.delivery === 'Tracked Mailing' && !payload.phone) {
-    errors.push('Please enter a contact number for the courier.');
+    add('buyerPhone', 'Please enter a contact number for the courier.');
   }
   if (payload.phone && !/^[+\d][\d\s-]{6,29}$/.test(payload.phone)) {
-    errors.push('That phone number does not look valid.');
+    add('buyerPhone', 'That phone number does not look valid.');
+  }
+  if (payload.delivery === 'Tracked Mailing' && !payload.address) {
+    add('buyerAddress', 'Please enter your mailing address.');
   }
   return errors;
+}
+
+const CHECKOUT_FIELDS = ['buyerName', 'buyerTelegram', 'buyerEmail', 'buyerPhone', 'buyerAddress'];
+
+/** Shows `message` under a checkout field and marks the field invalid. */
+function setFieldError(id, message) {
+  const field = $('#' + id);
+  let note = $('#' + id + 'Error');
+  if (!note) {
+    note = document.createElement('p');
+    note.className = 'field-error';
+    note.id = id + 'Error';
+    field.insertAdjacentElement('afterend', note);
+  }
+  note.textContent = message;
+  field.setAttribute('aria-invalid', 'true');
+  field.setAttribute('aria-describedby', note.id);
+}
+
+function clearFieldError(id) {
+  const field = $('#' + id);
+  const note = $('#' + id + 'Error');
+  if (note) note.remove();
+  field.removeAttribute('aria-invalid');
+  field.removeAttribute('aria-describedby');
+}
+
+/** Marks every field with a problem and takes the shopper to the first one. */
+function showFieldErrors(errors) {
+  errors.forEach((e) => setFieldError(e.field, e.message));
+  showCheckoutError(errors.length === 1 ? 'Please check the highlighted field.' : `Please check the ${errors.length} highlighted fields.`);
+  const first = $('#' + errors[0].field);
+  first.focus({ preventScroll: true });
+  first.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
+}
+
+/** The delivery choice changes what the address and phone fields are for. */
+function syncDeliveryFields() {
+  const delivery = $('#buyerDelivery').value;
+  const pickup = delivery === 'Self-Pickup';
+  $$('input[name="deliveryChoice"]').forEach((r) => {
+    r.checked = r.value === delivery;
+    // The highlighted card follows a class rather than :has(:checked), which older phone
+    // browsers don't support.
+    r.closest('.delivery-opt').classList.toggle('is-on', r.checked);
+  });
+  $('#buyerAddressLabel').textContent = pickup ? 'Pickup note (optional)' : 'Mailing address';
+  $('#buyerAddress').placeholder = pickup
+    ? 'Which trade show, or your preferred time and place'
+    : 'Blk 123 Example St, #04-56, Singapore 123456';
+  $('#buyerAddress').setAttribute('autocomplete', pickup ? 'off' : 'street-address');
+  $('#buyerPhoneLabel').textContent = pickup ? 'Phone number (optional)' : 'Phone number';
+  $('#buyerPhone').placeholder = pickup ? 'In case we need to reach you' : 'For courier tracking';
+  if (pickup) {
+    // Neither is required for pickup any more; a badly typed phone is still flagged on submit.
+    clearFieldError('buyerAddress');
+    if (!$('#buyerPhone').value.trim()) clearFieldError('buyerPhone');
+  }
 }
 
 async function submitOrder() {
@@ -1195,14 +1990,18 @@ async function submitOrder() {
   const items = cartItems();
 
   errorBox.classList.add('hidden');
+  CHECKOUT_FIELDS.forEach(clearFieldError);
 
   if (!items.length) {
     return showCheckoutError('Your cart is empty.');
   }
 
+  // "johnsmith" or a pasted t.me link becomes "@johnsmith" rather than an error.
+  $('#buyerTelegram').value = normalizeTelegram($('#buyerTelegram').value);
+
   const payload = {
     buyer: $('#buyerName').value.trim(),
-    telegram: $('#buyerTelegram').value.trim(),
+    telegram: $('#buyerTelegram').value,
     email: $('#buyerEmail').value.trim(),
     phone: $('#buyerPhone').value.trim(),
     address: $('#buyerAddress').value.trim(),
@@ -1215,27 +2014,44 @@ async function submitOrder() {
   // front rather than returning on the first failure, so a shopper with two mistakes
   // doesn't have to resubmit twice to find the second one.
   const errors = validateCheckout(payload);
-  if (errors.length) return showCheckoutError(errors);
+  if (errors.length) return showFieldErrors(errors);
 
   button.disabled = true;
   button.textContent = 'Placing order…';
 
   try {
-    const order = await api('/api/orders', {
+    const placed = await api('/api/orders', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+    // Kept with the saved copy so a reopened confirmation can still work out its pay-by
+    // time when the response carries no createdAt/expiresAt.
+    const order = {
+      ...placed,
+      placedAt: new Date().toISOString(),
+      reservationMinutes: Number(settings.reservation) || 0,
+    };
 
     cart.clear();
     saveCart();
     clearPromo();
+    writeStored(LAST_ORDER_KEY, order);
+    writeStored(BUYER_KEY, {
+      buyer: payload.buyer,
+      telegram: payload.telegram,
+      email: payload.email,
+      phone: payload.phone,
+      address: payload.address,
+      delivery: payload.delivery,
+    });
     closeModals();
     showConfirmation(order);
     await load();
   } catch (err) {
     showCheckoutError(err.message);
-    // A 409 means stock moved under us — refresh so the shopper sees reality.
-    if (/sold|no longer listed/i.test(err.message)) load();
+    // A 409 means stock moved under us (sold out, or fewer left than asked for) —
+    // refresh so the cart, its limits and the total match reality.
+    if (err.status === 409 || /sold|no longer listed/i.test(err.message)) load();
     // The code stopped working between "Apply" and "Place Order" — don't keep charging it.
     if (/code/i.test(err.message)) {
       clearPromo();
@@ -1247,8 +2063,8 @@ async function submitOrder() {
   }
 }
 
-/** Accepts a single message (every existing call site) or an array of them (the
-    validateCheckout case) — more than one renders as a list instead of one line. */
+/** The message box above Place Order (server errors, and a pointer to field errors).
+    Accepts one message or an array of them; more than one renders as a list. */
 function showCheckoutError(message) {
   const box = $('#checkoutError');
   const list = Array.isArray(message) ? message : [message];
@@ -1257,64 +2073,248 @@ function showCheckoutError(message) {
       ? `<ul style="margin:0;padding-left:18px">${list.map((m) => `<li>${esc(m)}</li>`).join('')}</ul>`
       : esc(list[0]);
   box.classList.remove('hidden');
-  box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  box.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest' });
+}
+
+/** A server time → ms since epoch, or NaN. SQLite writes "2026-11-30 12:47:00" in UTC
+    with no zone, so that shape is read as UTC; anything else is left to Date.parse. */
+function parseServerTime(value) {
+  const v = String(value || '').trim();
+  if (!v) return NaN;
+  return Date.parse(/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d(:\d\d(\.\d+)?)?$/.test(v) ? v.replace(' ', 'T') + 'Z' : v);
+}
+
+/** When an unpaid order is cancelled (ms), or 0 when unpaid orders aren't cancelled.
+    Prefers the server's expiresAt; otherwise createdAt (or, for an order placed on this
+    device, the moment it was placed) plus Settings → Reservation Minutes. */
+function payDeadline(order) {
+  if (order.expiresAt === null) return 0;
+  const expires = parseServerTime(order.expiresAt);
+  if (!isNaN(expires)) return expires;
+  const minutes = Math.round(Number(settings && settings.reservation != null ? settings.reservation : order.reservationMinutes) || 0);
+  if (minutes <= 0) return 0;
+  const created = parseServerTime(order.createdAt);
+  const start = isNaN(created) ? parseServerTime(order.placedAt) : created;
+  return isNaN(start) ? 0 : start + minutes * 60000;
+}
+
+/** "8:47 pm" in the shopper's own clock. */
+function clockTime(ms) {
+  return new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
+/** The pay-by time with a live countdown (started by startPayCountdown()), or a plain
+    line when unpaid orders aren't cancelled (Settings → Reservation Minutes = 0). */
+function reservationNotice(order) {
+  const deadline = payDeadline(order);
+  if (!deadline) {
+    return '<p class="pay-note">Your cards stay reserved until we confirm your payment.</p>';
+  }
+  return `
+    <div class="notice warn pay-deadline" role="note" data-deadline="${deadline}">
+      <div class="pay-deadline-head">
+        <strong>Pay and send your screenshot by ${esc(clockTime(deadline))}</strong>
+        <span class="pay-countdown" data-countdown></span>
+      </div>
+      <div data-deadline-text>
+        We confirm payments by hand, so send the screenshot as soon as you've paid.
+        Unpaid orders are cancelled automatically and the cards go back on sale.
+      </div>
+    </div>`;
+}
+
+/** Shown in place of the deadline once it has passed. */
+function deadlinePassedHtml() {
+  return `
+    <strong>Your payment time is up, so this order may have been released.</strong><br>
+    If you've already paid, send us your screenshot anyway. Payments for cancelled orders are refunded in full.
+    <button type="button" class="btn pay-check" data-check-status>Check Order Status</button>`;
+}
+
+let payCountdownTimer = 0;
+
+function stopPayCountdown() {
+  clearInterval(payCountdownTimer);
+  payCountdownTimer = 0;
+}
+
+/** Ticks the "mm:ss left" in `root`'s deadline notice; cleared when the modal closes. */
+function startPayCountdown(root, order) {
+  stopPayCountdown();
+  const box = root.querySelector('[data-deadline]');
+  if (!box) return;
+  const deadline = Number(box.dataset.deadline);
+  const tick = () => {
+    const left = deadline - Date.now();
+    if (left <= 0) {
+      stopPayCountdown();
+      box.innerHTML = deadlinePassedHtml();
+      box.querySelector('[data-check-status]').onclick = () => checkOrderStatus(order);
+      return;
+    }
+    const secs = Math.ceil(left / 1000);
+    box.querySelector('[data-countdown]').textContent =
+      `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')} left`;
+  };
+  tick();
+  if (deadline > Date.now()) payCountdownTimer = setInterval(tick, 1000);
+}
+
+/** From the confirmation: look the order up in Order Tracking. */
+function checkOrderStatus(order) {
+  closeModals();
+  openTrackOrder();
+  $('#trackId').value = String(order.id || '');
+  $('#trackContact').value = String(order.telegram || order.email || '');
+  if ($('#trackId').value && $('#trackContact').value) lookupOrder();
+}
+
+/** File name for the saved QR, with an extension taken from its URL when there is one. */
+function qrFileName(order) {
+  const m = /^data:image\/(png|jpe?g|webp|gif)/i.exec(order.paynowQr) || /\.(png|jpe?g|webp|gif)(?:[?#]|$)/i.exec(order.paynowQr);
+  return `PayNow-QR-${order.id}${m ? '.' + m[1].toLowerCase().replace('jpeg', 'jpg') : ''}`;
 }
 
 /**
  * The pay-now instructions. Reference is repeated as text below the QR because a
  * shopper on a phone often cannot scan a QR displayed on that same phone — they
- * need to type it into their banking app. order.paynow is free text the seller
- * controls in Admin -> Settings, so it may carry real payment details and must
- * stay visible even though the default copy just repeats the steps below.
+ * need to type it into their banking app, or save the QR and upload it there.
+ * order.paynow is free text the seller controls in Admin -> Settings, so it may carry
+ * real payment details and must stay visible.
  */
 function paymentBlock(order) {
-  const handle = String(order.contactTelegram || '').replace(/^@/, '');
+  const contactValue = order.contactTelegram || (settings && settings.contactTelegram);
+  const handle = handleOf(contactValue);
+  const screenshotUrl = messageUrl(contactValue, `Hi, I've paid for order ${order.id}. Here's my payment screenshot.`);
+  const pickup = order.delivery === 'Self-Pickup';
 
   const qr = order.paynowQr
-    ? `<div style="text-align:center;margin:14px 0">
-         <img src="${esc(order.paynowQr)}" alt="PayNow QR code"
-              style="display:block;margin:0 auto;width:min(220px,65%);border:1px solid var(--line);border-radius:12px;background:#fff;padding:8px">
-         ${order.paynowPayee ? `<div class="small muted" style="margin-top:6px">Paying: <b>${esc(order.paynowPayee)}</b></div>` : ''}
+    ? `<div class="pay-qr">
+         <img src="${esc(order.paynowQr)}" alt="PayNow QR code">
+         <a class="btn pay-save" href="${esc(order.paynowQr)}" download="${esc(qrFileName(order))}">
+           <svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>Save QR Code
+         </a>
+         <p class="pay-tip">Paying on this phone? Save the QR (or press and hold it), then in your bank app choose Scan and pick it from your photos.</p>
        </div>`
     : '';
 
   return `
-    <div class="notice" style="text-align:center">
-      <strong style="font-size:16px">Step 1 &middot; Scan &amp; pay ${money(order.total)}</strong>
+    ${reservationNotice(order)}
+
+    <ol class="pay-steps">
+      <li class="pay-step">
+        <div class="pay-step-head">
+          <span class="pay-step-n" aria-hidden="true">1</span>
+          <strong>${order.paynowQr ? 'Scan &amp; Pay' : 'Pay By PayNow'} ${money(order.total)}</strong>
+          <button type="button" class="copy-btn" data-copy="${Number(order.total || 0).toFixed(2)}" aria-label="Copy amount">Copy</button>
+        </div>
+        ${
+          order.paynowPayee
+            ? `<div class="pay-payee">Your bank app should show the recipient as <b>${esc(order.paynowPayee)}</b>. If it doesn't, stop and message us.</div>`
+            : ''
+        }
+        ${qr}
+        <div class="pay-ref">
+          <span class="small muted">Reference (add it to your transfer)</span>
+          <span class="pay-ref-id">${esc(order.id)}
+            <button type="button" class="copy-btn" data-copy="${esc(order.id)}" aria-label="Copy order ID">Copy</button>
+          </span>
+        </div>
+        ${order.paynow ? `<p class="pay-note">${esc(order.paynow)}</p>` : ''}
+      </li>
+      <li class="pay-step">
+        <div class="pay-step-head">
+          <span class="pay-step-n" aria-hidden="true">2</span>
+          <strong>Send Your Payment Screenshot</strong>
+        </div>
+        ${
+          screenshotUrl
+            ? `<a class="checkout pay-send" href="${esc(screenshotUrl)}" target="_blank" rel="noopener">
+                 <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg>Send Payment Screenshot On Telegram
+               </a>
+               <p class="pay-note">Opens a chat with ${esc(handle || 'us')} on Telegram. Attach the screenshot and keep the order ID in the message.</p>`
+            : '<p class="pay-note">Send the payment screenshot to us on Telegram with this order ID.</p>'
+        }
+      </li>
+    </ol>
+
+    <div class="pay-next">
+      <h4>What Happens Next</h4>
+      <ol>
+        <li>You send the payment screenshot on Telegram.</li>
+        <li>We confirm your payment and mark your order paid.</li>
+        <li>${
+          pickup
+            ? 'We confirm the pickup time and place with you on Telegram.'
+            : `We mail your cards by SingPost tracked mail within ${MAIL_DAYS} and send you the tracking number on Telegram.`
+        }</li>
+      </ol>
     </div>
 
-    ${qr}
-
-    <div class="order-items" style="text-align:center">
-      <div class="small muted">Reference</div>
-      <div style="font-size:17px;font-weight:800;letter-spacing:.02em">${esc(order.id)}</div>
-    </div>
-
-    ${order.paynow ? `<p class="small muted" style="text-align:center;margin-top:8px">${esc(order.paynow)}</p>` : ''}
-
-    <div class="notice" style="margin-top:12px">
-      <strong>Step 2 &middot; Send your screenshot</strong><br>
-      ${
-        handle
-          ? `Message <a href="https://t.me/${encodeURIComponent(handle)}" target="_blank" rel="noopener"
-               style="font-weight:800;text-decoration:underline">@${esc(handle)}</a> with the payment
-             screenshot and this order ID.`
-          : 'Send the payment screenshot to the seller with this order ID.'
-      }
-    </div>
-
-    <p class="small muted" style="text-align:center;margin-top:12px">
-      Cards stay reserved until then &mdash; screenshot this page, it&rsquo;s your only copy of the order ID.
+    <p class="pay-note">
+      Screenshot this page to keep your order ID.
+      On this device you can also reopen it from Order Tracking.
     </p>`;
 }
 
+/** Binds every Copy button inside `root`. */
+function wireCopyButtons(root) {
+  root.querySelectorAll('[data-copy]').forEach((b) => {
+    b.onclick = () => copyText(b.dataset.copy, b);
+  });
+}
+
+/** Copies `text`, falling back to a hidden textarea where the async clipboard isn't
+    available (older browsers, or a page not served over https). */
+async function copyText(text, button, doneMessage) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try {
+      ok = document.execCommand('copy');
+    } catch { /* unsupported */ }
+    ta.remove();
+    if (button) button.focus();
+    if (!ok) {
+      toast('Could not copy. Please copy it by hand.', true);
+      return;
+    }
+  }
+  toast(doneMessage || `Copied ${text}`);
+}
+
+/** "Pay within 15 minutes to confirm" for a just-placed order, the clock time when it's
+    reopened later, and nothing when unpaid orders aren't cancelled. */
+function confirmationSubline(order) {
+  const deadline = payDeadline(order);
+  if (!deadline) return '';
+  const left = deadline - Date.now();
+  if (left <= 0) return 'The time to pay has passed.';
+  const minutes = Math.round(Number(settings.reservation != null ? settings.reservation : order.reservationMinutes) || 0);
+  return minutes > 0 && left > (minutes - 1) * 60000
+    ? `Pay within ${minutes} minutes to confirm.`
+    : `Pay by ${clockTime(deadline)} to confirm.`;
+}
+
 function showConfirmation(order) {
+  const sub = confirmationSubline(order);
+  $('#confirmationSub').textContent = sub;
+  $('#confirmationSub').hidden = !sub;
+
   $('#confirmationContent').innerHTML = `
-    <div style="text-align:center">
-      <div style="width:58px;height:58px;margin:0 auto 14px;display:grid;place-items:center;
-                  border-radius:50%;background:#e8f1e9;color:#3d6647;font-size:26px;font-weight:850">&check;</div>
-      <h3 style="margin:0 0 6px;font-size:25px">${esc(order.id)}</h3>
-      <p class="muted" style="margin:0 0 18px">Your cards are reserved and the seller has been notified.</p>
+    <div class="confirm-head">
+      <div class="confirm-tick" aria-hidden="true">&check;</div>
+      <h3>${esc(order.id)}</h3>
+      <p class="muted">${
+        payDeadline(order) && payDeadline(order) <= Date.now() ? 'This order is waiting for your payment.' : "We're holding these cards for you."
+      }</p>
     </div>
 
     <div class="order-items">
@@ -1323,7 +2323,7 @@ function showConfirmation(order) {
           const tag = i.variant && i.variant !== 'Normal' ? `${i.condition}, ${i.variant}` : i.condition;
           const detail = [i.set, i.number].filter(Boolean).map(esc).join(' &middot; ');
           return `<div class="order-line">
-            <img src="${esc(i.image || LOGO)}" alt="" onerror="this.onerror=null;this.src='${LOGO}'">
+            <img ${thumbAttrs(i.image)} alt="">
             <div class="order-line-info">
               <div class="order-line-name">${esc(i.name)}</div>
               <div class="small muted">${detail ? detail + ' &middot; ' : ''}${esc(tag)}</div>
@@ -1345,10 +2345,12 @@ function showConfirmation(order) {
 
     <button class="checkout" id="confirmationDone">Continue Shopping</button>`;
 
+  wireCopyButtons($('#confirmationContent'));
   openModal('#confirmationModal');
+  startPayCountdown($('#confirmationContent'), order);
   $('#confirmationDone').onclick = () => {
     closeModals();
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: scrollBehavior() });
   };
 }
 
@@ -1361,13 +2363,21 @@ if (backToTopBtn) {
     () => backToTopBtn.classList.toggle('show', window.scrollY > 600),
     { passive: true }
   );
-  backToTopBtn.onclick = () => window.scrollTo({ top: 0, behavior: 'smooth' });
+  backToTopBtn.onclick = () => window.scrollTo({ top: 0, behavior: scrollBehavior() });
 }
 
+// Typing in search waits for a short pause before re-rendering; the selects apply at once.
+let searchTimer = 0;
 ['storeSearch', 'storeSet', 'storePrice', 'storeCondition', 'storeVariant', 'storePriceRange', 'storeSale'].forEach((id) => {
   $('#' + id).addEventListener('input', () => {
-    currentPage = 1;
-    renderProducts();
+    if (id === 'storePrice') sortChosen = true;
+    clearTimeout(searchTimer);
+    const apply = () => {
+      currentPage = 1;
+      renderProducts();
+    };
+    if (id === 'storeSearch') searchTimer = setTimeout(apply, 150);
+    else apply();
   });
 });
 
@@ -1377,7 +2387,8 @@ if (backToTopBtn) {
 function resetFilters() {
   $('#storeSearch').value = '';
   $('#storeSet').value = '';
-  $('#storePrice').value = '';
+  $('#storePrice').value = 'new';
+  sortChosen = false;
   $('#storeCondition').value = '';
   $('#storeVariant').value = '';
   $('#storePriceRange').value = '';
@@ -1390,7 +2401,7 @@ function goToAllCards(e) {
   resetFilters();
   currentPage = 1;
   renderProducts();
-  $('#catalogue').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  $('#catalogue').scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
 }
 
 function goToLatestDrop(e) {
@@ -1398,9 +2409,10 @@ function goToLatestDrop(e) {
   e.preventDefault();
   resetFilters();
   $('#storePrice').value = 'new';
+  sortChosen = true; // "Latest" stays newest first even if a set is picked next
   currentPage = 1;
   renderProducts();
-  $('#catalogue').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  $('#catalogue').scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
 }
 
 $$('[data-nav="all-cards"]').forEach((a) => (a.onclick = goToAllCards));
@@ -1413,11 +2425,37 @@ $('#heroSearchForm').onsubmit = (e) => {
   e.preventDefault();
   resetFilters();
   $('#storeSearch').value = $('#heroSearch').value.trim();
-  $('#storeSearch').dispatchEvent(new Event('input'));
-  $('#catalogue').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  // Rendered straight away (not via the debounced 'input'), so the scroll lands on the results.
+  clearTimeout(searchTimer);
+  currentPage = 1;
+  renderProducts();
+  $('#heroSearch').blur(); // put the phone keyboard away so the results are visible
+  $('#catalogue').scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
 };
 
-$('#cartBarOpen').onclick = () => $('#cartOpen').click();
+// Enter (the keyboard's Search key on phones) shows the results now and hides the keyboard.
+$('#storeSearch').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  e.preventDefault();
+  clearTimeout(searchTimer);
+  currentPage = 1;
+  renderProducts();
+  $('#storeSearch').blur();
+  $('#catalogue').scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
+});
+
+// Phones get the shorter search hint, so it isn't cut off.
+if (window.matchMedia && window.matchMedia('(max-width:600px)').matches) {
+  $$('[data-short-placeholder]').forEach((input) => (input.placeholder = input.dataset.shortPlaceholder));
+}
+
+// During the "✓ Added" flash the cart bar's button goes straight to checkout.
+$('#cartBarOpen').onclick = () => {
+  const flashing = $('#cartBar').classList.contains('flash');
+  endCartBarFlash();
+  $('#cartOpen').click();
+  if (flashing && !$('#checkoutOpen').disabled) $('#checkoutOpen').click();
+};
 
 /** Greys out the arrow at either end, and hides both when everything already fits. */
 function updateRailArrows() {
@@ -1432,7 +2470,7 @@ function updateRailArrows() {
 $$('#newSection [data-rail-scroll]').forEach((b) => {
   b.onclick = () => {
     const rail = $('#newRail');
-    rail.scrollBy({ left: Number(b.dataset.railScroll) * Math.max(240, rail.clientWidth * 0.8), behavior: 'smooth' });
+    rail.scrollBy({ left: Number(b.dataset.railScroll) * Math.max(240, rail.clientWidth * 0.8), behavior: scrollBehavior() });
     // Some browsers skip scroll events during smooth scrolling; refresh once it settles.
     setTimeout(updateRailArrows, 500);
   };
@@ -1478,7 +2516,8 @@ $('#browseSets').onclick = (e) => {
     // silently hide sets the next visit.
     $('#browseSetsSearch').value = '';
     renderBrowseSetsList(browseSetGroups);
-    $('#browseSetsSearch').focus();
+    // Only with a mouse: on a phone, focusing pops the keyboard up over the list.
+    if (window.matchMedia && window.matchMedia('(pointer:fine)').matches) $('#browseSetsSearch').focus();
   }
 };
 
@@ -1495,7 +2534,7 @@ $('#cartOpen').onclick = () => {
   drawer.classList.add('show');
   $('#overlay').classList.add('show');
   trapFocus(drawer);
-  const target = drawer.querySelector(FOCUSABLE);
+  const target = focusablesIn(drawer)[0];
   if (target) target.focus();
 };
 
@@ -1513,20 +2552,78 @@ $('#cartClose').onclick = closeCart;
 $('#overlay').onclick = closeCart;
 
 $('#cartClearAll').onclick = () => {
+  // It sits right beside the close button, so a mis-tap mustn't wipe a whole cart.
+  if (!window.confirm('Remove all cards from your cart?')) return;
   cart.clear();
   commitCartChange();
+  $('#cartClose').focus(); // the Clear Cart button just hid itself
 };
 
-$('#buyerDelivery').addEventListener('change', updateCheckoutTotals);
+$('#buyerDelivery').addEventListener('change', () => {
+  syncDeliveryFields();
+  updateCheckoutTotals();
+});
+$$('input[name="deliveryChoice"]').forEach((radio) => {
+  radio.addEventListener('change', () => {
+    if (!radio.checked) return;
+    $('#buyerDelivery').value = radio.value;
+    $('#buyerDelivery').dispatchEvent(new Event('change'));
+  });
+});
+// A field's error goes away as soon as the shopper starts fixing it.
+CHECKOUT_FIELDS.forEach((id) => $('#' + id).addEventListener('input', () => clearFieldError(id)));
+$('#checkoutEditCart').onclick = () => {
+  closeModals();
+  $('#cartOpen').click();
+};
+$('#buyerTelegram').addEventListener('blur', () => {
+  $('#buyerTelegram').value = normalizeTelegram($('#buyerTelegram').value);
+});
+
+// Details from this device's last order fill in once per visit, and only into empty fields.
+let checkoutPrefilled = false;
+function prefillCheckout() {
+  if (checkoutPrefilled) return;
+  checkoutPrefilled = true;
+  const saved = readStored(BUYER_KEY);
+  if (!saved) return;
+  const fields = { buyerName: saved.buyer, buyerTelegram: saved.telegram, buyerEmail: saved.email, buyerPhone: saved.phone, buyerAddress: saved.address };
+  Object.keys(fields).forEach((id) => {
+    const el = $('#' + id);
+    if (typeof fields[id] === 'string' && fields[id] && !el.value.trim()) el.value = fields[id];
+  });
+  const delivery = $('#buyerDelivery');
+  if (Array.from(delivery.options).some((o) => o.value === saved.delivery)) delivery.value = saved.delivery;
+}
 
 $('#checkoutOpen').onclick = () => {
   closeCart();
   if (customer && customer.username && !$('#buyerTelegram').value.trim()) {
     $('#buyerTelegram').value = '@' + customer.username;
   }
+  prefillCheckout();
+  syncDeliveryFields();
   updateCheckoutTotals();
   $('#checkoutError').classList.add('hidden');
   openModal('#checkoutModal');
+};
+
+/** Quick View → Share: the phone's share sheet (Telegram, WhatsApp…) where there is one,
+    otherwise the link is copied. */
+$('#quickViewShare').onclick = async () => {
+  const p = products.find((x) => x.id === quickViewId);
+  if (!p) return;
+  // The name rides along (&n=) so the link can still find other copies once this one sells.
+  const url = `${location.origin}${location.pathname}#card=${encodeURIComponent(p.id)}&n=${encodeURIComponent(p.name)}`;
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: `${p.name} · ${money(p.price)}`, text: `${p.name} for ${money(p.price)} at Crazed TCG`, url });
+      return;
+    } catch (err) {
+      if (err && err.name === 'AbortError') return; // the shopper closed the share sheet
+    }
+  }
+  copyText(url, $('#quickViewShare'), 'Link copied');
 };
 
 $('#promoApply').onclick = applyPromo;
@@ -1539,15 +2636,18 @@ $('#promoInput').addEventListener('keydown', (e) => {
 
 $('#submitOrder').onclick = submitOrder;
 
-$$('.modal-close').forEach((b) => (b.onclick = closeModals));
+$$('.modal-close').forEach((b) => (b.onclick = dismissModal));
+// A data-sticky modal (the order confirmation, with the order ID and payment details)
+// only closes from its own buttons, never from a stray backdrop tap or Escape.
 $$('.modal-bg').forEach((m) => {
   m.onclick = (e) => {
-    if (e.target === m) closeModals();
+    if (e.target === m && !m.hasAttribute('data-sticky')) dismissModal();
   };
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
-    closeModals();
+    if (infoReturnFocus && $('#infoModal').classList.contains('show')) dismissModal();
+    else if (!$('.modal-bg.show[data-sticky]')) closeModals();
     closeCart();
     closeBrowseSetsMenu();
     closeMobileNavMenu();
@@ -1561,6 +2661,41 @@ function telegramUrl(value) {
   if (!v) return '';
   if (/^https?:\/\//i.test(v)) return v;
   return `https://t.me/${encodeURIComponent(v.replace(/^@/, ''))}`;
+}
+
+/** "@name", "name" or a t.me/name link -> "@name"; '' for anything else (a group invite link). */
+function handleOf(value) {
+  const v = String(value || '').trim();
+  const m =
+    /^@?([A-Za-z0-9_]{4,32})$/.exec(v) ||
+    /^(?:https?:\/\/)?(?:www\.)?(?:t|telegram)\.me\/([A-Za-z0-9_]{4,32})\/?$/i.exec(v);
+  return m ? '@' + m[1] : '';
+}
+
+/** A link to message `value` on Telegram, with `text` typed in for the buyer when it's a
+    plain username (t.me/<name>?text=). '' when no contact is set. */
+function messageUrl(value, text) {
+  const handle = handleOf(value);
+  if (!handle) return telegramUrl(value);
+  return `https://t.me/${encodeURIComponent(handle.slice(1))}${text ? '?text=' + encodeURIComponent(text) : ''}`;
+}
+
+/** Settings → Contact Telegram: who buyers message with questions. */
+function contactUrl(text) {
+  return messageUrl(settings && settings.contactTelegram, text);
+}
+
+/** "@name" when the contact is a username, otherwise "us". */
+function contactLabel() {
+  return handleOf(settings && settings.contactTelegram) || 'us';
+}
+
+/** "Message @name" as a link, or `fallback` text when no contact is set. */
+function contactLinkHtml(text, fallback) {
+  const url = contactUrl(text);
+  return url
+    ? `<a class="text-link" href="${esc(url)}" target="_blank" rel="noopener">${esc(contactLabel())}</a>`
+    : esc(fallback);
 }
 
 /** Points every Telegram link at the right channel once settings arrive: the main
@@ -1585,6 +2720,18 @@ function wireTelegramLinks() {
   bind($('#joinTelegram'), STORE_MODE === 'leftovers' ? claim : main, 'No Telegram channel is configured yet.');
   $$('[data-main-link]').forEach((a) => bind(a, main, 'No Telegram channel is configured yet.'));
   $$('[data-claim-link]').forEach((a) => bind(a, claim, 'No claim sale channel is configured yet.'));
+
+  // "Message us" links stay hidden until Settings → Contact Telegram is filled in.
+  const contact = contactUrl();
+  $$('[data-contact-link]').forEach((a) => {
+    a.hidden = !contact;
+    if (contact) bind(a, contact);
+  });
+  $$('[data-contact-wrap]').forEach((el) => (el.hidden = !contact));
+  $$('[data-contact-handle]').forEach((el) => {
+    if (el.dataset.fallback === undefined) el.dataset.fallback = el.textContent;
+    el.textContent = handleOf(settings.contactTelegram) || el.dataset.fallback;
+  });
 }
 /** "2026-10-22" -> "22 Oct Sale". */
 function claimSaleLabel(date) {
@@ -1602,8 +2749,8 @@ function applyStoreMode() {
   $$('#latestDrop, #mobileLatestDrop, [data-latest]').forEach((a) => (a.href = '/#latest'));
 
   document.body.classList.add('store-leftovers');
-  $('.hero h1').innerHTML = 'Claim Sale Leftovers<br><em>Last Chance Cards</em>';
-  $('.hero p').innerHTML = 'Cards nobody claimed in our Telegram claim sales.<br>Each is a single copy at its claim sale price.';
+  $('.hero h1').innerHTML = 'Claim Sale Leftovers <br><em>Last Chance Cards</em>';
+  $('.hero p').innerHTML = 'Cards nobody claimed in our Telegram claim sales. <br><span class="hero-more">Each is a single copy at its claim sale price.</span>';
   $('#heroLatest').closest('.hero-links').innerHTML =
     '<a href="/">Browse All Cards</a><span aria-hidden="true">&middot;</span><a href="#" id="joinTelegram">Join The Claim Channel</a>';
   $('#catalogue .section-head h2').textContent = 'Leftover Claim Sale Cards';
@@ -1611,6 +2758,8 @@ function applyStoreMode() {
   $('#leftoversPromo').classList.add('hidden');
   $('.features').classList.add('hidden');
   $('#newSection').classList.add('hidden');
+  // The leftover cards come straight after the banner; trade shows follow them.
+  $('#catalogue').after($('#showsSection'));
 }
 
 /** On the main shop, a strip pointing to /leftovers whenever there are any. */
@@ -1632,46 +2781,259 @@ $('#facetsDone').onclick = () => setFacetsOpen(false);
 $('#facetsScrim').onclick = () => setFacetsOpen(false);
 $('#facetsClear').onclick = clearAllFilters;
 
-$('#conditionGuide').onclick = (e) => {
-  e.preventDefault();
-  openInfo(
-    'Condition Guide',
-    `<div class="order-items">
-       <div class="summary"><span><b>NM</b> &mdash; Near Mint</span><span>Pack fresh, no visible wear</span></div>
-       <div class="summary"><span><b>LP</b> &mdash; Lightly Played</span><span>Minor edge or surface wear</span></div>
-       <div class="summary"><span><b>MP</b> &mdash; Moderately Played</span><span>Noticeable whitening or scuffs</span></div>
-       <div class="summary"><span><b>HP</b> &mdash; Heavily Played</span><span>Heavy wear, creasing possible</span></div>
-     </div>
-     <div class="notice" style="margin-top:12px">Every listing states its condition. Ask before ordering if you need extra photos.</div>`
-  );
+/* ---------------------------------------------------------- help panels --- */
+
+// Every help panel's copy lives here, so the shop's policies are easy to find and edit.
+// Each body is built when the panel opens, because the fees and contact come from
+// Admin → Settings. Links inside use data-info / data-track-order (see the click
+// handler below), so one panel can point to another.
+const INFO_PAGES = {
+  condition: {
+    title: 'Condition Guide',
+    body: () => `
+      <div class="order-items">
+        ${Object.keys(CONDITION_NOTES)
+          .map(
+            (c) =>
+              `<div class="summary"><span><b>${c}</b> &mdash; ${esc(CONDITION_NAMES[c])}</span><span>${esc(CONDITION_NOTES[c])}</span></div>`
+          )
+          .join('')}
+      </div>
+      <div class="notice" style="margin-top:12px">
+        Every listing states its condition. Most pictures are reference images; a listing with a photo
+        of the actual card says so in its details.
+        ${
+          contactUrl()
+            ? `<a class="text-link" href="${esc(contactUrl('Hi, could I see real photos of a card before I order?'))}" target="_blank" rel="noopener">Ask before ordering</a> if you need extra photos.`
+            : 'Ask before ordering if you need extra photos.'
+        }
+      </div>`,
+  },
+
+  shipping: {
+    title: 'Shipping & Pickup',
+    body: () => `
+      <div class="order-items info-rows">
+        <div class="summary"><span><b>Tracked Mailing</b></span><span>${money(settings.mailing)} per order</span></div>
+        <div class="summary"><span><b>Self-Pickup</b></span><span>Free</span></div>
+        <div class="summary"><span><b>Carrier</b></span><span>SingPost tracked mail</span></div>
+        <div class="summary"><span><b>When It's Mailed</b></span><span>Within ${MAIL_DAYS} after your payment is confirmed</span></div>
+        <div class="summary"><span><b>Tracking Number</b></span><span>Sent to you on Telegram</span></div>
+      </div>
+      <div class="notice" style="margin-top:12px">
+        One mailing fee per order, however many cards you buy.
+        Self-pickup is available at a listed trade show, or for orders of $${SELF_PICKUP_MIN} or more.
+        Choose Self-Pickup at checkout and leave your preferred time and place in the
+        "Pickup note" box, and we'll confirm with you.
+        ${Number(settings.minimum) > 0 ? `<br><br>Minimum card subtotal to check out: ${money(settings.minimum)}.` : ''}
+      </div>
+      <p class="info-more"><button type="button" class="link-btn" data-track-order>Track My Order</button>
+        &middot; <button type="button" class="link-btn" data-info="returns">Returns &amp; Refunds</button></p>`,
+  },
+
+  returns: {
+    title: 'Returns & Refunds',
+    body: () => `
+      <div class="info-list">
+        <section>
+          <h4>Change Of Mind</h4>
+          <p>All sales are final for change of mind, so please check the condition and edition before you order.
+            Not sure about a card? Message us first.</p>
+        </section>
+        <section>
+          <h4>Damaged Or Not As Described</h4>
+          <p>If a card arrives damaged or isn't as described, message us within 48 hours of delivery with photos,
+            and we'll give you a refund or a replacement.</p>
+        </section>
+        <section>
+          <h4>Missing Parcel</h4>
+          <p>If your parcel goes missing, message us with your order ID and we'll trace it with SingPost.</p>
+        </section>
+        <section>
+          <h4>Paid After Your Order Was Cancelled</h4>
+          <p>Unpaid orders are cancelled automatically${reservationMinutesText(' after ')} and the cards go back on sale.
+            If your payment reaches us after that, we refund it in full.</p>
+        </section>
+      </div>
+      <div class="notice" style="margin-top:14px">
+        To ask for a refund or replacement, message ${contactLinkHtml('Hi, I need help with order ', 'us on Telegram')}
+        with your order ID.
+      </div>`,
+  },
+
+  faq: {
+    title: 'FAQ',
+    body: () => {
+      const minutes = Math.round(Number(settings.reservation) || 0);
+      const qa = [
+        [
+          'How do I pay?',
+          `By PayNow. After you place your order we show you the amount to pay and your order ID.
+           Pay the total with the order ID as the reference, then send us the payment screenshot on Telegram.`,
+        ],
+        [
+          'How long do I have to pay?',
+          minutes > 0
+            ? `Please pay within ${minutes} minutes of placing your order. Unpaid orders are cancelled automatically and
+               the cards go back on sale. If you pay after that, we refund you in full.`
+            : 'Your cards stay reserved until we confirm your payment, but please pay as soon as you can.',
+        ],
+        [
+          'How much is shipping, and when is my order mailed?',
+          `Tracked mailing is ${money(settings.mailing)} per order, however many cards you buy. We mail orders by
+           SingPost tracked mail within ${MAIL_DAYS} after your payment is confirmed, and send you the tracking
+           number on Telegram.`,
+        ],
+        [
+          'Can I collect my cards instead?',
+          `Yes. Self-pickup is free at a listed trade show, or for orders of $${SELF_PICKUP_MIN} or more. Choose
+           Self-Pickup at checkout and leave your preferred time and place in the note box, and we'll confirm with you.`,
+        ],
+        [
+          'What do NM, LP, MP and HP mean?',
+          `They're the card's condition, from Near Mint to Heavily Played. Every listing states the condition of the
+           card you'll receive. <button type="button" class="link-btn" data-info="condition">See the Condition Guide</button>`,
+        ],
+        [
+          'Is the picture the actual card?',
+          `Usually it's a reference image of that card. The condition on the listing is the condition of the copy
+           you'll receive, and a listing with a photo of the actual card says so. Want real photos?
+           ${contactUrl() ? `Message ${contactLinkHtml('Hi, could I see real photos of ', 'us')} before you order.` : 'Ask us before you order.'}`,
+        ],
+        [
+          'What are claim sales?',
+          `We post cards in our Telegram claim sale channel and you claim them right there.
+           Log in on <a class="text-link" href="/account">My Claims</a> to see what you've claimed and what you owe.
+           Cards nobody claims show up on <a class="text-link" href="/leftovers">Claim Sale Leftovers</a>.`,
+        ],
+        [
+          'How do I track my order?',
+          `Use <button type="button" class="link-btn" data-track-order>Order Tracking</button> with your order ID and the
+           Telegram username or email you checked out with. Once your order is mailed, we also send you the tracking
+           number on Telegram.`,
+        ],
+        [
+          'How do I contact you?',
+          contactUrl()
+            ? `Message ${contactLinkHtml('Hi, ', 'us')} on Telegram. If it's about an order, include your order ID.`
+            : 'Message us through our Telegram channel. If it\'s about an order, include your order ID.',
+        ],
+      ];
+      return `
+        <div class="faq">
+          ${qa.map(([q, a]) => `<details class="faq-item"><summary>${esc(q)}</summary><div class="faq-a">${a}</div></details>`).join('')}
+        </div>
+        <p class="info-more"><button type="button" class="link-btn" data-info="returns">Returns &amp; Refunds</button>
+          &middot; <button type="button" class="link-btn" data-info="shipping">Shipping &amp; Pickup</button></p>`;
+    },
+  },
+
+  about: {
+    title: 'About Us',
+    body: () => `
+      <div class="info-about">
+        <img src="${LOGO}" alt="" width="56" height="56">
+        <p>Crazed TCG is a Singapore-based shop selling Pokémon card singles. Besides this web shop, we run live
+          claim sales on Telegram and bring our binders to trade shows and card events.</p>
+      </div>
+      <div class="info-actions">
+        <a class="btn-outline" href="#" data-claim-link>Join The Claim Channel</a>
+        ${tradeShows.length ? '<a class="btn-outline" href="#showsSection" data-shows-link>Find Us In Person</a>' : ''}
+        ${contactUrl() ? `<a class="btn-outline" href="${esc(contactUrl())}" target="_blank" rel="noopener">Message ${esc(contactLabel())}</a>` : ''}
+      </div>`,
+  },
 };
 
-$('#shippingInfo').onclick = (e) => {
+/** " after 15 minutes" style text for Settings → Reservation Minutes, or '' when it's 0. */
+function reservationMinutesText(prefix) {
+  const minutes = Math.round(Number(settings.reservation) || 0);
+  return minutes > 0 ? `${prefix}${minutes} minutes` : '';
+}
+
+function openInfoPage(key) {
+  const page = INFO_PAGES[key];
+  if (!page) return;
+  openInfo(page.title, page.body());
+  wireTelegramLinks(); // the About panel's channel button
+  const shows = $('#infoBody [data-shows-link]');
+  if (shows) {
+    shows.onclick = (e) => {
+      e.preventDefault();
+      closeModals();
+      $('#showsSection').scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
+    };
+  }
+}
+
+// One handler for every help link: the footer, the phone menu, the Quick View and links
+// inside the panels themselves.
+document.addEventListener('click', (e) => {
+  if (e.target.closest('#mobileNavMenu a')) closeMobileNavMenu();
+  const info = e.target.closest('[data-info]');
+  const track = e.target.closest('[data-track-order]');
+  if (!info && !track) return;
   e.preventDefault();
-  openInfo(
-    'Shipping &amp; Pickup',
-    `<div class="order-items">
-       <div class="summary"><span><b>Tracked Mailing</b></span><span>${money(settings.mailing)} per order</span></div>
-       <div class="summary"><span><b>Self-Pickup</b></span><span>Free</span></div>
-     </div>
-     <div class="notice" style="margin-top:12px">
-       Tracked mailing applies regardless of how many cards you order.
-       Self-pickup is available at a listed trade show, or for orders of $50 or more &mdash;
-       leave your preferred time/location in the order note and we'll confirm with you.
-       ${settings.minimum > 0 ? `<br><br>Minimum card subtotal to check out: ${money(settings.minimum)}.` : ''}
-     </div>`
-  );
-};
+  if (track) openTrackOrder();
+  else openInfoPage(info.dataset.info);
+});
 
 /* ------------------------------------------------------------- tracking --- */
 
-$('#trackOrder').onclick = (e) => {
-  e.preventDefault();
-  $('#trackId').value = '';
-  $('#trackContact').value = '';
+function openTrackOrder() {
+  // From inside a help panel: swap the panel for the tracker rather than stacking them.
+  if ($('#infoModal').classList.contains('show')) closeModals();
+  // Starts from this device's last order, if there is one.
+  const last = readStored(LAST_ORDER_KEY);
+  const lastOk = Boolean(last && last.id && Array.isArray(last.items));
+  $('#trackId').value = lastOk ? String(last.id) : '';
+  $('#trackContact').value = lastOk ? String(last.telegram || last.email || '') : '';
+  $('#trackLastOrder').classList.toggle('hidden', !lastOk);
   $('#trackError').classList.add('hidden');
   $('#trackResult').innerHTML = '';
   openModal('#trackModal');
+}
+
+/** The saved confirmation, but only while the order still needs paying: a paid or
+    cancelled order shows its live status instead of "pay within 15 minutes". */
+$('#trackLastOrder').onclick = async () => {
+  const last = readStored(LAST_ORDER_KEY);
+  if (!last || !last.id || !Array.isArray(last.items)) return;
+  const button = $('#trackLastOrder');
+  const contact = String(last.telegram || last.email || '');
+  let live = null;
+  if (contact) {
+    button.disabled = true;
+    button.textContent = 'Checking…';
+    try {
+      live = await api(
+        `/api/orders/lookup?id=${encodeURIComponent(last.id)}&contact=${encodeURIComponent(contact)}`,
+        { method: 'GET' }
+      );
+    } catch {
+      live = null; // offline or rate-limited: fall back to the saved copy
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Show My Last Order';
+    }
+  }
+
+  if (live && live.status && live.status !== 'awaiting payment') {
+    $('#trackError').classList.add('hidden');
+    $('#trackResult').innerHTML = orderCardHtml(live);
+    wireCopyButtons($('#trackResult'));
+    return;
+  }
+  closeModals();
+  showConfirmation(
+    live
+      ? {
+          ...last,
+          status: live.status,
+          createdAt: live.createdAt || last.createdAt,
+          expiresAt: live.expiresAt !== undefined ? live.expiresAt : last.expiresAt,
+        }
+      : last
+  );
 };
 
 async function lookupOrder() {
@@ -1696,6 +3058,7 @@ async function lookupOrder() {
       { method: 'GET' }
     );
     $('#trackResult').innerHTML = orderCardHtml(o);
+    wireCopyButtons($('#trackResult'));
   } catch (err) {
     errorBox.textContent = err.message;
     errorBox.classList.remove('hidden');
@@ -1707,10 +3070,77 @@ async function lookupOrder() {
 
 $('#trackSubmit').onclick = lookupOrder;
 
+// Same steps and labels as the buyer's account page (account.js FLOW / STATUS).
+const ORDER_FLOW = ['awaiting payment', 'paid', 'packed', 'mailed', 'completed'];
+const ORDER_STEP_LABELS = {
+  'awaiting payment': 'Invoiced',
+  paid: 'Paid',
+  packed: 'Packed',
+  mailed: 'Mailed',
+  completed: 'Delivered',
+};
+
+function orderProgressHtml(status) {
+  const at = ORDER_FLOW.indexOf(status);
+  if (at < 0) return '';
+  return `<ol class="order-progress" aria-label="Order progress">${ORDER_FLOW.map(
+    (s, i) =>
+      `<li class="${i < at ? 'done' : i === at ? 'now' : ''}"${i === at ? ' aria-current="step"' : ''}>
+         <span class="op-dot" aria-hidden="true"></span><span class="op-label">${esc(ORDER_STEP_LABELS[s])}</span>
+       </li>`
+  ).join('')}</ol>`;
+}
+
+/** One plain sentence on where the order is and what, if anything, the buyer should do. */
+function orderStatusNote(o) {
+  const pickup = o.delivery === 'Self-Pickup';
+  switch (o.status) {
+    case 'awaiting payment':
+      return `We haven't received your payment yet. Pay ${money(o.total)} by PayNow with <b>${esc(o.id)}</b> as the
+        reference, then send the screenshot to ${contactLinkHtml(`Hi, I've paid for order ${o.id}.`, 'us on Telegram')}.`;
+    case 'paid':
+      return pickup
+        ? "Payment received. We're getting your cards ready for pickup."
+        : `Payment received. We're packing your cards, and they'll be mailed within ${MAIL_DAYS}.`;
+    case 'packed':
+      return pickup
+        ? "Your cards are packed. We'll confirm the pickup time and place with you on Telegram."
+        : 'Your cards are packed and will be mailed soon.';
+    case 'mailed':
+      return 'Your cards are on their way by SingPost tracked mail.';
+    case 'completed':
+      return pickup ? 'Collected. Thanks for shopping with us!' : 'Delivered. Thanks for shopping with us!';
+    case 'cancelled':
+      return `This order was cancelled and its cards went back on sale. If you already paid, message
+        ${contactLinkHtml(`Hi, I paid for order ${o.id} but it was cancelled.`, 'us on Telegram')} with the order ID and
+        we'll refund you in full.`;
+    default:
+      return '';
+  }
+}
+
+/** The SingPost tracking number, with a link to track it when the server sends one. */
+function orderTrackingHtml(o) {
+  const number = String(o.trackingNumber || '').trim();
+  if (!number) return '';
+  const url = /^https?:\/\//i.test(String(o.trackingUrl || '')) ? o.trackingUrl : '';
+  return `<div class="order-tracking">
+      <span class="small muted">Tracking number</span>
+      <span class="order-tracking-row"><b>${esc(number)}</b>
+        <button type="button" class="copy-btn" data-copy="${esc(number)}" aria-label="Copy tracking number">Copy</button>
+        ${url ? `<a class="text-link" href="${esc(url)}" target="_blank" rel="noopener">Track Parcel &nearr;</a>` : ''}
+      </span>
+    </div>`;
+}
+
 function orderCardHtml(o) {
+  const note = orderStatusNote(o);
   return `
     <div class="order-items">
       <div class="summary"><span><b>${esc(o.id)}</b></span><span class="status order-${slug(o.status)}">${esc(o.status)}</span></div>
+      ${orderProgressHtml(o.status)}
+      ${note ? `<p class="order-note${o.status === 'awaiting payment' ? ' warn' : ''}">${note}</p>` : ''}
+      ${orderTrackingHtml(o)}
       ${o.items
         .map(
           (i) =>
@@ -1754,6 +3184,10 @@ function renderAccountButton() {
   const button = $('#accountOpen');
   button.classList.toggle('hidden', !telegramBotUsername && !customer);
   button.textContent = customer ? customerLabel() : 'Log In';
+  // Its twin in the phone menu, for screens too narrow to show the button.
+  const menuItem = $('#mobileAccount');
+  menuItem.hidden = button.classList.contains('hidden');
+  menuItem.textContent = customer ? `Your Account (${customerLabel()})` : 'Log In';
 }
 
 function renderAccountBody() {
@@ -1811,6 +3245,7 @@ async function loadMyOrders() {
     list.innerHTML = rows.length
       ? rows.map((o) => `<div style="margin-bottom:14px">${orderCardHtml(o)}</div>`).join('')
       : '<div class="notice">No orders yet. Orders placed while logged in show up here.</div>';
+    wireCopyButtons(list);
   } catch (err) {
     list.innerHTML = '';
     toast(err.message, true);
@@ -1834,12 +3269,22 @@ async function loadCustomer() {
     // Account state is optional — guest shopping keeps working without it.
   }
   renderAccountButton();
+  // A "no results" page shown before the bot's name arrived can now offer its alert.
+  if (telegramBotUsername && $('#productGrid [data-no-results]')) renderProducts(true);
   await completeTelegramRedirect();
 }
 
 $('#accountOpen').onclick = () => {
   renderAccountBody();
   openModal('#accountModal');
+};
+$('#mobileAccount').onclick = (e) => {
+  e.preventDefault();
+  closeMobileNavMenu();
+  renderAccountBody();
+  openModal('#accountModal');
+  // The menu button, not the hidden menu item, gets focus back when the modal closes.
+  modalReturnFocus = $('#mobileNav');
 };
 
 load();

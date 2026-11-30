@@ -288,6 +288,13 @@ There is no payment gateway. Checkout reserves the cards and shows the buyer:
 You then confirm the transfer in your banking app and click **Advance** in
 Admin → Orders. Nothing marks itself paid.
 
+**Unpaid orders expire.** An online order still *awaiting payment* after
+**Reservation Minutes** (Settings, default 15) is cancelled automatically, its cards go
+back on sale, and the bot posts a "⏰ Unpaid order released" message to the sales topic.
+The clock runs until *you* mark the order paid, so mark payments promptly. If a buyer
+paid just after expiry, rebuild their order by hand. Set the value to 0 to turn expiry
+off. Claim sale bills never expire.
+
 All of it is editable in Admin → Settings:
 
 | Setting | Effect |
@@ -371,7 +378,5 @@ Only products with status **live** *and* quantity above zero appear on the store
   the app that money arrived, and it cannot pre-fill the amount or reference in the
   buyer's banking app. You verify each transfer by hand. Automating this needs either
   a payment provider (Stripe, HitPay) or a dynamic SGQR generated per order.
-- **Automatic reservation expiry.** The `reservation` setting is displayed but nothing
-  releases a stale unpaid order yet. Cancel it manually to restock.
 - **Passwords and order-status emails.** Customers have no password accounts. Optional
   login is through Telegram only, and order updates go out over Telegram.

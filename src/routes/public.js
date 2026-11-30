@@ -7,6 +7,7 @@ const rateLimit = require('express-rate-limit');
 const { db, getSettings } = require('../db');
 const telegram = require('../telegram');
 const referrals = require('../referrals');
+const orders = require('../orders');
 
 const router = express.Router();
 
@@ -78,6 +79,8 @@ router.get('/settings', (req, res) => {
     minimum: s.minimum,
     paynow: s.paynow,
     contactTelegram: s.contactTelegram,
+    // Minutes an unpaid order holds its cards (0 = no limit); shown on the confirmation.
+    reservation: s.reservation,
   });
 });
 
@@ -97,6 +100,16 @@ const lookupLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many lookups. Please try again shortly.' },
+});
+
+// Promo codes are short, readable words, and the validate endpoint says whether a code
+// exists, so cap how fast one address can guess. A shopper only hits this by clicking Apply.
+const promoLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many promo attempts. Please try again shortly.' },
 });
 
 const findOrderById = db.prepare('SELECT * FROM orders WHERE id = ?');
@@ -131,7 +144,15 @@ router.get('/orders/lookup', lookupLimiter, (req, res) => {
     promoCode: order.promo_code,
     fee: order.fee,
     total: order.total,
+    // created_at is UTC "YYYY-MM-DD HH:MM:SS". expiresAt (ISO, or null) is when an
+    // unpaid order's cards go back on sale; reservationMinutes is that hold in minutes.
     createdAt: order.created_at,
+    ...orders.reservationFields(order),
+    // SingPost tracking number and link, '' until the order is mailed with one.
+    ...orders.trackingFields(order),
+    // Whether the bot messages this buyer about the order (logged in with Telegram, and
+    // the seller's Buyer Updates setting is on).
+    telegramUpdates: Boolean(order.telegram_user_id) && getSettings().buyerUpdates !== 'off',
     items: items.map((i) => ({
       name: i.name,
       set: i.set_name,
@@ -234,11 +255,19 @@ function subtotalForItems(items) {
   }, 0);
 }
 
-router.post('/promo/validate', (req, res) => {
+// Same cap as POST /orders, so a cart that can be ordered can also be validated.
+const MAX_CART_LINES = 60;
+
+router.post('/promo/validate', promoLimiter, (req, res) => {
   const code = String((req.body && req.body.code) || '').trim().toUpperCase();
   if (!code) return res.status(400).json({ error: 'Enter a promo code.' });
 
-  const items = normalizeCartItems(req.body && req.body.items);
+  const rawItems = req.body && req.body.items;
+  // Each line is one product lookup, so don't let a payload loop through thousands.
+  if (Array.isArray(rawItems) && rawItems.length > MAX_CART_LINES) {
+    return res.status(400).json({ error: 'That is too many cards for one order.' });
+  }
+  const items = normalizeCartItems(rawItems);
   const subtotal = subtotalForItems(items);
 
   const result = checkPromoEligibility(findPromoCode.get(code), subtotal, customerTelegramId(req));
@@ -387,7 +416,7 @@ router.post('/orders', orderLimiter, async (req, res, next) => {
       return res.status(400).json({ error: 'That phone number does not look valid.' });
     }
     if (!rawItems.length) return res.status(400).json({ error: 'Your cart is empty.' });
-    if (rawItems.length > 60) {
+    if (rawItems.length > MAX_CART_LINES) {
       return res.status(400).json({ error: 'That is too many cards for one order.' });
     }
 
@@ -414,6 +443,7 @@ router.post('/orders', orderLimiter, async (req, res, next) => {
     });
 
     // Respond immediately; the customer should not wait on Telegram's API.
+    const saved = findOrderById.get(order.id) || { ...order, status: 'awaiting payment' };
     res.status(201).json({
       id: order.id,
       buyer: order.buyer,
@@ -427,6 +457,12 @@ router.post('/orders', orderLimiter, async (req, res, next) => {
       fee: order.fee,
       total: order.total,
       status: 'awaiting payment',
+      // When the order was placed (UTC "YYYY-MM-DD HH:MM:SS") and when its cards go back
+      // on sale if it isn't paid (ISO, or null when Reservation Minutes is 0).
+      createdAt: saved.created_at || '',
+      ...orders.reservationFields(saved, settings.reservation),
+      ...orders.trackingFields(saved),
+      telegramUpdates: Boolean(order.telegram_user_id) && settings.buyerUpdates !== 'off',
       paynow: settings.paynow,
       paynowQr: settings.paynowQr,
       paynowPayee: settings.paynowPayee,

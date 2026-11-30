@@ -181,6 +181,9 @@ ensureColumn('orders', 'claim_sale', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('orders', 'buyer_key', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('orders', 'billed_at', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('order_items', 'claim_post_id', 'INTEGER NOT NULL DEFAULT 0');
+// The claim channel ('@crazedsale') the post id belongs to, so post ids from a different
+// channel never collide. '' on rows written before this column existed.
+ensureColumn('order_items', 'claim_channel', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('order_items', 'label', "TEXT NOT NULL DEFAULT ''");
 db.exec("CREATE INDEX IF NOT EXISTS idx_orders_claim ON orders(source, claim_sale, buyer_key)");
 // Telegram user ID of the logged-in buyer who placed the order (0 = guest checkout).
@@ -196,6 +199,9 @@ db.exec('DROP INDEX IF EXISTS idx_wishlists_user_query');
 db.exec(
   'CREATE UNIQUE INDEX IF NOT EXISTS idx_wishlists_user_query_set ON wishlists(user_id, lower(query), lower(set_name))'
 );
+// SingPost tracking number of a mailed order ('' = none yet). The tracking link is
+// built from it (src/orders.js), so only the number is stored.
+ensureColumn('orders', 'tracking_number', "TEXT NOT NULL DEFAULT ''");
 
 /**
  * "Add by Set" used to save the Pokémon TCG API's low-res thumbnail instead of the
@@ -215,12 +221,16 @@ db.prepare(
  * sums the rest's qty into it, and deletes the rest. Self-limiting: once a group is
  * merged down to one row it no longer matches the HAVING COUNT(*) > 1 below, so this
  * is a no-op on every startup after the first.
+ *
+ * Store stock only: claim sale leftovers (channel 'claim') are one row per Telegram post
+ * (claim_posts points at each row), and must never absorb, or be absorbed by, shop stock.
  */
 (function mergeDuplicateProducts() {
   const groups = db
     .prepare(
       `SELECT lower(name) n, lower(set_name) s, lower(number) num, condition, variant
        FROM products
+       WHERE channel = 'store'
        GROUP BY n, s, num, condition, variant
        HAVING COUNT(*) > 1`
     )
@@ -229,7 +239,7 @@ db.prepare(
 
   const rowsInGroup = db.prepare(
     `SELECT * FROM products
-     WHERE lower(name) = ? AND lower(set_name) = ? AND lower(number) = ? AND condition = ? AND variant = ?
+     WHERE channel = 'store' AND lower(name) = ? AND lower(set_name) = ? AND lower(number) = ? AND condition = ? AND variant = ?
      ORDER BY created_at ASC, id ASC`
   );
   const addQty = db.prepare(`UPDATE products SET qty = qty + ?, updated_at = datetime('now') WHERE id = ?`);
@@ -257,7 +267,10 @@ const DEFAULT_SETTINGS = {
   leftoverCondition: 'NM',
   mailing: '2.50',
   minimum: '0',
-  reservation: '30',
+  // Minutes an unpaid online shop order holds its cards before it is cancelled and the
+  // cards go back on sale (src/reservations.js). 0 = never expire. Claim sale bills are
+  // never expired.
+  reservation: '15',
   paynow: '',
   // Payment + contact details shown to the buyer after checkout.
   paynowQr: '/uploads/paynow-qr.jpg',
@@ -267,6 +280,9 @@ const DEFAULT_SETTINGS = {
   paynowNumber: '',
   billingTemplate: "Hello, thanks for supporting Crazed TCG's sales. Kindly double-check your list to ensure everything is accurate:\n\n{items}\n\n✅ Once verified, please PayNow {total} to {paynow}.\n\n⏰ Payment must be made within 24 hours, else claim will be voided.\n\n📦 Mailing will be arranged after payment is received. Let me know if you'd like to combine orders or hold for future mailing.\n\nThank you for supporting Crazed TCG!",
   contactTelegram: '@Cqvie',
+  // 'on' = the bot messages buyers who logged in with Telegram when their order is paid,
+  // mailed (with the tracking link) or cancelled (src/telegram.js). 'off' = never.
+  buyerUpdates: 'on',
 };
 
 const insertSetting = db.prepare(
@@ -276,6 +292,16 @@ for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
   insertSetting.run(key, value);
 }
 
+// One-time switch from the old 30-minute default to 15. Nothing read the setting before
+// expiry existed, so an untouched '30' was never a real choice. The marker row stops this
+// from undoing a 30 the seller picks on purpose later.
+db.transaction(() => {
+  const done = db.prepare("SELECT 1 FROM settings WHERE key = '_reservationDefault15'").get();
+  if (done) return;
+  db.prepare("UPDATE settings SET value = '15' WHERE key = 'reservation' AND value = '30'").run();
+  insertSetting.run('_reservationDefault15', '1');
+})();
+
 function getSettings() {
   const rows = db.prepare('SELECT key, value FROM settings').all();
   const out = { ...DEFAULT_SETTINGS };
@@ -283,7 +309,10 @@ function getSettings() {
   // Numbers are stored as text; hand callers real numbers.
   out.mailing = Number(out.mailing) || 0;
   out.minimum = Number(out.minimum) || 0;
-  out.reservation = Number(out.reservation) || 30;
+  // 0 is a real choice here ("never expire"), so only fall back on junk values.
+  const reservation = Number(out.reservation);
+  out.reservation = Number.isFinite(reservation) && reservation >= 0 ? Math.round(reservation) : 15;
+  delete out._reservationDefault15;
   return out;
 }
 
