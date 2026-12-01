@@ -292,8 +292,16 @@ Admin → Orders. Nothing marks itself paid.
 **Reservation Minutes** (Settings, default 15) is cancelled automatically, its cards go
 back on sale, and the bot posts a "⏰ Unpaid order released" message to the sales topic.
 The clock runs until *you* mark the order paid, so mark payments promptly. If a buyer
-paid just after expiry, rebuild their order by hand. Set the value to 0 to turn expiry
-off. Claim sale bills never expire.
+paid just after expiry, restore it (below). Set the value to 0 to turn expiry off. Claim
+sale bills never expire.
+
+**Restoring a cancelled order.** Cancelled orders (shop orders and claim sale bills)
+have a **Restore** button. It first checks every card is still on sale. Cards that sold
+since, or that you hid, drafted or deleted, are listed with the reason, and you can
+restore the order without them (the total, including any promo discount, is worked out
+again). Choose whether the buyer still needs to pay (they get a fresh payment window
+from now) or has already paid. The cards come off sale again exactly as at checkout, and
+a buyer who logged in with Telegram is told their order is back on.
 
 All of it is editable in Admin → Settings:
 

@@ -17,12 +17,15 @@ const { db, getSettings } = require('./db');
 const orders = require('./orders');
 const telegram = require('./telegram');
 
+// The window runs from hold_from when it is set (a restored order, or one put back to
+// awaiting payment), so such an order gets a full new window instead of being swept at
+// once for having been placed long ago. Same rule as reservationFields() in src/orders.js.
 const staleOrders = db.prepare(
   `SELECT id FROM orders
    WHERE COALESCE(source, 'store') = 'store'
      AND status = 'awaiting payment'
-     AND created_at <= datetime('now', ?)
-   ORDER BY created_at`
+     AND COALESCE(NULLIF(hold_from, ''), created_at) <= datetime('now', ?)
+   ORDER BY COALESCE(NULLIF(hold_from, ''), created_at)`
 );
 
 const esc = (s) =>
@@ -53,7 +56,7 @@ function sweep() {
         `⏰ <b>${expired.length === 1 ? 'Unpaid order released' : `${expired.length} unpaid orders released`}</b>\n` +
           `Not marked paid within ${minutes} minutes, so ${expired.length === 1 ? 'it was' : 'they were'} cancelled and the cards are back on sale.\n\n` +
           `${lines.join('\n')}\n\n` +
-          'If one of these buyers did pay, re-add their cards to a new order by hand.'
+          'If one of these buyers did pay, open it in Admin → Orders → Cancelled and tap Restore Order.'
       )
       .catch((err) => console.error('[reservations] Telegram notice failed:', err.message));
   }

@@ -1168,6 +1168,38 @@ router.get('/orders/export.csv', (req, res) => {
   res.send(csv.stringify(ORDER_EXPORT_HEADERS, rows));
 });
 
+// Restoring a cancelled order, shop or claim sale (src/orders.js restoreOrder). Kept with
+// the other fixed paths, ahead of the /orders/:id routes below.
+// What a restore would do: each card, available or why not, and the totals without them.
+router.get('/orders/:id/restore-preview', (req, res) => {
+  const preview = orders.restorePreview(req.params.id);
+  if (!preview) return res.status(404).json({ error: 'Order not found.' });
+  res.json(preview);
+});
+
+// body: { status: 'awaiting payment' | 'paid', dropUnavailable: true to leave off the cards
+// that are no longer available }. A 409 carries the current preview, so the admin can show
+// what changed.
+router.post('/orders/:id/restore', (req, res) => {
+  const body = req.body || {};
+  const result = orders.restoreOrder(req.params.id, {
+    status: String(body.status || ''),
+    dropUnavailable: body.dropUnavailable === true,
+  });
+  if (!result.ok) {
+    return res.status(result.httpStatus).json({
+      error: result.error,
+      ...(result.code ? { code: result.code } : {}),
+      ...(result.preview ? { preview: result.preview } : {}),
+    });
+  }
+  res.json({
+    ...toAdminOrder(result.order, result.items),
+    // The cards left off because they were no longer available.
+    dropped: result.dropped.map((i) => ({ name: i.name, set: i.set_name, number: i.number, price: i.price })),
+  });
+});
+
 router.get('/orders/:id', (req, res) => {
   const row = orders.findOrder(req.params.id);
   if (!row) return res.status(404).json({ error: 'Order not found.' });

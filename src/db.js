@@ -202,6 +202,11 @@ db.exec(
 // SingPost tracking number of a mailed order ('' = none yet). The tracking link is
 // built from it (src/orders.js), so only the number is stored.
 ensureColumn('orders', 'tracking_number', "TEXT NOT NULL DEFAULT ''");
+// When an unpaid order's payment window started (UTC "YYYY-MM-DD HH:MM:SS"), set when an
+// order goes back to 'awaiting payment' (a restored cancelled order, or Paid unticked).
+// '' = the window runs from created_at, as it always has. See reservationFields() in
+// src/orders.js and the sweep in src/reservations.js.
+ensureColumn('orders', 'hold_from', "TEXT NOT NULL DEFAULT ''");
 
 /**
  * "Add by Set" used to save the Pokémon TCG API's low-res thumbnail instead of the
