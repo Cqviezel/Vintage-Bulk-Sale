@@ -1138,24 +1138,70 @@ function accountFooter() {
   return `\n\n<a href="${escapeAttr(siteLink('/account'))}">See your orders</a>`;
 }
 
+/** An ISO time as the shop's local (Singapore) time, e.g. "Mon, 30 Nov, 8:47 pm". */
+function shopTime(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  try {
+    return d.toLocaleString('en-SG', {
+      timeZone: 'Asia/Singapore',
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    });
+  } catch {
+    // No time zone data in this Node build: UTC+8 by hand.
+    return new Date(d.getTime() + 8 * 3600_000).toISOString().slice(0, 16).replace('T', ' ');
+  }
+}
+
 /**
  * The short message a buyer gets when their order moves on, or '' for steps that don't
- * need one. Shop orders: paid, mailed and cancelled. Claim sale orders: paid and mailed
- * (anything else about a claim bill is handled in the seller's own chat).
+ * need one. Shop orders: paid, mailed and cancelled, and a cancelled order being restored.
+ * Claim sale orders: paid and mailed, and a restore straight to paid (anything else about
+ * a claim bill is handled in the seller's own chat). extra.dropped is how many cards a
+ * restore left off because they were no longer available.
  */
-function buyerStatusMessage(order, from, to, reason, settings) {
+function buyerStatusMessage(order, from, to, reason, settings, extra = {}) {
   const id = `<code>${escapeHtml(order.id)}</code>`;
   const contact = escapeHtml(settings.contactTelegram || 'us');
   const pickup = order.delivery === 'Self-Pickup';
   const held = /^Hold Mailing/.test(order.delivery || '');
+  const paidNext = pickup
+    ? 'Your cards are set aside for pickup.'
+    : held
+      ? "We'll hold your cards for a combined parcel, as you asked."
+      : "We'll mail it by SingPost tracked mail within 2–3 working days and send you the tracking number here.";
+
+  if (from === 'cancelled' && reason === 'restored') {
+    const dropped = Number(extra.dropped) || 0;
+    const droppedNote = dropped
+      ? `\n${dropped === 1 ? 'One card' : `${dropped} cards`} from it ${dropped === 1 ? 'was' : 'were'} no longer available, so ${
+          dropped === 1 ? 'it has' : 'they have'
+        } been taken off. The new total is <b>${money(order.total)}</b>.`
+      : '';
+    if (to === 'paid') {
+      return `✅ <b>Your order is back on</b>\nOrder ${id} has been restored and is marked paid.${droppedNote}\n${paidNext}${accountFooter()}`;
+    }
+    if (to === 'awaiting payment' && order.source !== 'claim') {
+      const { expiresAt } = orders.reservationFields(order, settings.reservation);
+      const payBy = expiresAt ? shopTime(expiresAt) : '';
+      return (
+        `🔄 <b>Your order is back on</b>\nOrder ${id} has been reopened and your cards are held for you again.${droppedNote}\n` +
+        `Please pay <b>${money(order.total)}</b> by PayNow${payBy ? ` by <b>${escapeHtml(payBy)}</b> (Singapore time)` : ''}, ` +
+        `with ${id} as the reference, and send your payment screenshot to ${contact}.` +
+        (payBy ? " If it isn't paid by then, the cards go back on sale." : '') +
+        accountFooter()
+      );
+    }
+    return '';
+  }
 
   if (to === 'paid' && from === 'awaiting payment') {
-    const next = pickup
-      ? 'Your cards are set aside for pickup.'
-      : held
-        ? "We'll hold your cards for a combined parcel, as you asked."
-        : "We'll mail it by SingPost tracked mail within 2–3 working days and send you the tracking number here.";
-    return `✅ <b>Payment received</b>\nThank you! Order ${id} is paid. ${next}${accountFooter()}`;
+    return `✅ <b>Payment received</b>\nThank you! Order ${id} is paid. ${paidNext}${accountFooter()}`;
   }
   if (to === 'mailed' && NOT_YET_SHIPPED.has(from) && !pickup) {
     return `📮 <b>Your order is on its way</b>\nOrder ${id} has been mailed by SingPost tracked mail.${trackingLines(order)}${accountFooter()}`;
@@ -1184,14 +1230,61 @@ async function messageBuyer(order, text) {
 
 // These never throw: the status change is already saved by the time they run, and a
 // failed message must not look like a failed change to the seller.
-events.on('orderStatusChanged', ({ order, from, to, reason }) => {
+events.on('orderStatusChanged', ({ order, from, to, reason, dropped }) => {
   Promise.resolve()
     .then(() => {
       const settings = getSettings();
       if (settings.buyerUpdates === 'off') return;
-      return messageBuyer(order, buyerStatusMessage(order, from, to, reason, settings));
+      return messageBuyer(order, buyerStatusMessage(order, from, to, reason, settings, { dropped }));
     })
     .catch((err) => console.error('[telegram] order update failed:', err.message));
+});
+
+/**
+ * A cancelled order restored from the web admin (orders.restoreOrder). The seller's old
+ * card for it in the chat says Cancelled and has no buttons, so a shop order gets a fresh
+ * card with the working buttons, under a line saying what happened. A claim sale bill just
+ * gets that line (it is run from the Claim Sales page). Also sends the sold-out roll-up
+ * for any card the restore took the last copy of, as checkout does.
+ */
+function restoredNote(order, dropped) {
+  const minutes = getSettings().reservation;
+  const status = STATUS_LABEL[order.status] || order.status;
+  const hold =
+    order.status === 'awaiting payment' && order.source !== 'claim' && minutes > 0 ? ` (new ${minutes}-minute payment window)` : '';
+  const lines = [`🔄 <b>Cancelled order restored</b>: now ${escapeHtml(status)}${hold}`];
+  if (order.source === 'claim') {
+    lines[0] = `🔄 <b>Cancelled claim sale bill restored</b>: now ${escapeHtml(status)}`;
+    lines.push(`<code>${escapeHtml(order.id)}</code> · ${escapeHtml(order.buyer)}${order.telegram ? ` (${escapeHtml(order.telegram)})` : ''} · ${money(order.total)}`);
+  }
+  if (dropped.length) {
+    lines.push(
+      `Left off (no longer available): ${dropped.map((i) => escapeHtml(i.name)).join(', ')}`
+    );
+  }
+  return lines.join('\n');
+}
+
+events.on('orderRestored', ({ order, items, dropped = [], outOfStock = [] }) => {
+  if (!isConfigured()) return;
+  const note = restoredNote(order, dropped);
+  const send =
+    order.source === 'claim'
+      ? notifyAdmin(note)
+      : post('sendMessage', {
+          chat_id: process.env.TELEGRAM_ADMIN_CHAT_ID,
+          message_thread_id: threadId('TELEGRAM_TOPIC_SALES'),
+          text: `${note}\n\n${buildMessage(order, items)}`,
+          parse_mode: 'HTML',
+          disable_web_page_preview: true,
+          reply_markup: buildOrderKeyboard(order),
+        });
+  Promise.resolve(send)
+    .then((result) => {
+      if (result && !result.ok) console.error(`[telegram] restored-order notice for ${order.id} failed: ${result.reason}`);
+    })
+    .then(() => notifyOutOfStock(outOfStock))
+    .catch((err) => console.error('[telegram] restored-order notice failed:', err.message));
 });
 
 // A tracking number added after the order was already marked mailed.

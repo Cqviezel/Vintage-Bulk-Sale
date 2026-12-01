@@ -1421,6 +1421,7 @@ function orderRow(o) {
     ${tick('shipped', shipped, pickup ? 'Collected' : 'Shipped', cancelled || !packed)}
     <td class="r"><div class="row-actions" style="justify-content:flex-end">
       ${alertBad ? `<button data-resend="${esc(o.id)}" title="Send the Telegram alert again">Resend</button>` : ''}
+      ${cancelled ? `<button data-restore-order="${esc(o.id)}" title="Reopen this order if its cards are still available">Restore</button>` : ''}
       <button data-view-order="${esc(o.id)}">View</button>
     </div></td>
   </tr>`;
@@ -1486,6 +1487,8 @@ $('#ordersBody').addEventListener('click', (e) => {
   if (view) return openOrder(view.dataset.viewOrder);
   const resend = e.target.closest('[data-resend]');
   if (resend) return resendNotification(resend.dataset.resend);
+  const restore = e.target.closest('[data-restore-order]');
+  if (restore) return openRestore(restore.dataset.restoreOrder);
 });
 $('#ordersBody').addEventListener('change', async (e) => {
   const tick = e.target.dataset.otick;
@@ -1728,7 +1731,11 @@ function openOrder(id) {
     </div>
     <div class="actions" style="margin-top:16px;flex-wrap:wrap">
       <button class="btn" id="orderResend" type="button">Resend Telegram</button>
-      <button class="btn danger" id="orderCancel" type="button">${orderDone(o) ? 'Cancel &amp; Restock (Returned)' : 'Cancel &amp; Restock'}</button>
+      ${
+        o.status === 'cancelled'
+          ? '<button class="btn primary" id="orderRestore" type="button">Restore Order</button>'
+          : `<button class="btn danger" id="orderCancel" type="button">${orderDone(o) ? 'Cancel &amp; Restock (Returned)' : 'Cancel &amp; Restock'}</button>`
+      }
       <button class="btn primary" id="orderAdvance" type="button">${mailNext ? 'Mark Mailed' : 'Advance Status'}</button>
       <button class="btn danger" id="orderDelete" type="button">Delete Order</button>
     </div>
@@ -1739,7 +1746,8 @@ function openOrder(id) {
     }`;
 
   $('#orderResend').onclick = () => resendNotification(o.id);
-  $('#orderCancel').onclick = () => cancelOrder(o.id);
+  if ($('#orderCancel')) $('#orderCancel').onclick = () => cancelOrder(o.id);
+  if ($('#orderRestore')) $('#orderRestore').onclick = () => openRestore(o.id);
   $('#orderAdvance').onclick = () =>
     mailNext
       ? advanceOrder(o.id, 'mailed', { trackingNumber: (($('#orderTracking') || {}).value || '').trim() })
@@ -1747,11 +1755,145 @@ function openOrder(id) {
   wireOrderTracking(o);
   $('#orderDelete').onclick = () => removeOrder(o.id);
   $('#orderAdvance').disabled = o.status === 'completed' || o.status === 'cancelled';
-  $('#orderCancel').disabled = o.status === 'cancelled';
   $('#orderDelete').disabled = !isDeletableOrder(o);
   $('#orderDelete').title = isDeletableOrder(o) ? '' : 'Cancel the order first to release its stock, then delete.';
 
   openModal('#orderModal');
+}
+
+/* ------------------------------------------------------- restore an order --- */
+
+// Reopens a cancelled order (shop or claim sale). The server re-checks every card and
+// takes it off sale again; this window shows the seller what will come back first.
+let restoreBusy = false;
+
+async function openRestore(id) {
+  closeModals();
+  $('#restoreModalOrder').textContent = id;
+  $('#restoreBody').innerHTML = '<div class="small muted">Checking which cards are still available…</div>';
+  openModal('#restoreModal');
+  try {
+    const preview = await api(`/api/admin/orders/${encodeURIComponent(id)}/restore-preview`);
+    renderRestore(preview);
+  } catch (err) {
+    $('#restoreBody').innerHTML = `<div class="notice error">${esc(err.message)}</div>`;
+  }
+}
+
+function renderRestore(p, message = '') {
+  const claim = p.source === 'claim';
+  const total = p.items.length;
+  const gone = p.unavailableCount;
+  const after = p.withoutUnavailable;
+  const minutes = Number(p.reservationMinutes) || 0;
+  $('#restoreModalOrder').textContent = `${p.id} · ${total} card${total === 1 ? '' : 's'} · ${money(p.current.total)}`;
+
+  const lines = p.items
+    .map(
+      (i) => `<li class="restore-line${i.available ? '' : ' gone'}">
+        <span class="restore-mark" aria-hidden="true">${i.available ? '✓' : '✗'}</span>
+        <span class="restore-info"><b>${esc(i.name)}</b><span class="small muted">${
+          [i.set, i.number ? `#${i.number}` : '', i.condition, i.variant && i.variant !== 'Normal' ? i.variant : '']
+            .filter(Boolean)
+            .map(esc)
+            .join(' · ')
+        }</span>${i.available ? '' : `<span class="restore-why">${esc(i.reason)}</span>`}</span>
+        <b class="restore-price">${money(i.price)}</b>
+        <span class="sr-only">${i.available ? 'Available' : 'Not available'}</span>
+      </li>`
+    )
+    .join('');
+
+  const headline = !p.canRestore
+    ? `<div class="notice error">${esc(p.blocked)}</div>`
+    : gone
+      ? `<div class="notice warn"><b>${p.availableCount} of ${total} cards are still available.</b> ${gone === 1 ? 'One card has' : `${gone} cards have`} gone since this order was cancelled. You can restore the order without ${gone === 1 ? 'it' : 'them'}.</div>`
+      : `<div class="notice"><b>All ${total === 1 ? '' : `${total} `}card${total === 1 ? ' is' : 's are'} still available.</b> Restoring takes ${total === 1 ? 'it' : 'them'} off sale again for this buyer.</div>`;
+
+  const money2 = after
+    ? `<div class="restore-totals">
+        <div class="summary"><span>Was</span><span>${money(p.current.total)}</span></div>
+        <div class="summary total"><span>New total without ${gone === 1 ? 'that card' : `those ${gone} cards`}</span><span>${money(after.total)}</span></div>
+        ${after.discount ? `<div class="small muted">Includes ${money(after.discount)} off${p.current.promoCode ? ` (${esc(p.current.promoCode)})` : ''}, worked out again.</div>` : ''}
+        ${after.belowMinimum ? `<div class="small" style="color:var(--red-ink)">Below your ${money(after.minimum)} minimum order. You can still restore it.</div>` : ''}
+      </div>`
+    : '';
+
+  const holdNote = claim
+    ? 'It goes back on the Claim Sales page as unpaid.'
+    : minutes > 0
+      ? `The cards are held for a fresh ${minutes} minutes from now, then released if it isn't marked paid.`
+      : 'The cards stay held until you mark it paid or cancel it.';
+
+  const choice = p.canRestore
+    ? `<fieldset class="restore-choice">
+        <legend>Has the buyer paid?</legend>
+        <label class="restore-opt"><input type="radio" name="restoreStatus" value="awaiting payment" checked>
+          <span><b>Not yet</b><span class="small muted">${holdNote}</span></span></label>
+        <label class="restore-opt"><input type="radio" name="restoreStatus" value="paid">
+          <span><b>Yes, already paid</b><span class="small muted">Restored straight to Paid, ready to pack.</span></span></label>
+      </fieldset>
+      <div class="small muted" style="margin-top:8px">${
+        p.telegramLinked ? 'The buyer gets a Telegram message that their order is back on.' : "The buyer didn't log in with Telegram, so message them yourself."
+      }</div>`
+    : '';
+
+  $('#restoreBody').innerHTML = `
+    ${message ? `<div class="notice error" style="margin-bottom:12px">${esc(message)}</div>` : ''}
+    ${headline}
+    <ul class="restore-list">${lines}</ul>
+    ${money2}
+    ${choice}
+    <div class="actions" style="justify-content:flex-end;margin-top:16px;flex-wrap:wrap">
+      <button class="btn modal-close" type="button">${p.canRestore ? 'Cancel' : 'Close'}</button>
+      ${
+        p.canRestore
+          ? `<button class="btn primary" id="restoreConfirm" type="button">${
+              gone ? `Restore Without ${gone === 1 ? 'That Card' : `${gone} Cards`}` : 'Restore Order'
+            }</button>`
+          : ''
+      }
+    </div>`;
+
+  $$('#restoreBody .modal-close').forEach((b) => (b.onclick = closeModals));
+  const confirmBtn = $('#restoreConfirm');
+  if (confirmBtn) confirmBtn.onclick = () => submitRestore(p);
+  trapFocus($('#restoreModal'));
+}
+
+async function submitRestore(p) {
+  if (restoreBusy) return;
+  const picked = $('#restoreBody input[name="restoreStatus"]:checked');
+  const status = picked ? picked.value : 'awaiting payment';
+  const btn = $('#restoreConfirm');
+  restoreBusy = true;
+  btn.disabled = true;
+  btn.textContent = 'Restoring…';
+  try {
+    const res = await api(`/api/admin/orders/${encodeURIComponent(p.id)}/restore`, {
+      method: 'POST',
+      body: JSON.stringify({ status, dropUnavailable: p.unavailableCount > 0 }),
+    });
+    closeModals();
+    const dropped = (res.dropped || []).length;
+    toast(
+      `${p.id} restored as ${status === 'paid' ? 'paid' : 'awaiting payment'}` +
+        (dropped ? `, without ${dropped} unavailable card${dropped === 1 ? '' : 's'}` : '')
+    );
+    const reloads = [loadOrders(), loadStats()];
+    if (p.source === 'claim') reloads.push(loadClaimTracker());
+    await Promise.all(reloads);
+  } catch (err) {
+    // Something changed since the preview (e.g. a card sold just now): show the new state.
+    if (err.data && err.data.preview) renderRestore(err.data.preview, err.message);
+    else {
+      toast(err.message, true);
+      btn.disabled = false;
+      btn.textContent = 'Try Again';
+    }
+  } finally {
+    restoreBusy = false;
+  }
 }
 
 /* ----------------------------------------------------------- trade shows --- */
@@ -2392,9 +2534,11 @@ function trackerRow(o) {
       <td class="r"><div class="trk-actions">${
         next
           ? `<button class="btn primary trk-next" type="button" data-next="${next.act}">${next.label}</button>`
-          : isHeld(o) && !isDone(o) && !cancelled
-            ? '<span class="small muted">On hold</span>'
-            : ''
+          : cancelled
+            ? '<button class="btn trk-next" type="button" data-restore-claim>Restore</button>'
+            : isHeld(o) && !isDone(o)
+              ? '<span class="small muted">On hold</span>'
+              : ''
       }<button class="row-toggle" type="button" data-expand aria-expanded="${open}" aria-label="${open ? 'Hide' : 'Show'} ${esc(o.buyer)}'s bill">${open ? 'Hide' : 'Bill'}</button></div></td>
     </tr>
     ${
@@ -2697,6 +2841,7 @@ $('#trackerBody').addEventListener('click', async (e) => {
     if (updated) toast(updated.trackingNumber ? `Tracking number saved for ${o.buyer}` : 'Tracking number removed');
     return;
   }
+  if (e.target.closest('[data-restore-claim]')) return openRestore(o.id);
   if (e.target.closest('[data-copy]')) return copyTrackerBill(o);
   if (e.target.closest('[data-remind]')) {
     if (await copyToClipboard(trackerReminder(o))) toast(`Copied a payment reminder for ${o.buyer}`);
