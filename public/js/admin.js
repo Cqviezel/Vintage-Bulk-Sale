@@ -50,13 +50,13 @@ function slug(s) {
   return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-');
 }
 
-function toast(msg, isError) {
+function toast(msg, isError, ms) {
   const t = $('#toast');
   t.textContent = msg;
   t.classList.toggle('error', Boolean(isError));
   t.classList.add('show');
   clearTimeout(toast._timer);
-  toast._timer = setTimeout(() => t.classList.remove('show'), isError ? 4500 : 2000);
+  toast._timer = setTimeout(() => t.classList.remove('show'), ms || (isError ? 4500 : 2000));
 }
 
 async function api(url, options = {}) {
@@ -2903,7 +2903,7 @@ document.addEventListener('visibilitychange', () => {
 /* -------------------------------------------------- claim sale leftovers --- */
 
 let claimListings = [];
-let claimMeta = { channel: '', date: '' };
+let claimMeta = { channel: '', date: '', listing: true };
 
 const ON_SITE = {
   listed: '<span class="status status-live">Listed</span>',
@@ -2913,22 +2913,66 @@ const ON_SITE = {
   unclaimed: '<span class="status status-live">Listed (unclaimed)</span>',
 };
 
+/** The "On the site" cell: where the card is, plus what a late claim did to it. */
+function claimOnSiteHtml(l) {
+  const buyer = esc(l.buyer || 'a buyer');
+  if (l.onSite === 'pulled' && l.lateClaim === 'sold') {
+    return `<span class="status status-sold">Sold on the site</span>
+      <div class="small claim-conflict">&#9888; Claimed by ${buyer} but already sold on the site — sort it out with them.</div>`;
+  }
+  if (l.onSite === 'pulled') {
+    const what =
+      l.action === 'pulled-billed'
+        ? `Pulled from the site · billed to ${buyer}`
+        : l.action === 'billed'
+          ? `Already off the site · billed to ${buyer}`
+          : l.billed
+            ? `Claimed late · on ${l.status === 'claimed' ? buyer + "'s" : 'a'} bill`
+            : // Billed when it was pulled; that bill has since been removed. Nothing re-bills it.
+              "Claimed late, but it's on nobody's bill now (the bill was removed). Re-list it from Products if it's still for sale.";
+    return `${ON_SITE.pulled}<div class="small muted claim-note">${what}</div>`;
+  }
+  const base = l.onSite
+    ? ON_SITE[l.onSite] || esc(l.onSite)
+    : l.status !== 'leftover'
+      ? '<span class="small muted">—</span>'
+      : claimMeta.listing === false
+        ? '<span class="small muted">Not listed: automatic listing is off in Settings. Tick it to list it now.</span>'
+        : '<span class="small muted">Lists automatically 2 hours after posting</span>';
+  if (l.action === 'billed') return `${base}<div class="small muted claim-note">Added to ${buyer}'s bill</div>`;
+  // Comments still say claimed, but the seller took the card off this buyer's bill by hand
+  // (or, for an old row, the claim came before it was listed): deliberately not re-billed.
+  if (l.status === 'claimed' && !l.billed && ['unclaimed', 'expired'].includes(l.onSite)) {
+    return `${base}<div class="small muted claim-note">Not billed: you took this card off ${buyer}'s bill.</div>`;
+  }
+  return base;
+}
+
+/** A conflict or other late claim worth keeping in view (the table scrolls sideways on a phone). */
+function claimLateLine(l) {
+  const buyer = esc(l.buyer || 'a buyer');
+  const name = `<b>${esc(l.parsed.name)}</b>`;
+  if (l.onSite === 'pulled' && l.lateClaim === 'sold') {
+    return `&#9888; ${name}: claimed by ${buyer} but already sold on the site. Sort it out with them.`;
+  }
+  if (l.action === 'pulled-billed') return `${name}: pulled from the site and billed to ${buyer}.`;
+  if (l.action === 'billed' && l.onSite === 'pulled') return `${name}: already off the site, billed to ${buyer}.`;
+  return '';
+}
+
 function claimRowHtml(l, i) {
   const canList = l.status === 'leftover' && !l.onSite;
   const outcome =
     l.status === 'claimed'
       ? `<span class="status status-sold">Claimed</span>${l.price != null ? ` <b>${money(l.price)}</b>` : ''}`
       : '<span class="status status-live">Leftover</span>';
-  const onSite = l.onSite
-    ? ON_SITE[l.onSite] || esc(l.onSite)
-    : l.status === 'leftover'
-      ? '<span class="small muted">Lists automatically 2 hours after posting</span>'
-      : '<span class="small muted">—</span>';
+  const onSite = claimOnSiteHtml(l);
   return `
     <tr>
       <td>${canList ? `<input type="checkbox" data-claim-pick="${i}" checked style="width:auto;min-height:0" aria-label="List ${esc(l.parsed.name)}">` : ''}</td>
-      <td><b>${esc(l.parsed.name)}</b><div class="small muted">${esc(l.parsed.set)}${l.parsed.number ? ' &middot; #' + esc(l.parsed.number) : ''}${l.parsed.variant !== 'Normal' ? ' &middot; ' + esc(l.parsed.variant) : ''}</div></td>
-      <td class="small muted">${esc(l.caption)}</td>
+      <td><b>${esc(l.parsed.name)}</b><div class="small muted">${esc(l.parsed.set)}${l.parsed.number ? ' &middot; #' + esc(l.parsed.number) : ''}${l.parsed.variant !== 'Normal' ? ' &middot; ' + esc(l.parsed.variant) : ''}</div>
+        <div class="claim-onsite-narrow">${l.status === 'claimed' ? `<span class="status status-sold">Claimed</span> ` : ''}${onSite}</div></td>
+      <td class="small muted claim-caption">${esc(l.caption)}</td>
       <td>${money(l.parsed.price)}</td>
       <td>${outcome}<div class="small muted" style="margin-top:4px">${esc(l.reason)}</div></td>
       <td>${onSite}</td>
@@ -2946,6 +2990,15 @@ function renderClaimResults() {
     ? `${claimListings.length} cards posted · ${claimed} claimed · ${leftover} leftover`
     : 'No card posts found that day';
   $('#claimSubtext').textContent = `${claimMeta.channel} on ${claimMeta.date}`;
+  // Late claims stay listed above the table until the next scan, so a conflict isn't only
+  // in a toast or a column that's off-screen on a phone.
+  const lateLines = claimListings.map(claimLateLine).filter(Boolean);
+  const lateBox = $('#claimLateNotice');
+  lateBox.classList.toggle('hidden', !lateLines.length);
+  lateBox.classList.toggle('error', claimListings.some((l) => l.onSite === 'pulled' && l.lateClaim === 'sold'));
+  lateBox.innerHTML = lateLines.length
+    ? `<b>Claimed on Telegram after going on the site</b><ul class="claim-late-list">${lateLines.map((x) => `<li>${x}</li>`).join('')}</ul>`
+    : '';
   $('#claimBody').innerHTML = claimListings.length
     ? claimListings.map(claimRowHtml).join('')
     : '<tr><td colspan="7" class="muted">Nothing to show. Check the date and the Claim Sale Channel in Settings.</td></tr>';
@@ -2962,9 +3015,21 @@ $('#claimScan').onclick = async () => {
   try {
     const res = await api('/api/admin/claim-sales/scan', { method: 'POST', body: JSON.stringify({ date }) });
     claimListings = res.listings;
-    claimMeta = { channel: res.channel, date: res.date };
+    claimMeta = { channel: res.channel, date: res.date, listing: res.listing !== false };
     renderClaimResults();
-    loadClaimTracker(); // the scan adds any missing claims to orders
+    loadClaimTracker(); // the scan adds any missing claims (and late claims) to orders
+    // Cards claimed on Telegram after they went on the site, handled by this scan.
+    const late = res.lateClaims || [];
+    if (late.length) {
+      const pulled = late.filter((x) => x.action === 'pulled-billed').length;
+      const billed = late.filter((x) => x.action === 'billed').length;
+      const conflicts = late.filter((x) => x.action === 'conflict-sold').length;
+      const parts = [];
+      if (pulled) parts.push(`${pulled} pulled from the site and billed`);
+      if (billed) parts.push(`${billed} already off the site, billed`);
+      if (conflicts) parts.push(`${conflicts} already sold on the site (not billed, see the list above the table)`);
+      toast(`Late claims: ${parts.join(' · ')}`, conflicts > 0, 7000);
+    }
   } catch (err) {
     toast(err.message, true);
   } finally {
@@ -3000,24 +3065,26 @@ $('#claimImport').onclick = async () => {
   }
 };
 
+/** What one Telegram check did, in words; only the things that happened. */
+function claimRunParts(r) {
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const parts = [];
+  if (r.claimed) parts.push(`added ${plural(r.claimed, 'new claim')} to bills`);
+  if (r.pulled) {
+    parts.push(`handled ${plural(r.pulled, 'late claim')}${r.conflicts ? ` (${r.conflicts} already sold on the site)` : ''}`);
+  }
+  if (r.listed) parts.push(`listed ${plural(r.listed, 'leftover')}`);
+  if (r.expired) parts.push(`took down ${plural(r.expired, 'leftover')} after a week`);
+  return parts.length ? parts.join(', ') : 'nothing new';
+}
+
 async function loadClaimStatus() {
   const box = $('#claimStatus');
   try {
     const s = await api('/api/admin/claim-sales/status');
     const r = s.lastRun;
     const when = r ? new Date(r.at).toLocaleString() : '';
-    if (s.enabled === false) {
-      // Switched off on purpose in Settings: say so plainly, not as a failure.
-      box.className = 'notice';
-      box.innerHTML = '<b>Automatic checks are off.</b> New claims aren\'t added to bills and leftovers aren\'t listed until you turn <b>Claim Sale Leftovers</b> back on in <a href="#" data-goto="settings">Settings</a>.';
-      const link = box.querySelector('[data-goto]');
-      if (link) {
-        link.onclick = (e) => {
-          e.preventDefault();
-          $('[data-admin-tab="settings"]').click();
-        };
-      }
-    } else if (!s.userbotConfigured) {
+    if (!s.userbotConfigured) {
       box.className = 'notice error';
       box.innerHTML = '<b>Not running:</b> the Telegram userbot isn\'t set up on the server, so leftovers can\'t be read. Log it in and set <code>TELEGRAM_USERBOT_SESSION</code> on Railway.';
     } else if (!r) {
@@ -3031,7 +3098,21 @@ async function loadClaimStatus() {
       box.innerHTML = `<b>Last check failed</b> (${esc(when)}): ${esc(r.error)}${/session|auth|AUTH_KEY|invalidated/i.test(r.error) ? '<br>The userbot needs logging in again: run <code>npm run telegram-userbot-login-qr</code> and update <code>TELEGRAM_USERBOT_SESSION</code> on Railway.' : ''}`;
     } else {
       box.className = 'notice';
-      box.innerHTML = `<b>Working.</b> Last checked ${esc(when)}: read ${r.postsSeen} card posts from the last week, listed ${r.listed}, skipped ${r.claimed} claimed${r.pulled ? `, pulled ${r.pulled}` : ''}${r.expired ? `, took down ${r.expired}` : ''}.`;
+      box.innerHTML = `<b>Working.</b> Last checked ${esc(when)}: read ${r.postsSeen} card posts from the last week; ${claimRunParts(r)}.${r.deferred ? ` ${r.deferred} more post${r.deferred === 1 ? '' : 's'} will be re-checked on the next run.` : ''}`;
+    }
+    if (s.userbotConfigured && s.enabled === false) {
+      // Switched off on purpose in Settings: only listing stops, so say so plainly.
+      box.insertAdjacentHTML(
+        'beforeend',
+        '<div style="margin-top:6px"><b>Listing leftovers is off</b> in <a href="#" data-goto="settings">Settings</a>: unclaimed cards aren\'t put on /leftovers. Claimed cards are still added to bills, and cards claimed after they were listed are still taken down and billed.</div>'
+      );
+      const link = box.querySelector('[data-goto]');
+      if (link) {
+        link.onclick = (e) => {
+          e.preventDefault();
+          $('[data-admin-tab="settings"]').click();
+        };
+      }
     }
   } catch (err) {
     box.className = 'notice error';
@@ -3045,13 +3126,14 @@ $('#claimRunNow').onclick = async () => {
   button.textContent = 'Checking…';
   try {
     const res = await api('/api/admin/claim-sales/run', { method: 'POST', body: '{}' });
+    const did = claimRunParts(res);
     toast(
-      res.listed || res.pulled || res.expired
-        ? `Listed ${res.listed}, pulled ${res.pulled} (claimed late), expired ${res.expired}`
-        : 'Up to date: nothing new to list'
+      did === 'nothing new' ? 'Up to date: nothing new' : did.charAt(0).toUpperCase() + did.slice(1),
+      Boolean(res.conflicts),
+      res.pulled ? 7000 : 0
     );
   } catch (err) {
-    // 409: switched off in Settings, or a check is already running. Not an error.
+    // 409: a check is already running. Not an error.
     toast(err.message, err.status !== 409);
   } finally {
     loadClaimStatus();

@@ -954,13 +954,24 @@ router.get('/claim-sales/status', (req, res) => {
 
 router.post('/claim-sales/run', async (req, res) => {
   const summary = await claimSale.autoRun();
-  // Switched off, or another check already running: a deliberate skip, not a failure.
+  // Another check already running: a deliberate skip, not a failure.
   if (summary.error) {
     return res
       .status(summary.skipped ? 409 : 502)
       .json(summary.skipped ? { error: summary.error, skipped: summary.skipped } : { error: summary.error });
   }
-  res.json({ listed: summary.listed.length, pulled: summary.pulled.length, claimed: summary.claimed, expired: summary.expired.length });
+  res.json({
+    listed: summary.listed.length,
+    pulled: summary.pulled.length,
+    // Late claims that had already sold on the site (not billed; the seller sorts them out).
+    conflicts: summary.pulled.filter((p) => !p.wasOnSale).length,
+    claimed: summary.claimed,
+    expired: summary.expired.length,
+    // Listings whose comments are re-read on a later run (capped per run).
+    deferred: summary.deferred || 0,
+    // Whether unclaimed cards are listed (Settings → Claim Sale Leftovers).
+    listing: summary.listing !== false,
+  });
 });
 
 /* --------------------------------------------------------------- uploads --- */
