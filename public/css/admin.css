@@ -285,6 +285,16 @@ input[type="file"]::file-selector-button:hover{background:var(--border)}
 .modal>.panel-head{position:sticky;top:0;z-index:5;background:var(--surface)}
 .modal>.panel-head h2{font-size:17px}
 
+/* "Load This Sale" results: what a late claim did to the card */
+.claim-note{margin-top:4px}
+.claim-conflict{margin-top:4px;color:var(--red-ink);font-weight:600;line-height:1.45;max-width:260px}
+.claim-late-notice{margin:16px 20px 0}
+.claim-late-list{margin:6px 0 0;padding-left:18px}
+.claim-late-list li+li{margin-top:4px}
+/* On a phone the outcome columns are off to the side, so the card cell carries them. */
+.claim-onsite-narrow{display:none}
+@media (max-width:700px){.claim-late-notice{margin:12px 12px 0}.claim-table .claim-caption{display:none}.claim-onsite-narrow{display:block;margin-top:6px;white-space:normal;max-width:min(300px,calc(100vw - 120px))}.claim-onsite-narrow .claim-conflict{max-width:none}}
+
 /* ---------- claim sale billing ---------- */
 .bill-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:14px}
 .bill{display:flex;flex-direction:column;gap:12px;padding:16px;border:1px solid var(--border);border-radius:12px;background:var(--surface);box-shadow:var(--shadow-xs)}

@@ -256,7 +256,7 @@
 
       <div class="panel">
         <div class="panel-head">
-          <div><h2>Telegram Scan &amp; Leftovers</h2><div class="small muted">Every 30 minutes the site reads your Claim Sale Channel. Claimed cards are added to the buyer's order above; cards nobody claims after 2 hours go on <a href="/leftovers" target="_blank" rel="noopener">/leftovers</a> for a week.</div></div>
+          <div><h2>Telegram Scan &amp; Leftovers</h2><div class="small muted">Every 30 minutes the site reads your Claim Sale Channel. Claimed cards are added to the buyer's order above; cards nobody claims after 2 hours go on <a href="/leftovers" target="_blank" rel="noopener">/leftovers</a> for a week. A card claimed after it was listed comes off the site and is added to the buyer's bill, unless it already sold on the site.</div></div>
         </div>
         <div class="panel-body">
           <div class="notice" id="claimStatus">Checking status…</div>
@@ -274,9 +274,10 @@
             <button class="btn primary" id="claimImport" type="button">List ticked cards now</button>
           </div>
         </div>
+        <div class="notice warn hidden claim-late-notice" id="claimLateNotice" role="status"></div>
         <div class="table-wrap">
-          <table>
-            <thead><tr><th style="width:36px"><input type="checkbox" id="claimAll" style="width:auto;min-height:0" aria-label="Select all leftovers"></th><th>Card</th><th>Caption</th><th>Price</th><th>Outcome</th><th>On the site</th><th>Post</th></tr></thead>
+          <table class="claim-table">
+            <thead><tr><th style="width:36px"><input type="checkbox" id="claimAll" style="width:auto;min-height:0" aria-label="Select all leftovers"></th><th>Card</th><th class="claim-caption">Caption</th><th>Price</th><th>Outcome</th><th>On the site</th><th>Post</th></tr></thead>
             <tbody id="claimBody"></tbody>
           </table>
         </div>
@@ -343,7 +344,8 @@
             <div><label for="settingTelegram">Main Channel</label><input id="settingTelegram" placeholder="@crazedtcg"></div>
             <div><label for="settingClaimTelegram">Claim Sale Channel</label><input id="settingClaimTelegram" placeholder="@crazedsale"></div>
             <div><label for="settingContactTelegram">Order Contact</label><input id="settingContactTelegram" placeholder="@Cqvie"></div>
-            <div><label for="settingAutoLeftovers">Claim Sale Leftovers</label><select id="settingAutoLeftovers"><option value="on">List unclaimed cards automatically</option><option value="off">Off</option></select></div>
+            <div><label for="settingAutoLeftovers">Claim Sale Leftovers</label><select id="settingAutoLeftovers" aria-describedby="settingAutoLeftoversHelp"><option value="on">List unclaimed cards automatically</option><option value="off">Off (don't list leftovers)</option></select>
+              <div class="field-hint" id="settingAutoLeftoversHelp">Off only stops unclaimed cards going on /leftovers. Claimed cards are still added to bills, and a card claimed after it was listed still comes off the site.</div></div>
             <div><label for="settingLeftoverCondition">Leftover Condition</label><select id="settingLeftoverCondition"><option value="NM">NM</option><option value="LP">LP</option><option value="MP">MP</option><option value="HP">HP</option></select>
               <div class="field-hint">Captions don't state a condition, so leftovers are listed as this.</div></div>
             <div class="full">

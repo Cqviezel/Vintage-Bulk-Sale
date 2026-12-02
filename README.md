@@ -318,6 +318,28 @@ The QR lives at `uploads/paynow-qr.jpg` and is covered by `deploy/backup.sh`.
 > name is yours before taking real orders. Nothing in this app can check that a QR
 > image points at your account — an incorrect one sends customer money elsewhere.
 
+## Claim sales (Telegram)
+
+Every 30 minutes the site reads the **Claim Sale Channel** through the userbot account.
+Once a post is 2 hours old, a claim in its comments is added to that buyer's bill on
+Admin → Claim Sales; a card nobody claimed is listed on `/leftovers` for a week.
+
+- **Claimed after it was listed.** The card comes off the site and is added to the
+  buyer's bill, including one already taken down after its week or hidden by you. If it
+  had already been bought or reserved on the website, nobody is billed and you're told to
+  sort it out with the buyer; if that web order is cancelled later, the card comes off the
+  site again and goes on the buyer's bill. A card you removed from a bill by hand, or a
+  late-claim bill you deleted, is never billed again.
+- **Comments are re-read** whenever their count changes, and every few hours anyway
+  (an edited comment keeps the count). Each run re-reads a limited number; the rest
+  wait for the next run.
+- **Settings → Claim Sale Leftovers: Off** only stops listing leftovers. Claims are
+  still billed and late claims still handled.
+- **Load This Sale** re-checks one sale day straight away and does the same: a card
+  showing "Claimed" but still "Listed" (for example from before this fix) is taken down
+  and billed the next time you load that sale, or on the next automatic run if the
+  sale was in the last week.
+
 ## Deploying to a VPS
 
 Assumes Ubuntu/Debian and a domain already pointed at the server.
