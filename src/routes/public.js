@@ -12,6 +12,7 @@ const searchMisses = require('../searchMisses');
 const telegram = require('../telegram');
 const referrals = require('../referrals');
 const orders = require('../orders');
+const storeCredit = require('../storeCredit');
 
 const router = express.Router();
 
@@ -106,6 +107,8 @@ router.get('/settings', (req, res) => {
     contactTelegram: s.contactTelegram,
     // Minutes an unpaid order holds its cards (0 = no limit); shown on the confirmation.
     reservation: s.reservation,
+    // Store credit rules ({ enabled, every, amount, expiryMonths, maxShare }).
+    credit: storeCredit.publicRules(),
   });
 });
 
@@ -250,6 +253,7 @@ router.get('/orders/lookup', lookupLimiter, (req, res) => {
     subtotal: order.subtotal,
     discount: order.discount,
     promoCode: order.promo_code,
+    creditUsed: order.credit_used || 0,
     fee: order.fee,
     total: order.total,
     // created_at is UTC "YYYY-MM-DD HH:MM:SS". expiresAt (ISO, or null) is when an
@@ -295,8 +299,8 @@ const decrementProduct = db.prepare(
     "updated_at = datetime('now') WHERE id = ? AND qty > 0 AND status = 'live'"
 );
 const insertOrder = db.prepare(
-  `INSERT INTO orders (id, buyer, telegram, telegram_user_id, email, phone, address, delivery, subtotal, discount, promo_code, fee, total, status, notify_state)
-   VALUES (@id, @buyer, @telegram, @telegram_user_id, @email, @phone, @address, @delivery, @subtotal, @discount, @promo_code, @fee, @total, 'awaiting payment', 'pending')`
+  `INSERT INTO orders (id, buyer, telegram, telegram_user_id, email, phone, address, delivery, subtotal, discount, promo_code, credit_used, fee, total, status, notify_state)
+   VALUES (@id, @buyer, @telegram, @telegram_user_id, @email, @phone, @address, @delivery, @subtotal, @discount, @promo_code, @credit_used, @fee, @total, 'awaiting payment', 'pending')`
 );
 const insertOrderItem = db.prepare(
   `INSERT INTO order_items (order_id, product_id, name, set_name, number, condition, variant, price, image)
@@ -445,6 +449,20 @@ const placeOrder = db.transaction((input) => {
     promoCode = input.promoCode;
   }
 
+  // Store credit: worked out here, inside the same transaction that reserved the cards,
+  // so two checkouts at once can't spend the same credit. Only main-shop cards count
+  // toward what it may cover; never postage, never claim sale leftovers.
+  let creditUsed = 0;
+  if (input.useCredit && input.creditOwner) {
+    const rules = storeCredit.rules();
+    if (!rules.enabled) throw Object.assign(new Error('Store credit is switched off right now.'), { status: 400 });
+    if (promoCode) {
+      throw Object.assign(new Error('Store credit can\'t be used with a promo code. Remove one and try again.'), { status: 400 });
+    }
+    const shopCards = reserved.filter((p) => p.channel !== 'claim').reduce((sum, p) => sum + Number(p.price), 0);
+    creditUsed = storeCredit.usableOn(storeCredit.creditFor(input.creditOwner).balance, shopCards);
+  }
+
   const fee = input.delivery === 'Tracked Mailing' ? settings.mailing : 0;
   const id = uniqueOrderId();
 
@@ -460,8 +478,9 @@ const placeOrder = db.transaction((input) => {
     subtotal: Number(subtotal.toFixed(2)),
     discount: Number(discount.toFixed(2)),
     promo_code: promoCode,
+    credit_used: creditUsed,
     fee: Number(fee.toFixed(2)),
-    total: Number((subtotal - discount + fee).toFixed(2)),
+    total: Number((subtotal - discount - creditUsed + fee).toFixed(2)),
   };
 
   insertOrder.run(order);
@@ -493,6 +512,7 @@ router.post('/orders', orderLimiter, async (req, res, next) => {
     const address = String(body.address || '').trim().slice(0, 1000);
     const delivery = String(body.delivery || '').trim();
     const promoCode = String(body.promoCode || '').trim().toUpperCase().slice(0, 24);
+    const useCredit = body.useCredit === true;
     const rawItems = Array.isArray(body.items) ? body.items : [];
     const telegramUserId = customerTelegramId(req);
     if (!telegramHandle && telegramUserId && req.session.customer.username) {
@@ -523,6 +543,9 @@ router.post('/orders', orderLimiter, async (req, res, next) => {
     if (phone && !/^[+\d][\d\s-]{6,29}$/.test(phone)) {
       return res.status(400).json({ error: 'That phone number does not look valid.' });
     }
+    if (useCredit && !telegramUserId) {
+      return res.status(400).json({ error: 'Log in with Telegram to use your store credit.' });
+    }
     if (!rawItems.length) return res.status(400).json({ error: 'Your cart is empty.' });
     if (rawItems.length > MAX_CART_LINES) {
       return res.status(400).json({ error: 'That is too many cards for one order.' });
@@ -548,6 +571,10 @@ router.post('/orders', orderLimiter, async (req, res, next) => {
       address,
       delivery,
       promoCode,
+      useCredit,
+      creditOwner: telegramUserId
+        ? { id: telegramUserId, handle: req.session.customer.username ? '@' + req.session.customer.username : '' }
+        : null,
     });
 
     // Respond immediately; the customer should not wait on Telegram's API.
@@ -562,6 +589,7 @@ router.post('/orders', orderLimiter, async (req, res, next) => {
       subtotal: order.subtotal,
       discount: order.discount,
       promoCode: order.promo_code,
+      creditUsed: order.credit_used,
       fee: order.fee,
       total: order.total,
       status: 'awaiting payment',

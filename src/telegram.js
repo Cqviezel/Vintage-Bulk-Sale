@@ -81,6 +81,7 @@ function buildMessage(order, items) {
   if (order.discount) {
     lines.push(`• Promo <b>${escapeHtml(order.promo_code)}</b> −${money(order.discount)}`);
   }
+  if (Number(order.credit_used) > 0) lines.push(`• Store credit −${money(order.credit_used)}`);
   lines.push(
     '',
     `<b>Total: ${money(order.total)}</b>`,

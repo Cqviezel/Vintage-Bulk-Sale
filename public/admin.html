@@ -404,6 +404,36 @@
         </section>
 
         <section class="settings-section">
+          <div class="section-intro"><h3>Store Credit</h3><p>Buyers earn credit on every paid order (shop and claim sale, cards only, not postage) and spend it on shop orders. Balances are worked out from orders, so a cancelled order gives its credit back by itself.</p></div>
+          <div class="form-grid">
+            <div class="full"><label class="check-label" for="settingCreditEnabled"><input type="checkbox" id="settingCreditEnabled"> Store credit is on</label>
+              <div class="field-hint">Off hides it everywhere and stops buyers using it. Balances are kept for when it's back on.</div></div>
+            <div><label for="settingCreditAmount">Credit Earned ($)</label><input id="settingCreditAmount" type="number" step="0.01" min="0.01"></div>
+            <div><label for="settingCreditEvery">For Every ($ Spent)</label><input id="settingCreditEvery" type="number" step="1" min="1"></div>
+            <div><label for="settingCreditMaxShare">Most Of An Order's Cards It Can Pay (%)</label><input id="settingCreditMaxShare" type="number" step="1" min="1" max="100"></div>
+            <div><label for="settingCreditExpiryMonths">Expires After (Months Without An Order)</label><input id="settingCreditExpiryMonths" type="number" step="1" min="1" max="120"></div>
+            <p class="full small muted" id="creditSummary" style="margin:0"></p>
+          <div class="full credit-admin" data-no-dirty>
+            <h4>Add Or Take Off Credit</h4>
+            <div class="credit-adjust">
+              <input id="creditAdjustHandle" placeholder="@buyer" aria-label="Buyer's Telegram handle" autocomplete="off" spellcheck="false">
+              <input id="creditAdjustAmount" type="number" step="0.01" placeholder="5 or -5" aria-label="Amount in dollars">
+              <input id="creditAdjustNote" placeholder="Note (optional), e.g. sorry for the late parcel" aria-label="Note">
+              <button class="btn" type="button" id="creditAdjustBtn">Save</button>
+              <button class="btn" type="button" id="creditLookupBtn">Check Balance</button>
+            </div>
+            <p class="small muted" id="creditAdjustResult" style="margin:6px 0 0"></p>
+            <div class="table-wrap" style="margin-top:12px">
+              <table>
+                <thead><tr><th>Buyer</th><th>Credit</th><th>Use by</th></tr></thead>
+                <tbody id="creditBalances"></tbody>
+              </table>
+            </div>
+          </div>
+          </div>
+        </section>
+
+        <section class="settings-section">
           <div class="section-intro"><h3>Earlier Sales</h3><p>The shop page shows "orders shipped" and "cards sold", counted from orders in this system. Add sales from before it (or outside it, like trade shows) here and they're added on top.</p></div>
           <div class="form-grid">
             <div><label for="settingPriorCardsSold">Earlier Cards Sold</label><input id="settingPriorCardsSold" type="number" min="0" step="1" placeholder="0"></div>

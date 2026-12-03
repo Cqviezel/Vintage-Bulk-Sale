@@ -477,3 +477,13 @@ img{display:block;max-width:100%}
 .t-step.done.now .t-dot{background:#7b5cff;border-color:#7b5cff;color:#fff;box-shadow:0 0 0 5px rgba(123,92,255,.2)}
 .btn-primary,.btn-secondary{font-family:var(--display);font-weight:600;font-size:14.5px}
 @media (prefers-reduced-motion:reduce){.tcg:hover .tcg-img{transform:none}}
+
+/* store credit card on the overview */
+.credit-panel .panel-head .kpi-ico{color:var(--brand-ink)}
+.credit-bal{font-size:34px;font-weight:750;letter-spacing:-.02em;color:var(--brand-ink);line-height:1.1}
+.credit-sub{margin-top:4px;font-size:12.5px;color:var(--text-3)}
+.credit-bar{margin-top:16px;height:8px;border-radius:var(--pill);background:var(--brand-soft);overflow:hidden}
+.credit-bar span{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--brand),#ec4f97)}
+.credit-next{margin-top:8px;font-size:13px;color:var(--text-2)}
+.credit-next b{color:var(--text)}
+.credit-fine{margin-top:12px;font-size:11.5px;line-height:1.5;color:var(--text-3)}

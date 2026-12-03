@@ -558,3 +558,11 @@ table.tracker td.c,table.tracker th.c{width:54px;padding-left:4px;padding-right:
   .trk-unclaim{width:32px;height:32px}
   .trk-detail .bill-actions .btn{flex:1 1 auto}
 }
+
+/* Settings > Store Credit: manual adjust row and balances */
+.credit-admin{margin-top:8px}
+.credit-admin h4{margin:0 0 8px;font-size:14px}
+.credit-adjust{display:flex;flex-wrap:wrap;gap:8px}
+.credit-adjust input{flex:1 1 140px;min-width:0}
+.credit-adjust #creditAdjustNote{flex:3 1 220px}
+.credit-admin .table-wrap{max-height:320px;overflow:auto}

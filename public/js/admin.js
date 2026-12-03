@@ -1433,7 +1433,7 @@ function orderRow(o) {
       </div>
     </td>
     <td><div class="ord-items"><span class="ord-thumbs">${thumbs}</span><span class="small">${esc(o.items.map((i) => i.name).join(', '))}</span></div>
-      <div class="small muted">${o.items.length} card${o.items.length === 1 ? '' : 's'}${o.promoCode ? ` · code ${esc(o.promoCode)}` : ''}</div></td>
+      <div class="small muted">${o.items.length} card${o.items.length === 1 ? '' : 's'}${o.promoCode ? ` · code ${esc(o.promoCode)}` : ''}${o.creditUsed ? ` · ${money(o.creditUsed)} credit` : ''}</div></td>
     <td class="r"><b>${money(o.total)}</b>${o.fee ? `<div class="small muted">incl. ${money(o.fee)} mailing</div>` : ''}</td>
     <td><span class="ord-delivery">${pickup ? 'Pickup' : 'Mail'}</span>${trackingLinkHtml(o)}${
       alertBad ? `<div class="small" style="color:var(--red-ink)">Telegram alert ${esc(o.notifyState)}</div>` : ''
@@ -1747,6 +1747,7 @@ function openOrder(id) {
             ? `<div class="summary"><span>Discount (${esc(o.promoCode)})</span><span>&minus;${money(o.discount)}</span></div>`
             : ''
         }
+        ${o.creditUsed ? `<div class="summary"><span>Store credit</span><span>&minus;${money(o.creditUsed)}</span></div>` : ''}
         <div class="summary"><span>${esc(o.delivery)}</span><span>${money(o.fee)}</span></div>
         <div class="summary total"><span>Total</span><span>${money(o.total)}</span></div>
       </div>
@@ -2284,17 +2285,85 @@ let currentPaynowQr = '';
 // tab keeps the edits instead of reloading the saved values over them.
 let settingsDirty = false;
 
+// The QR and the store credit adjust box save by themselves.
+const savesItself = (el) => el.id === 'paynowQrFile' || Boolean(el.closest('[data-no-dirty]'));
 $('#settings').addEventListener('input', (e) => {
-  if (e.target.id !== 'paynowQrFile') settingsDirty = true; // the QR saves by itself
+  if (!savesItself(e.target)) settingsDirty = true;
 });
 $('#settings').addEventListener('change', (e) => {
-  if (e.target.id !== 'paynowQrFile') settingsDirty = true;
+  if (!savesItself(e.target)) settingsDirty = true;
 });
 window.addEventListener('beforeunload', (e) => {
   if (!settingsDirty) return;
   e.preventDefault();
   e.returnValue = '';
 });
+
+/* ------------------------------------------------------- store credit --- */
+
+const fmtDay = (iso) => {
+  const d = new Date(iso);
+  return isNaN(d) ? '' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+};
+const dollars = (n) => '$' + Number(n || 0).toFixed(2);
+
+function renderCredit(data) {
+  const r = data.rules;
+  const n = data.buyers.length;
+  $('#creditSummary').textContent =
+    (n ? `${n} buyer${n === 1 ? ' holds' : 's hold'} ${dollars(data.owed)} of credit in total. ` : 'Nobody holds credit yet. ') +
+    `Orders from ${fmtDay(r.start + 'T00:00:00Z')} on earn credit.`;
+  $('#creditBalances').innerHTML = n
+    ? data.buyers
+        .map((b) => `<tr><td><b>${esc(b.handle)}</b></td><td>${dollars(b.balance)}</td><td class="small muted">${esc(b.expiresAt ? fmtDay(b.expiresAt) : '')}</td></tr>`)
+        .join('')
+    : '<tr><td colspan="3" class="muted">No balances yet. They appear as orders are marked paid.</td></tr>';
+}
+
+async function loadCredit() {
+  try {
+    renderCredit(await api('/api/admin/credit'));
+  } catch (err) {
+    $('#creditSummary').textContent = err.message;
+  }
+}
+
+$('#creditAdjustBtn').onclick = async () => {
+  const button = $('#creditAdjustBtn');
+  const out = $('#creditAdjustResult');
+  button.disabled = true;
+  try {
+    const data = await api('/api/admin/credit/adjust', {
+      method: 'POST',
+      body: JSON.stringify({
+        handle: $('#creditAdjustHandle').value,
+        amount: $('#creditAdjustAmount').value,
+        note: $('#creditAdjustNote').value,
+      }),
+    });
+    out.textContent = `Saved. ${$('#creditAdjustHandle').value.trim()} now has ${dollars(data.credit.balance)} of credit.`;
+    $('#creditAdjustAmount').value = '';
+    $('#creditAdjustNote').value = '';
+    renderCredit(data);
+  } catch (err) {
+    out.textContent = err.message;
+  } finally {
+    button.disabled = false;
+  }
+};
+
+$('#creditLookupBtn').onclick = async () => {
+  const out = $('#creditAdjustResult');
+  try {
+    const c = await api(`/api/admin/credit/lookup?handle=${encodeURIComponent($('#creditAdjustHandle').value)}`);
+    const adj = c.adjusted ? `, adjusted ${c.adjusted > 0 ? '+' : '-'}${dollars(Math.abs(c.adjusted))}` : '';
+    out.textContent =
+      `${c.handle}: ${dollars(c.balance)} to spend (earned ${dollars(c.earned)}, used ${dollars(c.used)}${adj}). ` +
+      `${dollars(c.toNext)} more spending to the next reward.${c.expiresAt ? ` Use by ${fmtDay(c.expiresAt)}.` : ''}`;
+  } catch (err) {
+    out.textContent = err.message;
+  }
+};
 
 /** What the shop page shows right now, so the seller sees the effect of Earlier Sales. */
 async function showSalesTotals() {
@@ -2322,6 +2391,12 @@ async function loadSettings() {
     $('#settingPriorCardsSold').value = s.priorCardsSold || '0';
     $('#settingPriorOrdersShipped').value = s.priorOrdersShipped || '0';
     showSalesTotals();
+    $('#settingCreditEnabled').checked = s.creditEnabled !== 'off';
+    $('#settingCreditAmount').value = s.creditAmount;
+    $('#settingCreditEvery').value = s.creditEvery;
+    $('#settingCreditMaxShare').value = s.creditMaxShare;
+    $('#settingCreditExpiryMonths').value = s.creditExpiryMonths;
+    loadCredit();
     $('#settingPaynow').value = s.paynow;
     $('#settingPaynowPayee').value = s.paynowPayee || '';
     $('#settingPaynowNumber').value = s.paynowNumber || '';
@@ -2381,6 +2456,11 @@ $('#saveSettings').onclick = async () => {
         reservation: $('#settingReservation').value,
         priorCardsSold: $('#settingPriorCardsSold').value,
         priorOrdersShipped: $('#settingPriorOrdersShipped').value,
+        creditEnabled: $('#settingCreditEnabled').checked ? 'on' : 'off',
+        creditAmount: $('#settingCreditAmount').value,
+        creditEvery: $('#settingCreditEvery').value,
+        creditMaxShare: $('#settingCreditMaxShare').value,
+        creditExpiryMonths: $('#settingCreditExpiryMonths').value,
         paynow: $('#settingPaynow').value,
         paynowPayee: $('#settingPaynowPayee').value,
         paynowNumber: $('#settingPaynowNumber').value,
@@ -2392,6 +2472,7 @@ $('#saveSettings').onclick = async () => {
     settingsDirty = false;
     buyerUpdatesOn = $('#settingBuyerUpdates').checked;
     showSalesTotals();
+    loadCredit();
     toast('Settings saved');
   } catch (err) {
     toast(err.message, true);

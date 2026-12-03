@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const multer = require('multer');
 const sharp = require('sharp');
 const searchMisses = require('../searchMisses');
+const storeCredit = require('../storeCredit');
 const rateLimit = require('express-rate-limit');
 
 const { db, getSettings, saveSettings } = require('../db');
@@ -1098,6 +1099,7 @@ function toAdminOrder(row, items) {
     subtotal: row.subtotal,
     discount: row.discount,
     promoCode: row.promo_code,
+    creditUsed: row.credit_used || 0,
     fee: row.fee,
     total: row.total,
     status: row.status,
@@ -1561,6 +1563,22 @@ router.put('/settings', (req, res) => {
     patch[key] = Math.round(n);
   }
 
+  if (body.creditEnabled !== undefined) patch.creditEnabled = body.creditEnabled === 'off' ? 'off' : 'on';
+  const CREDIT_LIMITS = {
+    creditEvery: [1, 100000, 'Spend per reward'],
+    creditAmount: [0.01, 10000, 'Credit per reward'],
+    creditMaxShare: [1, 100, 'Most of an order credit can pay'],
+    creditExpiryMonths: [1, 120, 'Credit expiry'],
+  };
+  for (const [key, [min, max, label]] of Object.entries(CREDIT_LIMITS)) {
+    if (body[key] === undefined) continue;
+    const n = Number(body[key]);
+    if (!Number.isFinite(n) || n < min || n > max) {
+      return res.status(400).json({ error: `${label} must be between ${min} and ${max}.` });
+    }
+    patch[key] = key === 'creditAmount' || key === 'creditEvery' ? Math.round(n * 100) / 100 : Math.round(n);
+  }
+
   for (const key of ['mailing', 'minimum', 'reservation']) {
     if (body[key] === undefined) continue;
     const n = Number(body[key]);
@@ -1606,6 +1624,28 @@ const STORE_TZ_OFFSET_HOURS = 8;
 const LOCAL_DAY = `'+${STORE_TZ_OFFSET_HOURS} hours'`;
 
 // Storefront searches that found nothing (src/searchMisses.js), most common first.
+// Store credit: every buyer with credit to spend, the total owed, and recent manual
+// adjustments; plus adding or taking off credit by hand (e.g. a goodwill top-up).
+router.get('/credit', (req, res) => {
+  res.json(storeCredit.overview());
+});
+
+router.post('/credit/adjust', (req, res) => {
+  const body = req.body || {};
+  const result = storeCredit.adjust({ handle: body.handle, amount: body.amount, note: body.note });
+  if (!result.ok) return res.status(400).json({ error: result.error });
+  res.json({ ...storeCredit.overview(), credit: result.credit });
+});
+
+router.get('/credit/lookup', (req, res) => {
+  const handle = storeCredit.normHandle(req.query.handle);
+  if (!handle) return res.status(400).json({ error: 'Enter a Telegram handle, like @name.' });
+  const idRow = db
+    .prepare('SELECT MAX(telegram_user_id) AS id FROM orders WHERE lower(telegram) = ? AND telegram_user_id > 0')
+    .get(handle);
+  res.json({ handle, ...storeCredit.creditFor({ id: (idRow && idRow.id) || 0, handle }) });
+});
+
 router.get('/search-misses', (req, res) => {
   const rawDays = String(req.query.days || '30');
   const days = rawDays === 'all' ? null : Math.max(1, Math.min(3650, Number(rawDays) || 30));
