@@ -6,11 +6,11 @@
 // - Restock posts are remembered card by card, and edited as cards sell: a sold card is
 //   struck through and marked SOLD, and the heading counts how many have gone. Only the
 //   bot's own posts can be edited, so posts made by hand are left alone.
-// - A "hub" post (menu links + live stock numbers) the seller posts and pins from
-//   Admin → Settings into its own topic, kept up to date by the bot.
+// - A "hub" post (live stock numbers and one Open Shop button) the seller posts and pins
+//   from Admin → Settings into its own topic, kept up to date by the bot.
 //
-// Links sit in the post's text rather than as inline buttons under it, so the posts read
-// cleanly in the group.
+// Restock posts carry their links in the text rather than as buttons under them, so they
+// read cleanly in the group.
 // - The channel's member count, for the storefront's "Join 1,240 collectors" links.
 // - Visits and orders that arrive from Telegram links (?src=tg), for Admin → Analytics.
 //
@@ -139,15 +139,6 @@ function appLink(url) {
   u.searchParams.delete('src');
   const param = 'p' + Buffer.from(u.pathname + u.search + u.hash).toString('base64url');
   return param.length <= 512 ? `https://t.me/${botUsername}?startapp=${param}` : url;
-}
-function miniAppOn() {
-  return getSettings().miniApp === 'on' && Boolean(botUsername);
-}
-
-/** "@crazedsale" or "https://t.me/crazedsale" → "https://t.me/crazedsale"; '' otherwise. */
-function tmeLink(ref) {
-  const v = String(ref || '').trim().replace(/^https?:\/\/(t|telegram)\.me\//i, '').replace(/^@/, '');
-  return /^[A-Za-z0-9_]{4,32}$/.test(v) ? `https://t.me/${v}` : '';
 }
 
 /* ------------------------------------------------------ restock posts --- */
@@ -337,8 +328,7 @@ function renderHub() {
   lines.push(
     '',
     restock ? `New cards are posted ${link(restock, 'in the restock topic')} first.` : 'New cards are posted here first.',
-    '',
-    hubLinks()
+    'Tap below to shop 👇'
   );
   return lines.join('\n');
 }
@@ -349,25 +339,16 @@ function topicLink(id) {
   return /^[A-Za-z0-9_]{4,32}$/.test(name) && id ? `https://t.me/${name}/${id}` : '';
 }
 
-/** The hub post's menu, as links in its text (in place of buttons). */
-function hubLinks() {
-  const s = getSettings();
-  const claim = tmeLink(s.claimTelegram);
-  const shop = (path) => appLink(siteLink(path));
-  // Two to a line, so none wraps on a phone.
-  const items = [
-    `🛒 ${link(shop('/'), miniAppOn() ? 'Open the shop' : 'Shop all cards')}`,
-    `🆕 ${link(shop('/?sort=new'), 'Fresh drops')}`,
-    `🎁 ${link(shop('/leftovers'), 'Claim leftovers')}`,
-    claim && `🔥 ${link(claim, 'Claim sales')}`,
-    `👤 ${link(shop('/account'), 'My orders')}`,
-    `❓ ${link(shop('/#faq'), 'FAQ')}`,
-    wishlistLink() && `🔔 ${link(wishlistLink(), 'Restock alerts')}`,
-  ].filter(Boolean);
-  const lines = [];
-  for (let i = 0; i < items.length; i += 2) lines.push(items.slice(i, i + 2).join('  ·  '));
-  return lines.join('\n');
+/**
+ * The hub post's one button: Open Shop. With the Mini App on it opens the shop inside
+ * Telegram (leftovers, orders and FAQ are all there); otherwise the website.
+ */
+function hubMarkup() {
+  return { inline_keyboard: [[{ text: '🛒 Open Shop', url: appLink(siteLink('/')) }]] };
 }
+
+/** What the hub post shows (text and button), to tell when it needs an edit. */
+const hubShown = (text, markup) => text + '\n' + JSON.stringify(markup);
 
 const hubRow = db.prepare("SELECT * FROM channel_posts WHERE kind = 'hub' ORDER BY id DESC LIMIT 1");
 
@@ -384,16 +365,18 @@ async function postHub() {
     }
   }
   const text = renderHub();
+  const markup = hubMarkup();
   const sent = await api('sendMessage', {
     chat_id: channel(),
     ...(topic ? { message_thread_id: topic } : {}),
     text,
     parse_mode: 'HTML',
     disable_web_page_preview: true,
+    reply_markup: markup,
   });
   if (!sent.ok) return { ok: false, error: `Telegram refused the post: ${sent.reason}` };
   const old = hubRow.get();
-  insertPost.run({ chat_id: channel(), message_id: sent.result.message_id, kind: 'hub', payload: '{}', shown: text });
+  insertPost.run({ chat_id: channel(), message_id: sent.result.message_id, kind: 'hub', payload: '{}', shown: hubShown(text, markup) });
   const pinned = await api('pinChatMessage', { chat_id: channel(), message_id: sent.result.message_id, disable_notification: true });
   if (old && pinned.ok) await api('unpinChatMessage', { chat_id: old.chat_id, message_id: old.message_id });
   return {
@@ -410,16 +393,19 @@ async function refreshHub({ force = false } = {}) {
   const row = hubRow.get();
   if (!row || !isConfigured()) return { ok: false, error: 'No hub post yet.' };
   const text = renderHub();
-  if (!force && text === row.shown) return { ok: true, changed: false };
+  const markup = hubMarkup();
+  const shown = hubShown(text, markup);
+  if (!force && shown === row.shown) return { ok: true, changed: false };
   const r = await api('editMessageText', {
     chat_id: row.chat_id,
     message_id: row.message_id,
     text,
     parse_mode: 'HTML',
     disable_web_page_preview: true,
+    reply_markup: markup,
   });
   if (r.ok || /not modified/i.test(r.reason)) {
-    setShown.run(text, row.id);
+    setShown.run(shown, row.id);
     return { ok: true, changed: true };
   }
   return { ok: false, error: r.reason };
