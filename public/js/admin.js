@@ -2316,18 +2316,25 @@ async function loadHub() {
       return;
     }
     const ok = (yes, good, bad) => `<li>${yes ? '✅' : '⚠️'} ${yes ? good : bad}</li>`;
+    const topicName = (id, href) => (href ? `<a href="${esc(href)}" target="_blank" rel="noopener">topic #${id}</a>` : `topic #${id}`);
+    const where = h.isForum
+      ? `
+          ${ok(h.restockTopic, `Restock posts go to ${topicName(h.restockTopic, h.restockTopicLink)}.`, 'Restock posts go to General. Set <code>TELEGRAM_RESTOCK_TOPIC</code> on the server to the restock topic\'s number.')}
+          ${ok(h.hubTopic, `The hub post goes to ${topicName(h.hubTopic, h.hubTopicLink)}.`, 'No hub topic yet. Paste its link below; the hub post won\'t be posted until then.')}`
+      : '';
     box.innerHTML = `
       <div class="notice">
         <strong>${esc(h.title || 'Your channel')}${h.username ? ` (@${esc(h.username)})` : ''}</strong>${h.members ? ` · ${h.members.toLocaleString()} members` : ''}
         <ul class="hub-checks">
           ${ok(h.canPost, 'The bot can post here.', 'The bot can\'t post here. Make it an admin with "Post messages".')}
-          ${ok(h.canEdit, 'The bot can edit and pin posts (SOLD marks, hub post).', 'Give the bot "Edit messages of others" so it can mark cards SOLD and pin the hub post.')}
+          ${ok(h.canEdit, 'The bot can edit its posts (SOLD marks, hub numbers).', 'Give the bot "Edit messages of others" so it can mark cards SOLD.')}
+          ${ok(h.canPin, 'The bot can pin the hub post.', 'Give the bot "Pin messages" so it can pin the hub post.')}${where}
           ${ok(h.linkedMatches, 'The shop shows this channel\'s member count on its Join links.', 'The member count isn\'t shown on the shop: the Main Channel setting above must be this channel\'s @name.')}
           <li>📌 ${h.hubMessageId ? `Hub post is up (posted ${esc(h.hubPostedAt)} UTC). Its numbers update every 30 minutes.` : 'No hub post yet.'}</li>
           <li>🃏 ${h.trackedPosts} restock post${h.trackedPosts === 1 ? '' : 's'} being marked as cards sell (posts from the last 3 weeks).</li>
         </ul>
       </div>`;
-    $('#hubPostBtn').disabled = false;
+    $('#hubPostBtn').disabled = Boolean(h.isForum && !h.hubTopic);
     $('#hubRefreshBtn').disabled = !h.hubMessageId;
     $('#hubPostBtn').textContent = h.hubMessageId ? 'Post A New Hub Message' : 'Post & Pin Hub Message';
   } catch (err) {
@@ -2338,7 +2345,7 @@ async function loadHub() {
 $('#hubPostBtn').onclick = async () => {
   const button = $('#hubPostBtn');
   const out = $('#hubResult');
-  if (!confirm('Post the hub message to your channel now and pin it? Your other pinned posts stay pinned.')) return;
+  if (!confirm('Post the hub message to its topic now and pin it? Your other pinned posts stay pinned.')) return;
   button.disabled = true;
   try {
     const r = await api('/api/admin/hub/post', { method: 'POST' });
@@ -2456,6 +2463,7 @@ async function loadSettings() {
     $('#settingPriorOrdersShipped').value = s.priorOrdersShipped || '0';
     showSalesTotals();
     $('#settingHubIntro').value = s.hubIntro || '';
+    $('#settingHubTopic').value = s.hubTopic || '';
     loadHub();
     $('#settingCreditEnabled').checked = s.creditEnabled !== 'off';
     $('#settingCreditAmount').value = s.creditAmount;
@@ -2523,6 +2531,7 @@ $('#saveSettings').onclick = async () => {
         priorCardsSold: $('#settingPriorCardsSold').value,
         priorOrdersShipped: $('#settingPriorOrdersShipped').value,
         hubIntro: $('#settingHubIntro').value,
+        hubTopic: $('#settingHubTopic').value,
         creditEnabled: $('#settingCreditEnabled').checked ? 'on' : 'off',
         creditAmount: $('#settingCreditAmount').value,
         creditEvery: $('#settingCreditEvery').value,
@@ -2540,6 +2549,7 @@ $('#saveSettings').onclick = async () => {
     buyerUpdatesOn = $('#settingBuyerUpdates').checked;
     showSalesTotals();
     loadCredit();
+    loadHub();
     toast('Settings saved');
   } catch (err) {
     toast(err.message, true);

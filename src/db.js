@@ -315,6 +315,9 @@ const DEFAULT_SETTINGS = {
   // A line of your own under the shop's name in the pinned Telegram hub post
   // (src/channelHub.js). Empty = a standard line.
   hubIntro: '',
+  // The link of the group topic the hub post goes in (e.g. https://t.me/crazedtcg/123).
+  // Required in a group with topics, so the post never lands in General.
+  hubTopic: '',
 };
 
 const insertSetting = db.prepare(

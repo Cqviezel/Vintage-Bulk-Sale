@@ -6,8 +6,11 @@
 // - Restock posts are remembered card by card, and edited as cards sell: a sold card is
 //   struck through and marked SOLD, and the heading counts how many have gone. Only the
 //   bot's own posts can be edited, so posts made by hand are left alone.
-// - A "hub" post (menu buttons + live stock numbers) the seller posts and pins from
-//   Admin → Settings, kept up to date by the bot.
+// - A "hub" post (menu links + live stock numbers) the seller posts and pins from
+//   Admin → Settings into its own topic, kept up to date by the bot.
+//
+// Links sit in the post's text rather than as inline buttons under it, so the posts read
+// cleanly in the group.
 // - The channel's member count, for the storefront's "Join 1,240 collectors" links.
 // - Visits and orders that arrive from Telegram links (?src=tg), for Admin → Analytics.
 //
@@ -49,6 +52,32 @@ function channel() {
 }
 function isConfigured() {
   return Boolean(process.env.TELEGRAM_BOT_TOKEN && channel());
+}
+
+/** The restock topic's thread id (TELEGRAM_RESTOCK_TOPIC), or 0 for none. */
+function restockTopic() {
+  const n = Number(process.env.TELEGRAM_RESTOCK_TOPIC);
+  return Number.isInteger(n) && n > 0 ? n : 0;
+}
+
+/**
+ * A topic's thread id from the link Telegram's "Copy Link" gives for it (or for any
+ * message in it): https://t.me/crazedtcg/123, https://t.me/crazedtcg/123/456,
+ * https://t.me/c/1234567890/123, or just the number. Returns { id, chat } (chat is the
+ * @name in the link, '' for a /c/ link), or null if it isn't one.
+ */
+function parseTopicLink(raw) {
+  const v = String(raw || '').trim();
+  if (/^\d{1,10}$/.test(v)) return Number(v) > 1 ? { id: Number(v), chat: '' } : null;
+  const m = v.match(/^(?:https?:\/\/)?(?:t|telegram)\.me\/(?:c\/\d+|([A-Za-z0-9_]{4,32}))\/(\d{1,10})(?:\/\d+)?\/?(?:\?.*)?$/i);
+  if (!m || Number(m[2]) <= 1) return null;
+  return { id: Number(m[2]), chat: m[1] || '' };
+}
+
+/** The hub post's topic, from Admin → Settings (Hub Topic Link), or 0 when not set. */
+function hubTopic() {
+  const t = parseTopicLink(getSettings().hubTopic);
+  return t ? t.id : 0;
 }
 
 async function api(method, body, timeoutMs = 10_000) {
@@ -132,22 +161,20 @@ function renderRestock(payload, sold = new Set(), { headerEmoji = '', footerEmoj
     return `<blockquote expandable><b>${nameLabel}</b> (${b.total})${b.partLabel || ''}\n${lines.join('\n')}</blockquote>`;
   });
   const out = [heading + status, '', blocks.join('\n\n')];
-  // Shown as the plain address; the link itself carries the ?src=tg tag.
-  const home = siteLink('/');
-  const shown = new URL(home).host;
-  if (payload.last) out.push('', `${footerEmoji ? footerEmoji + ' ' : ''}<a href="${escAttr(home)}">${esc(shown)}</a>`);
+  if (payload.last) out.push('', restockLinks(payload, footerEmoji));
   return out.join('\n');
 }
 
-/** Buttons under a restock post (on its last part only). */
-function restockButtons(payload) {
-  if (!payload.last) return undefined;
-  const rows = [[{ text: '🛒 Shop the new cards', url: siteLink('/') }]];
-  if (payload.setCount === 1 && payload.blocks[0] && payload.blocks[0].setName) {
-    rows.push([{ text: `📦 Browse ${payload.blocks[0].setName}`.slice(0, 60), url: payload.blocks[0].setLink }]);
-  }
-  rows.push([{ text: '🔔 Restock alerts for cards I want', url: wishlistLink() }].filter((b) => b.url));
-  return { inline_keyboard: rows.filter((r) => r.length) };
+const link = (href, text) => `<a href="${escAttr(href)}">${esc(text)}</a>`;
+
+/** The links at the foot of a restock post (its last part only), in place of buttons. */
+function restockLinks(payload, footerEmoji = '') {
+  const first = [`${footerEmoji || '🛒'} ${link(siteLink('/'), 'Shop the new cards')}`];
+  const only = payload.setCount === 1 && payload.blocks[0] && payload.blocks[0].setName ? payload.blocks[0] : null;
+  if (only && only.setLink) first.push(`📦 ${link(only.setLink, `All ${only.setName}`)}`);
+  const lines = [first.join('  ·  ')];
+  if (wishlistLink()) lines.push(`🔔 ${link(wishlistLink(), 'Get alerts for cards you want')}`);
+  return lines.join('\n');
 }
 
 let botUsername = '';
@@ -224,7 +251,6 @@ async function sweepRestocks() {
         text: renderRestock(payload, sold, payload.emojis || {}),
         parse_mode: 'HTML',
         disable_web_page_preview: true,
-        reply_markup: restockButtons(payload),
       });
       if (result.ok || /not modified/i.test(result.reason)) setShown.run(sig, row.id);
       else {
@@ -280,23 +306,32 @@ function renderHub() {
   if (st.cardsSold) lines.push(`📦 ${n(st.cardsSold)} cards sold · ${n(st.shipped)} orders shipped`);
   const credit = s.creditEnabled !== 'off' ? `💰 Earn $${Number(s.creditAmount) || 2} store credit for every $${Number(s.creditEvery) || 30} you spend` : '';
   if (credit) lines.push(credit);
-  lines.push('', 'New cards are posted here first. Tap below to shop 👇');
+  const restock = restockTopic() ? topicLink(restockTopic()) : '';
+  lines.push(
+    '',
+    restock ? `New cards are posted ${link(restock, 'in the restock topic')} first.` : 'New cards are posted here first.',
+    '',
+    hubLinks()
+  );
   return lines.join('\n');
 }
 
-function hubButtons() {
+/** A link to a topic in the group, when the group has an @name. */
+function topicLink(id) {
+  const name = channel().replace(/^@/, '');
+  return /^[A-Za-z0-9_]{4,32}$/.test(name) && id ? `https://t.me/${name}/${id}` : '';
+}
+
+/** The hub post's menu, as links in its text (in place of buttons). */
+function hubLinks() {
   const s = getSettings();
   const claim = tmeLink(s.claimTelegram);
-  const rows = [
-    [{ text: '🛒 Shop all cards', url: siteLink('/') }],
-    [
-      { text: '🎁 Leftovers', url: siteLink('/leftovers') },
-      { text: '🆕 Fresh drops', url: siteLink('/?sort=new') },
-    ],
-    [claim ? { text: '🔥 Live claim sales', url: claim } : null, { text: '👤 My orders', url: siteLink('/account') }].filter(Boolean),
-    [wishlistLink() ? { text: '🔔 Restock alerts', url: wishlistLink() } : null, { text: '❓ FAQ', url: siteLink('/#faq') }].filter(Boolean),
-  ];
-  return { inline_keyboard: rows };
+  const row = (...items) => items.filter(Boolean).join('  ·  ');
+  return [
+    row(`🛒 ${link(siteLink('/'), 'Shop all cards')}`, `🆕 ${link(siteLink('/?sort=new'), 'Fresh drops')}`),
+    row(`🎁 ${link(siteLink('/leftovers'), 'Leftovers')}`, claim && `🔥 ${link(claim, 'Claim sales')}`),
+    row(`👤 ${link(siteLink('/account'), 'My orders')}`, wishlistLink() && `🔔 ${link(wishlistLink(), 'Restock alerts')}`, `❓ ${link(siteLink('/#faq'), 'FAQ')}`),
+  ].join('\n');
 }
 
 const hubRow = db.prepare("SELECT * FROM channel_posts WHERE kind = 'hub' ORDER BY id DESC LIMIT 1");
@@ -304,13 +339,22 @@ const hubRow = db.prepare("SELECT * FROM channel_posts WHERE kind = 'hub' ORDER 
 /** Posts a new hub message and pins it (the old one is unpinned). */
 async function postHub() {
   if (!isConfigured()) return { ok: false, error: 'Set TELEGRAM_BOT_TOKEN and TELEGRAM_RESTOCK_CHANNEL first.' };
+  const topic = hubTopic();
+  // In a group with topics, a post with no topic lands in General. The hub post gets a
+  // topic of its own, so it's never posted until one is set.
+  if (!topic) {
+    const info = await refreshChannelInfo({ force: true });
+    if (info.isForum !== false) {
+      return { ok: false, error: 'Paste the link of the topic the hub post goes in (Hub Topic Link), and Save Changes first.' };
+    }
+  }
   const text = renderHub();
   const sent = await api('sendMessage', {
     chat_id: channel(),
+    ...(topic ? { message_thread_id: topic } : {}),
     text,
     parse_mode: 'HTML',
     disable_web_page_preview: true,
-    reply_markup: hubButtons(),
   });
   if (!sent.ok) return { ok: false, error: `Telegram refused the post: ${sent.reason}` };
   const old = hubRow.get();
@@ -320,6 +364,7 @@ async function postHub() {
   return {
     ok: true,
     messageId: sent.result.message_id,
+    topic,
     pinned: pinned.ok,
     pinError: pinned.ok ? '' : pinned.reason,
   };
@@ -337,7 +382,6 @@ async function refreshHub({ force = false } = {}) {
     text,
     parse_mode: 'HTML',
     disable_web_page_preview: true,
-    reply_markup: hubButtons(),
   });
   if (r.ok || /not modified/i.test(r.reason)) {
     setShown.run(text, row.id);
@@ -348,12 +392,12 @@ async function refreshHub({ force = false } = {}) {
 
 /* ---------------------------------------------------- channel details --- */
 
-let channelInfo = { at: 0, members: 0, username: '', title: '' };
+let channelInfo = { at: 0, members: 0, username: '', title: '', isForum: null };
 
-/** Member count and @name, asked of Telegram at most once an hour. */
-async function refreshChannelInfo() {
+/** Member count, @name and whether it has topics, asked of Telegram at most once an hour. */
+async function refreshChannelInfo({ force = false } = {}) {
   if (!isConfigured()) return channelInfo;
-  if (Date.now() - channelInfo.at < 60 * 60_000) return channelInfo;
+  if (!force && Date.now() - channelInfo.at < 60 * 60_000) return channelInfo;
   channelInfo.at = Date.now();
   const [chat, count] = await Promise.all([
     api('getChat', { chat_id: channel() }),
@@ -364,6 +408,7 @@ async function refreshChannelInfo() {
     members: count.ok ? Number(count.result) || 0 : channelInfo.members,
     username: chat.ok ? chat.result.username || '' : channelInfo.username,
     title: chat.ok ? chat.result.title || '' : channelInfo.title,
+    isForum: chat.ok ? Boolean(chat.result.is_forum) : channelInfo.isForum,
   };
   return channelInfo;
 }
@@ -379,8 +424,7 @@ function publicMemberCount() {
 /** For Admin → Settings: is the bot set up in the channel, and can it do its jobs? */
 async function adminStatus(botId) {
   if (!isConfigured()) return { configured: false };
-  channelInfo.at = 0;
-  const info = await refreshChannelInfo();
+  const info = await refreshChannelInfo({ force: true });
   const me = botId ? await api('getChatMember', { chat_id: channel(), user_id: botId }) : { ok: false };
   const m = me.ok ? me.result : null;
   const hub = hubRow.get();
@@ -393,6 +437,14 @@ async function adminStatus(botId) {
     canPost: Boolean(m && (m.status === 'creator' || m.can_post_messages)),
     canEdit: Boolean(m && (m.status === 'creator' || m.can_edit_messages)),
     isAdmin: Boolean(m && (m.status === 'administrator' || m.status === 'creator')),
+    canPin: Boolean(m && (m.status === 'creator' || m.can_pin_messages)),
+    isForum: info.isForum,
+    // Where each kind of post goes (0 = General).
+    restockTopic: restockTopic(),
+    restockTopicLink: topicLink(restockTopic()),
+    hubTopic: hubTopic(),
+    hubTopicLink: topicLink(hubTopic()),
+    hubTopicSaved: String(getSettings().hubTopic || ''),
     hubMessageId: hub ? hub.message_id : 0,
     hubPostedAt: hub ? hub.created_at : '',
     trackedPosts: db.prepare("SELECT COUNT(*) AS n FROM channel_posts WHERE kind = 'restock' AND fails < 5").get().n,
@@ -439,8 +491,8 @@ function start() {
 module.exports = {
   isConfigured,
   siteLink,
+  parseTopicLink,
   renderRestock,
-  restockButtons,
   recordRestockPost,
   sweepRestocks,
   setBotUsername,
