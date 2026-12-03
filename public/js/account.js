@@ -868,7 +868,23 @@ async function completeTelegramRedirect() {
 
 /* ----------------------------------------------------------------- boot --- */
 
+/** Counts a visit from a Telegram link (?src=tg) and takes the tag out of the address. */
+function noteTelegramArrival() {
+  const params = new URLSearchParams(location.search);
+  if (params.get('src') !== 'tg') return;
+  params.delete('src');
+  const rest = params.toString();
+  history.replaceState(history.state, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
+  try {
+    localStorage.setItem('ctcg_source', JSON.stringify({ source: 'telegram', at: Date.now() }));
+  } catch {
+    // Storage blocked: the visit still counts, a later order just won't.
+  }
+  fetch('/api/arrival', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"src":"tg"}', keepalive: true }).catch(() => {});
+}
+
 async function boot() {
+  noteTelegramArrival();
   const fromRedirect = await completeTelegramRedirect();
   // Asked after a redirect login, so the session it just made is the one answering.
   const me = await api('/api/customer/me').catch(() => ({}));

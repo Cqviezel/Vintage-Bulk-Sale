@@ -8,6 +8,7 @@ const multer = require('multer');
 const sharp = require('sharp');
 const searchMisses = require('../searchMisses');
 const storeCredit = require('../storeCredit');
+const channelHub = require('../channelHub');
 const rateLimit = require('express-rate-limit');
 
 const { db, getSettings, saveSettings } = require('../db');
@@ -1563,6 +1564,7 @@ router.put('/settings', (req, res) => {
     patch[key] = Math.round(n);
   }
 
+  if (body.hubIntro !== undefined) patch.hubIntro = String(body.hubIntro).trim().slice(0, 300);
   if (body.creditEnabled !== undefined) patch.creditEnabled = body.creditEnabled === 'off' ? 'off' : 'on';
   const CREDIT_LIMITS = {
     creditEvery: [1, 100000, 'Spend per reward'],
@@ -1624,6 +1626,25 @@ const STORE_TZ_OFFSET_HOURS = 8;
 const LOCAL_DAY = `'+${STORE_TZ_OFFSET_HOURS} hours'`;
 
 // Storefront searches that found nothing (src/searchMisses.js), most common first.
+// The main Telegram channel as the hub (src/channelHub.js): whether the bot can post and
+// edit there, and posting / refreshing the pinned hub post.
+router.get('/hub', async (req, res) => {
+  await telegram.ensureBotIdentity();
+  res.json(await channelHub.adminStatus(telegram.getBotId()));
+});
+
+router.post('/hub/post', async (req, res) => {
+  const result = await channelHub.postHub();
+  if (!result.ok) return res.status(502).json({ error: result.error });
+  res.json(result);
+});
+
+router.post('/hub/refresh', async (req, res) => {
+  const result = await channelHub.refreshHub({ force: true });
+  if (!result.ok) return res.status(502).json({ error: result.error });
+  res.json(result);
+});
+
 // Store credit: every buyer with credit to spend, the total owed, and recent manual
 // adjustments; plus adding or taking off credit by hand (e.g. a goodwill top-up).
 router.get('/credit', (req, res) => {
@@ -1793,6 +1814,9 @@ router.get('/analytics', (req, res) => {
       revenue: round2(r.revenue),
     })),
     statusBreakdown: statusRows,
+    // Visits and paid orders that came in through a Telegram link (channel posts, the
+    // hub post's buttons, the bot's messages).
+    telegram: channelHub.telegramTraffic(from, LOCAL_DAY),
   });
 });
 

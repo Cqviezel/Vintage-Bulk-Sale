@@ -214,6 +214,11 @@ function renderAnalytics(data) {
   $('#anUnits').textContent = data.summary.unitsSold;
   $('#anVisitors').textContent = data.summary.visitors;
   $('#anPageViews').textContent = data.summary.pageViews;
+  const tg = data.telegram || { visitors: 0, orders: 0, revenue: 0 };
+  $('#anTgVisitors').textContent = tg.visitors;
+  $('#anTgOrders').textContent = tg.orders;
+  $('#anTgRevenue').textContent = money(tg.revenue);
+  $('#anTgShare').textContent = data.summary.revenue > 0 ? `${Math.round((tg.revenue / data.summary.revenue) * 100)}%` : '—';
 
   $('#anChartRange').textContent = data.range.from
     ? `${data.range.from} to ${data.range.to}`
@@ -2299,6 +2304,65 @@ window.addEventListener('beforeunload', (e) => {
   e.returnValue = '';
 });
 
+/* -------------------------------------------------------- telegram hub --- */
+
+async function loadHub() {
+  const box = $('#hubStatus');
+  try {
+    const h = await api('/api/admin/hub');
+    if (!h.configured) {
+      box.innerHTML = `<div class="notice warn">The bot isn't set up to post to a channel. Set <code>TELEGRAM_RESTOCK_CHANNEL</code> (e.g. <code>@crazedtcg</code>) on the server.</div>`;
+      $('#hubPostBtn').disabled = $('#hubRefreshBtn').disabled = true;
+      return;
+    }
+    const ok = (yes, good, bad) => `<li>${yes ? '✅' : '⚠️'} ${yes ? good : bad}</li>`;
+    box.innerHTML = `
+      <div class="notice">
+        <strong>${esc(h.title || 'Your channel')}${h.username ? ` (@${esc(h.username)})` : ''}</strong>${h.members ? ` · ${h.members.toLocaleString()} members` : ''}
+        <ul class="hub-checks">
+          ${ok(h.canPost, 'The bot can post here.', 'The bot can\'t post here. Make it an admin with "Post messages".')}
+          ${ok(h.canEdit, 'The bot can edit and pin posts (SOLD marks, hub post).', 'Give the bot "Edit messages of others" so it can mark cards SOLD and pin the hub post.')}
+          ${ok(h.linkedMatches, 'The shop shows this channel\'s member count on its Join links.', 'The member count isn\'t shown on the shop: the Main Channel setting above must be this channel\'s @name.')}
+          <li>📌 ${h.hubMessageId ? `Hub post is up (posted ${esc(h.hubPostedAt)} UTC). Its numbers update every 30 minutes.` : 'No hub post yet.'}</li>
+          <li>🃏 ${h.trackedPosts} restock post${h.trackedPosts === 1 ? '' : 's'} being marked as cards sell (posts from the last 3 weeks).</li>
+        </ul>
+      </div>`;
+    $('#hubPostBtn').disabled = false;
+    $('#hubRefreshBtn').disabled = !h.hubMessageId;
+    $('#hubPostBtn').textContent = h.hubMessageId ? 'Post A New Hub Message' : 'Post & Pin Hub Message';
+  } catch (err) {
+    box.innerHTML = `<p class="small muted" style="margin:0">${esc(err.message)}</p>`;
+  }
+}
+
+$('#hubPostBtn').onclick = async () => {
+  const button = $('#hubPostBtn');
+  const out = $('#hubResult');
+  if (!confirm('Post the hub message to your channel now and pin it? Your other pinned posts stay pinned.')) return;
+  button.disabled = true;
+  try {
+    const r = await api('/api/admin/hub/post', { method: 'POST' });
+    out.textContent = r.pinned
+      ? 'Posted and pinned.'
+      : `Posted, but it couldn't be pinned (${r.pinError}). Pin it yourself in Telegram, or give the bot "Edit messages of others".`;
+    loadHub();
+  } catch (err) {
+    out.textContent = err.message;
+  } finally {
+    button.disabled = false;
+  }
+};
+
+$('#hubRefreshBtn').onclick = async () => {
+  const out = $('#hubResult');
+  try {
+    await api('/api/admin/hub/refresh', { method: 'POST' });
+    out.textContent = 'Hub post updated.';
+  } catch (err) {
+    out.textContent = err.message;
+  }
+};
+
 /* ------------------------------------------------------- store credit --- */
 
 const fmtDay = (iso) => {
@@ -2391,6 +2455,8 @@ async function loadSettings() {
     $('#settingPriorCardsSold').value = s.priorCardsSold || '0';
     $('#settingPriorOrdersShipped').value = s.priorOrdersShipped || '0';
     showSalesTotals();
+    $('#settingHubIntro').value = s.hubIntro || '';
+    loadHub();
     $('#settingCreditEnabled').checked = s.creditEnabled !== 'off';
     $('#settingCreditAmount').value = s.creditAmount;
     $('#settingCreditEvery').value = s.creditEvery;
@@ -2456,6 +2522,7 @@ $('#saveSettings').onclick = async () => {
         reservation: $('#settingReservation').value,
         priorCardsSold: $('#settingPriorCardsSold').value,
         priorOrdersShipped: $('#settingPriorOrdersShipped').value,
+        hubIntro: $('#settingHubIntro').value,
         creditEnabled: $('#settingCreditEnabled').checked ? 'on' : 'off',
         creditAmount: $('#settingCreditAmount').value,
         creditEvery: $('#settingCreditEvery').value,

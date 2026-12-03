@@ -172,6 +172,16 @@
       </div>
 
       <div class="panel">
+        <div class="panel-head"><div><h2>From Telegram</h2><div class="small muted">Visits and paid orders that came in through a link in your channel, the hub post or the bot, in this range. An order counts if the buyer came from Telegram in the week before.</div></div></div>
+        <div class="stats tg-stats">
+          <div class="stat"><span>Visitors</span><strong id="anTgVisitors">—</strong></div>
+          <div class="stat"><span>Paid Orders</span><strong id="anTgOrders">—</strong></div>
+          <div class="stat"><span>Revenue</span><strong id="anTgRevenue">—</strong></div>
+          <div class="stat"><span>Share Of Revenue</span><strong id="anTgShare">—</strong></div>
+        </div>
+      </div>
+
+      <div class="panel">
         <div class="panel-head">
           <div><h2>Revenue Over Time</h2><div class="small muted" id="anChartRange"></div></div>
         </div>
@@ -382,6 +392,20 @@
               <div class="field-hint" id="settingBuyerUpdatesHelp">Buyers who log in with Telegram get a short message from the bot when their order is paid, mailed (with the tracking link) or cancelled. Claim sale buyers get the paid and mailed messages. Buyers who have never started the bot can't be messaged.</div>
             </div>
             <div class="full" id="telegramStatus"></div>
+          </div>
+        </section>
+
+        <section class="settings-section">
+          <div class="section-intro"><h3>Telegram Hub</h3><p>Your main channel, where the bot posts restocks. The bot strikes cards out as SOLD in its own restock posts, adds shop buttons under them, and can post and pin a menu with live stock numbers.</p></div>
+          <div class="form-grid">
+            <div class="full" id="hubStatus"><p class="small muted" style="margin:0">Checking the channel…</p></div>
+            <div class="full"><label for="settingHubIntro">Hub Post Intro Line</label><input id="settingHubIntro" maxlength="300" placeholder="Vintage Pokémon singles. Pay by PayNow, tracked mail across Singapore.">
+              <div class="field-hint">Shown under your shop's name in the pinned hub post. Save Changes, then Update Numbers Now to put it on the post.</div></div>
+            <div class="full hub-actions" data-no-dirty>
+              <button class="btn" type="button" id="hubPostBtn">Post &amp; Pin Hub Message</button>
+              <button class="btn" type="button" id="hubRefreshBtn">Update Numbers Now</button>
+              <p class="small muted" id="hubResult" style="margin:6px 0 0"></p>
+            </div>
           </div>
         </section>
 

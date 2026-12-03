@@ -8,7 +8,10 @@ const wishlist = require('./wishlist');
 const userbot = require('./telegramUserbot');
 const userbot2 = require('./telegramUserbot2');
 
-const API_ROOT = 'https://api.telegram.org';
+const hub = require('./channelHub');
+
+// Overridable only so a local test can point the bot at a fake Telegram.
+const API_ROOT = process.env.TELEGRAM_API_ROOT || 'https://api.telegram.org';
 
 function isConfigured() {
   return Boolean(process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_ADMIN_CHAT_ID);
@@ -302,17 +305,11 @@ function isRestockChannelConfigured() {
 const RESTOCK_HEADER_EMOJI = '<tg-emoji emoji-id="5375338737028841420">🔄</tg-emoji>';
 // Same custom emoji the shop's own pinned announcement uses right before this exact link.
 const STOREFRONT_LINK_EMOJI = '<tg-emoji emoji-id="5253767677670862169">🔜</tg-emoji>';
-const STOREFRONT_URL = 'https://crazedtcg.com/';
-
 // Links into the shop (one card, one set, the buyer's orders page) use SITE_URL, the same
 // setting server.js uses for its canonical links, and otherwise the shop's public address.
-const SITE_ORIGIN = (() => {
-  const raw = String(process.env.SITE_URL || '').trim().replace(/\/+$/, '');
-  return /^https?:\/\/[A-Za-z0-9.-]+(:\d{1,5})?$/i.test(raw) ? raw : STOREFRONT_URL.replace(/\/+$/, '');
-})();
-
+// Tagged ?src=tg so Admin → Analytics can count visits and orders that came from Telegram.
 function siteLink(path) {
-  return SITE_ORIGIN + path;
+  return hub.siteLink(path);
 }
 
 const productById = db.prepare('SELECT id, channel FROM products WHERE id = ?');
@@ -325,9 +322,9 @@ const productByListing = db.prepare(
    ORDER BY channel = 'store' DESC, created_at ASC LIMIT 1`
 );
 
-/** The link that opens this card's Quick View on the storefront (or /leftovers), or the homepage if it can't be found. */
-function cardLink(p) {
-  if (!p) return siteLink('/');
+/** The saved listing behind an imported row (by id, else by its listing match), or null. */
+function listingFor(p) {
+  if (!p) return null;
   let row = p.id ? productById.get(String(p.id)) : null;
   if (!row) {
     row = productByListing.get({
@@ -338,6 +335,11 @@ function cardLink(p) {
       variant: String(p.variant || 'Normal'),
     });
   }
+  return row || null;
+}
+
+/** The link that opens this card's Quick View on the storefront (or /leftovers), or the homepage if it can't be found. */
+function cardLink(p, row = listingFor(p)) {
   if (!row) return siteLink('/');
   return siteLink(`${row.channel === 'claim' ? '/leftovers' : '/'}#card=${encodeURIComponent(row.id)}`);
 }
@@ -372,7 +374,10 @@ function queueRestock(setName, liveRows) {
   if (!isRestockChannelConfigured()) return;
   const cards = (liveRows || [])
     .filter((r) => r.status === 'live')
-    .map((r) => ({ name: r.name, price: r.price, condition: r.condition, variant: r.variant, link: cardLink(r) }));
+    .map((r) => {
+      const row = listingFor(r);
+      return { id: row ? row.id : '', name: r.name, price: r.price, condition: r.condition, variant: r.variant, link: cardLink(r, row) };
+    });
   if (!cards.length) return;
 
   if (!pendingRestocks) pendingRestocks = new Map();
@@ -425,72 +430,97 @@ async function flushRestocks() {
  * roll-up, producing "part N/M" blocks for just that set.
  */
 async function sendRestockSummary(sets, totalCount) {
-  // The blocks below get packed under a smaller budget than TELEGRAM_MAX_LEN itself —
-  // the heading (count + set names) and footer link added around them in the loop below
-  // need their own headroom, or a message could tip past the intended cap even though
-  // every individual block stayed under it.
-  const CONTENT_BUDGET = TELEGRAM_MAX_LEN - 250;
+  // Packed under a smaller budget than TELEGRAM_MAX_LEN itself: the heading (count + set
+  // names), the sold count and the footer link added around the blocks need headroom,
+  // and every line is measured as it reads once marked SOLD (struck through), since the
+  // bot edits these posts as cards sell and an edit can't make a message too long.
+  const CONTENT_BUDGET = TELEGRAM_MAX_LEN - 300;
+  const SOLD_EXTRA = '<s></s> <b>SOLD</b>'.length;
 
-  const setBlocks = [];
+  const lineLen = (c) =>
+    `• <a href="${escapeAttr(c.link)}">${escapeHtml(c.name)}</a> — ${escapeHtml(c.tags)} — ${money(c.price)}`.length + SOLD_EXTRA;
+  const blockLen = (b) => 60 + escapeHtml(b.setName).length * 2 + b.setLink.length + b.cards.reduce((n, c) => n + lineLen(c) + 1, 0);
+
+  const blocks = [];
   for (const s of sets) {
-    const cardLines = s.cards.map((c) => {
-      const tags = [c.condition, c.variant && c.variant !== 'Normal' ? c.variant : null]
-        .filter(Boolean)
-        .join(' ');
-      const name = c.link ? `<a href="${escapeAttr(c.link)}">${escapeHtml(c.name)}</a>` : escapeHtml(c.name);
-      return `• ${name} — ${escapeHtml(tags)} — ${money(c.price)}`;
-    });
-    // The set's name opens the storefront filtered to that set.
-    const nameLabel = s.setName ? `<a href="${escapeAttr(setLink(s.setName))}">${escapeHtml(s.setName)}</a>` : '';
-    const whole = `<blockquote expandable><b>${nameLabel}</b> (${cardLines.length})\n${cardLines.join('\n')}</blockquote>`;
-    if (whole.length <= CONTENT_BUDGET) {
-      setBlocks.push(whole);
+    const cards = s.cards.map((c) => ({
+      id: c.id || '',
+      name: c.name,
+      tags: [c.condition, c.variant && c.variant !== 'Normal' ? c.variant : null].filter(Boolean).join(' '),
+      price: c.price,
+      link: c.link || '',
+    }));
+    const base = { setName: s.setName || '', setLink: s.setName ? setLink(s.setName) : '', total: cards.length };
+    const whole = { ...base, cards };
+    if (blockLen(whole) <= CONTENT_BUDGET) {
+      blocks.push(whole);
       continue;
     }
-    const subChunks = chunkLines(cardLines, CONTENT_BUDGET - 80);
-    subChunks.forEach((chunkArr, idx) => {
-      const part = subChunks.length > 1 ? ` — part ${idx + 1}/${subChunks.length}` : '';
-      setBlocks.push(`<blockquote expandable><b>${nameLabel}</b> (${cardLines.length})${part}\n${chunkArr.join('\n')}</blockquote>`);
-    });
+    // One set too big for a message on its own: "part N/M" blocks for just that set.
+    const parts = [];
+    let cur = [];
+    let len = blockLen({ ...base, cards: [] }) + 20;
+    for (const c of cards) {
+      if (cur.length && len + lineLen(c) + 1 > CONTENT_BUDGET) {
+        parts.push(cur);
+        cur = [];
+        len = blockLen({ ...base, cards: [] }) + 20;
+      }
+      cur.push(c);
+      len += lineLen(c) + 1;
+    }
+    if (cur.length) parts.push(cur);
+    parts.forEach((p, idx) =>
+      blocks.push({ ...base, cards: p, partLabel: parts.length > 1 ? ` — part ${idx + 1}/${parts.length}` : '' })
+    );
   }
 
   const messageGroups = [];
   let current = [];
   let currentLen = 0;
-  for (const block of setBlocks) {
-    if (current.length && currentLen + block.length + 2 > CONTENT_BUDGET) {
+  for (const block of blocks) {
+    const len = blockLen(block);
+    if (current.length && currentLen + len + 2 > CONTENT_BUDGET) {
       messageGroups.push(current);
       current = [];
       currentLen = 0;
     }
     current.push(block);
-    currentLen += block.length + 2;
+    currentLen += len + 2;
   }
   if (current.length) messageGroups.push(current);
 
-  const multiPart = messageGroups.length > 1;
-  // Named here so every set is visible at a glance without expanding anything.
-  const setNames = sets.map((s) => escapeHtml(s.setName)).join(', ');
-
+  const chatId = process.env.TELEGRAM_RESTOCK_CHANNEL;
+  const emojis = { headerEmoji: RESTOCK_HEADER_EMOJI, footerEmoji: STOREFRONT_LINK_EMOJI };
   let allOk = true;
   for (let i = 0; i < messageGroups.length; i++) {
-    const last = i === messageGroups.length - 1;
-    const heading =
-      `${RESTOCK_HEADER_EMOJI} <b>Restocked</b> — ${totalCount} card${totalCount === 1 ? '' : 's'} across ` +
-      `${sets.length} set${sets.length === 1 ? '' : 's'}${multiPart ? ` — part ${i + 1}/${messageGroups.length}` : ''}` +
-      `${sets.length > 1 ? `\n${setNames}` : ''}`;
-    const messageLines = [heading, '', messageGroups[i].join('\n\n')];
-    if (last) messageLines.push('', `${STOREFRONT_LINK_EMOJI} ${siteLink('/')}`);
+    const payload = {
+      totalCount,
+      setCount: sets.length,
+      setNames: sets.map((x) => x.setName).join(', '),
+      part: i + 1,
+      parts: messageGroups.length,
+      last: i === messageGroups.length - 1,
+      blocks: messageGroups[i],
+    };
     const result = await post('sendMessage', {
-      chat_id: process.env.TELEGRAM_RESTOCK_CHANNEL,
+      chat_id: chatId,
       message_thread_id: threadId('TELEGRAM_RESTOCK_TOPIC'),
-      text: messageLines.join('\n'),
+      text: hub.renderRestock(payload, new Set(), emojis),
       parse_mode: 'HTML',
       disable_web_page_preview: true,
+      reply_markup: hub.restockButtons(payload),
     });
     if (!result.ok) {
       console.error(`[telegram] restock summary failed: ${result.reason}`);
       allOk = false;
+      continue;
+    }
+    // Remembered card by card, so the post can be edited as they sell (channelHub.js).
+    try {
+      hub.recordRestockPost(chatId, result.result && result.result.message_id, payload, emojis);
+    } catch (err) {
+      console.error('[telegram] could not record restock post:', err.message);
     }
   }
   return { ok: allOk };
@@ -841,6 +871,7 @@ async function loadBotIdentity() {
   if (result.ok) {
     botUsername = result.result.username || '';
     botId = result.result.id || 0;
+    hub.setBotUsername(botUsername);
   } else {
     console.error(`[telegram] getMe failed: ${result.reason}`);
   }
