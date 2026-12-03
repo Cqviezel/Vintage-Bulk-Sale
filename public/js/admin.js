@@ -3323,8 +3323,44 @@ function renderTracker() {
     return;
   }
   // Holding: one row per buyer (their held orders open underneath), longest-waiting first.
-  $('#trackerBody').innerHTML = trackerFilter === 'hold' ? holdGroups(rows).map(holdGroupHtml).join('') : rows.map(trackerRow).join('');
+  $('#trackerBody').innerHTML = trackerFilter === 'hold' ? holdHtml(rows) : rows.map(trackerRow).join('');
 }
+
+// Holding's own quick filter: every buyer, buyers with cards still to pack, or ready parcels.
+let holdPackFilter = 'all';
+const HOLD_PACK_FILTERS = [
+  ['all', 'All Buyers', () => true],
+  ['unpacked', 'Not Packed', (g) => g.unpacked > 0],
+  ['packed', 'All Packed', (g) => !g.unpacked && g.packed > 0],
+];
+
+function holdHtml(rows) {
+  const groups = holdGroups(rows);
+  const test = (HOLD_PACK_FILTERS.find((f) => f[0] === holdPackFilter) || HOLD_PACK_FILTERS[0])[2];
+  const shown = groups.filter(test);
+  // Select All Shown and the bulk buttons only reach the buyers in this view.
+  trackerVisible = shown.flatMap((g) => g.orders);
+  const keep = new Set(trackerVisible.map((o) => o.id));
+  for (const id of [...trackerPicked]) if (!keep.has(id)) trackerPicked.delete(id);
+  renderTrackerBulk(trackerVisible.filter((o) => o.status !== 'cancelled').length);
+  const bar = `<tr class="hold-filter-row"><td colspan="10"><div class="hold-filter" role="group" aria-label="Show">${HOLD_PACK_FILTERS.map(
+    ([key, label, t]) =>
+      `<button type="button" data-hold-pack="${key}" class="${holdPackFilter === key ? 'active' : ''}" aria-pressed="${holdPackFilter === key}">${label} <span>${groups.filter(t).length}</span></button>`
+  ).join('')}</div></td></tr>`;
+  return (
+    bar +
+    (shown.length
+      ? shown.map(holdGroupHtml).join('')
+      : `<tr><td colspan="10"><div class="empty">${holdPackFilter === 'unpacked' ? 'Every held order is packed.' : 'No buyer has a fully packed parcel yet.'}</div></td></tr>`)
+  );
+}
+
+$('#trackerBody').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-hold-pack]');
+  if (!b) return;
+  holdPackFilter = b.dataset.holdPack;
+  renderTracker();
+});
 
 /* ---------------------------------------------------- holding, by buyer --- */
 
@@ -3351,6 +3387,9 @@ function holdGroups(rows) {
         cards: orders.reduce((n, o) => n + o.items.length, 0),
         total: orders.reduce((n, o) => n + Number(o.total || 0), 0),
         unpaid: orders.filter((o) => o.status === 'awaiting payment').length,
+        // Paid but not packed yet; a packed order is ready to go in the parcel.
+        unpacked: orders.filter((o) => o.status === 'paid').length,
+        packed: orders.filter((o) => o.status === 'packed').length,
         postagePaid: orders.some(isMailPaid),
         sales: [...new Set(orders.map((o) => o.sale))],
       };
@@ -3379,6 +3418,13 @@ function holdGroupHtml(g) {
               <span class="small muted">Holding since ${esc(saleLabel(g.since))} (${waited})</span>
             </span>
             <span class="hold-tags">
+              ${
+                g.unpacked
+                  ? `<span class="status hold-unpacked">${g.unpacked === g.orders.length ? (g.unpacked === 1 ? 'Not packed' : `None packed (${g.unpacked})`) : `${g.unpacked} not packed`}</span>`
+                  : g.packed
+                    ? '<span class="status hold-packed">All packed</span>'
+                    : ''
+              }
               ${g.postagePaid ? '<span class="status status-live">Postage paid</span>' : '<span class="status order-awaiting-payment">Postage not paid</span>'}
               ${g.unpaid ? `<span class="status order-cancelled">${g.unpaid} unpaid</span>` : ''}
               ${weeks >= 4 ? '<span class="status order-awaiting-payment">Over 4 weeks</span>' : ''}
