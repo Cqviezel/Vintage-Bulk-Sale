@@ -886,6 +886,8 @@ function noteTelegramArrival() {
 async function boot() {
   noteTelegramArrival();
   const fromRedirect = await completeTelegramRedirect();
+  // Opened inside Telegram: its login (public/js/tgapp.js) goes first.
+  await (window.CTCG_TG_READY || Promise.resolve());
   // Asked after a redirect login, so the session it just made is the one answering.
   const me = await api('/api/customer/me').catch(() => ({}));
   state.customer = fromRedirect || me.customer || null;

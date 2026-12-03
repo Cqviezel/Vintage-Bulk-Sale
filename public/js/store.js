@@ -3872,6 +3872,8 @@ async function logout() {
 }
 
 async function loadCustomer() {
+  // Opened inside Telegram: its login (public/js/tgapp.js) goes first.
+  await (window.CTCG_TG_READY || Promise.resolve());
   try {
     const me = await api('/api/customer/me', { method: 'GET' });
     telegramBotId = me.botId || 0;

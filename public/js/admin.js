@@ -2472,6 +2472,7 @@ async function loadSettings() {
     buyerUpdatesOn = s.buyerUpdates !== 'off';
     $('#settingBuyerUpdates').checked = buyerUpdatesOn;
     $('#settingRestockAlerts').checked = s.restockAlerts === 'on';
+    $('#settingMiniApp').checked = s.miniApp === 'on';
     $('#settingLeftoverCondition').value = ['NM', 'LP', 'MP', 'HP'].includes(s.leftoverCondition) ? s.leftoverCondition : 'NM';
     $('#settingMailing').value = s.mailing;
     $('#settingMinimum').value = s.minimum;
@@ -2542,6 +2543,7 @@ $('#saveSettings').onclick = async () => {
         autoLeftovers: $('#settingAutoLeftovers').value,
         buyerUpdates: $('#settingBuyerUpdates').checked ? 'on' : 'off',
         restockAlerts: $('#settingRestockAlerts').checked ? 'on' : 'off',
+        miniApp: $('#settingMiniApp').checked ? 'on' : 'off',
         leftoverCondition: $('#settingLeftoverCondition').value,
         mailing: $('#settingMailing').value,
         minimum: $('#settingMinimum').value,

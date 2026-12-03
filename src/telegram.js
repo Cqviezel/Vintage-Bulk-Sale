@@ -1433,6 +1433,7 @@ async function startPolling() {
     ],
   }).catch(() => {});
   await syncPrivateCommands();
+  await syncMenuButton();
 
   let offset = 0;
   while (polling) {
@@ -1482,6 +1483,14 @@ async function sendTest() {
   });
 }
 
+/** With the Mini App on, the bot's menu button (beside the message box) opens the shop. */
+function syncMenuButton() {
+  const on = getSettings().miniApp === 'on';
+  return post('setChatMenuButton', {
+    menu_button: on ? { type: 'web_app', text: 'Shop', web_app: { url: hub.SITE_ORIGIN + '/' } } : { type: 'default' },
+  }).catch(() => {});
+}
+
 /** The bot's command menu in private chats; /wishlist only while restock alerts are on. */
 function syncPrivateCommands() {
   return post('setMyCommands', {
@@ -1496,6 +1505,7 @@ function syncPrivateCommands() {
 
 module.exports = {
   syncPrivateCommands,
+  syncMenuButton,
   notifyNewOrder,
   notifyOutOfStock,
   queueRestock,

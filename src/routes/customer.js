@@ -52,6 +52,52 @@ function verifyLoginPayload(data) {
   };
 }
 
+/**
+ * Checks the init data Telegram hands the shop when it's opened as a Mini App. Like the
+ * login widget's, but keyed by HMAC("WebAppData", bot token), over the URL-encoded
+ * fields. https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app
+ */
+function verifyWebAppData(initData) {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (!token || typeof initData !== 'string' || !initData || initData.length > 8192) return null;
+  const params = new URLSearchParams(initData);
+  const hash = params.get('hash');
+  if (!hash || !/^[0-9a-f]{64}$/.test(hash)) return null;
+  params.delete('hash');
+  const checkString = [...params.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([k, v]) => `${k}=${v}`)
+    .join('\n');
+  const secret = crypto.createHmac('sha256', 'WebAppData').update(token).digest();
+  const expected = crypto.createHmac('sha256', secret).update(checkString).digest();
+  if (!crypto.timingSafeEqual(expected, Buffer.from(hash, 'hex'))) return null;
+
+  const authDate = Number(params.get('auth_date'));
+  if (!Number.isFinite(authDate) || Math.floor(Date.now() / 1000) - authDate > LOGIN_MAX_AGE_SECONDS) return null;
+  let user;
+  try {
+    user = JSON.parse(params.get('user') || 'null');
+  } catch {
+    return null;
+  }
+  const id = Number(user && user.id);
+  if (!Number.isSafeInteger(id) || id <= 0) return null;
+  return {
+    id,
+    username: String(user.username || '').replace(/[^A-Za-z0-9_]/g, '').slice(0, 32),
+    firstName: String(user.first_name || '').slice(0, 64),
+  };
+}
+
+// Every page of the Mini App checks in, so this allows more than the login widget's limit.
+const webAppLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many login attempts. Please try again shortly.' },
+});
+
 function publicCustomer(c) {
   return { id: c.id, username: c.username, firstName: c.firstName };
 }
@@ -78,6 +124,22 @@ router.post('/login', loginLimiter, (req, res, next) => {
   const customer = verifyLoginPayload(req.body);
   if (!customer) return res.status(401).json({ error: 'Telegram login could not be verified. Please try again.' });
 
+  req.session.regenerate((err) => {
+    if (err) return next(err);
+    req.session.customer = customer;
+    res.json({ customer: publicCustomer(customer) });
+  });
+});
+
+// The shop opened inside Telegram (public/js/tgapp.js): logged in as that Telegram user.
+router.post('/webapp-login', webAppLimiter, (req, res, next) => {
+  const customer = verifyWebAppData(req.body && req.body.initData);
+  if (!customer) return res.status(401).json({ error: 'Telegram login could not be verified.' });
+  const current = req.session && req.session.customer;
+  if (current && current.id === customer.id) {
+    req.session.customer = customer; // keeps a changed @username up to date
+    return res.json({ customer: publicCustomer(customer) });
+  }
   req.session.regenerate((err) => {
     if (err) return next(err);
     req.session.customer = customer;
@@ -127,4 +189,4 @@ router.get('/orders', (req, res) => {
   );
 });
 
-module.exports = { router, verifyLoginPayload };
+module.exports = { router, verifyLoginPayload, verifyWebAppData };

@@ -321,6 +321,9 @@ const DEFAULT_SETTINGS = {
   // Restock alerts: buyers list cards on the Telegram bot (/wishlist) and get a message when
   // one comes back. 'off' hides every link to it and stops the bot's alerts.
   restockAlerts: 'off',
+  // The shop as a Telegram Mini App (src/channelHub.js appLink). 'on' once it's set up in
+  // @BotFather: shop links in posts then open the app, and the bot gets a Shop button.
+  miniApp: 'off',
 };
 
 const insertSetting = db.prepare(

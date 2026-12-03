@@ -122,6 +122,28 @@ function siteLink(path) {
   return url.toString();
 }
 
+/**
+ * With the Mini App on, a shop link as a link that opens the shop inside Telegram
+ * (https://t.me/<bot>?startapp=p<base64url path>); public/js/tgapp.js opens that path.
+ * Otherwise, or for links elsewhere, the link as it is.
+ */
+function appLink(url) {
+  if (!url || getSettings().miniApp !== 'on' || !botUsername) return url;
+  let u;
+  try {
+    u = new URL(url);
+  } catch {
+    return url;
+  }
+  if (u.origin !== SITE_ORIGIN) return url;
+  u.searchParams.delete('src');
+  const param = 'p' + Buffer.from(u.pathname + u.search + u.hash).toString('base64url');
+  return param.length <= 512 ? `https://t.me/${botUsername}?startapp=${param}` : url;
+}
+function miniAppOn() {
+  return getSettings().miniApp === 'on' && Boolean(botUsername);
+}
+
 /** "@crazedsale" or "https://t.me/crazedsale" → "https://t.me/crazedsale"; '' otherwise. */
 function tmeLink(ref) {
   const v = String(ref || '').trim().replace(/^https?:\/\/(t|telegram)\.me\//i, '').replace(/^@/, '');
@@ -153,11 +175,11 @@ function renderRestock(payload, sold = new Set(), { headerEmoji = '', footerEmoj
       : `\n🔥 <b>${soldHere} of ${cards.length} already sold</b>`;
   const blocks = payload.blocks.map((b) => {
     const lines = b.cards.map((c) => {
-      const name = c.link ? `<a href="${escAttr(c.link)}">${esc(c.name)}</a>` : esc(c.name);
+      const name = c.link ? `<a href="${escAttr(appLink(c.link))}">${esc(c.name)}</a>` : esc(c.name);
       const line = `${name} — ${esc(c.tags)} — ${money(c.price)}`;
       return c.id && sold.has(c.id) ? `• <s>${line}</s> <b>SOLD</b>` : `• ${line}`;
     });
-    const nameLabel = b.setName ? `<a href="${escAttr(b.setLink)}">${esc(b.setName)}</a>` : '';
+    const nameLabel = b.setName ? `<a href="${escAttr(appLink(b.setLink))}">${esc(b.setName)}</a>` : '';
     return `<blockquote expandable><b>${nameLabel}</b> (${b.total})${b.partLabel || ''}\n${lines.join('\n')}</blockquote>`;
   });
   const out = [heading + status, '', blocks.join('\n\n')];
@@ -169,9 +191,9 @@ const link = (href, text) => `<a href="${escAttr(href)}">${esc(text)}</a>`;
 
 /** The links at the foot of a restock post (its last part only), in place of buttons. */
 function restockLinks(payload, footerEmoji = '') {
-  const first = [`${footerEmoji || '🛒'} ${link(siteLink('/'), 'Shop the new cards')}`];
+  const first = [`${footerEmoji || '🛒'} ${link(appLink(siteLink('/?sort=new')), 'Shop the new cards')}`];
   const only = payload.setCount === 1 && payload.blocks[0] && payload.blocks[0].setName ? payload.blocks[0] : null;
-  if (only && only.setLink) first.push(`📦 ${link(only.setLink, `All ${only.setName}`)}`);
+  if (only && only.setLink) first.push(`📦 ${link(appLink(only.setLink), `All ${only.setName}`)}`);
   const lines = [first.join('  ·  ')];
   if (wishlistLink()) lines.push(`🔔 ${link(wishlistLink(), 'Get alerts for cards you want')}`);
   return lines.join('\n');
@@ -272,8 +294,10 @@ const countLive = db.prepare(
   "SELECT COUNT(*) AS n FROM products WHERE status = 'live' AND qty > 0 AND COALESCE(channel, 'store') <> 'claim'"
 );
 const countLeftovers = db.prepare("SELECT COUNT(*) AS n FROM products WHERE status = 'live' AND qty > 0 AND channel = 'claim'");
+// Shop cards only, like the count beside it (claim sale leftovers have their own line).
 const countNewThisWeek = db.prepare(
-  "SELECT COUNT(*) AS n FROM products WHERE status = 'live' AND qty > 0 AND created_at >= datetime('now', '-7 days')"
+  `SELECT COUNT(*) AS n FROM products WHERE status = 'live' AND qty > 0 AND COALESCE(channel, 'store') <> 'claim'
+   AND created_at >= datetime('now', '-7 days')`
 );
 const countCardsSold = db.prepare(
   `SELECT COUNT(*) AS n FROM order_items i JOIN orders o ON o.id = i.order_id
@@ -301,11 +325,13 @@ function renderHub() {
     `<b>${esc(s.storeName || 'Crazed TCG')}</b>`,
     intro ? esc(intro) : 'Vintage Pokémon singles. Pay by PayNow, tracked mail across Singapore.',
     '',
-    `🃏 <b>${n(st.live)}</b> cards in the shop${st.newThisWeek ? ` · <b>${n(st.newThisWeek)}</b> new this week` : ''}`,
+    `🃏 <b>${n(st.live)}</b> cards in the shop`,
   ];
-  if (st.leftovers) lines.push(`🎁 <b>${n(st.leftovers)}</b> claim sale leftovers`);
-  if (st.cardsSold) lines.push(`📦 ${n(st.cardsSold)} cards sold · ${n(st.shipped)} orders shipped`);
-  const credit = s.creditEnabled !== 'off' ? `💰 Earn $${Number(s.creditAmount) || 2} store credit for every $${Number(s.creditEvery) || 30} you spend` : '';
+  // Kept short, so each fits on one line on a phone.
+  if (st.newThisWeek) lines.push(`🆕 <b>${n(st.newThisWeek)}</b> new this week`);
+  if (st.leftovers) lines.push(`🎁 <b>${n(st.leftovers)}</b> claim leftovers`);
+  if (st.cardsSold) lines.push(`📦 ${n(st.cardsSold)} sold · ${n(st.shipped)} orders shipped`);
+  const credit = s.creditEnabled !== 'off' ? `💰 $${Number(s.creditAmount) || 2} credit for every $${Number(s.creditEvery) || 30} spent` : '';
   if (credit) lines.push(credit);
   const restock = restockTopic() ? topicLink(restockTopic()) : '';
   lines.push(
@@ -327,12 +353,20 @@ function topicLink(id) {
 function hubLinks() {
   const s = getSettings();
   const claim = tmeLink(s.claimTelegram);
-  const row = (...items) => items.filter(Boolean).join('  ·  ');
-  return [
-    row(`🛒 ${link(siteLink('/'), 'Shop all cards')}`, `🆕 ${link(siteLink('/?sort=new'), 'Fresh drops')}`),
-    row(`🎁 ${link(siteLink('/leftovers'), 'Leftovers')}`, claim && `🔥 ${link(claim, 'Claim sales')}`),
-    row(`👤 ${link(siteLink('/account'), 'My orders')}`, wishlistLink() && `🔔 ${link(wishlistLink(), 'Restock alerts')}`, `❓ ${link(siteLink('/#faq'), 'FAQ')}`),
-  ].join('\n');
+  const shop = (path) => appLink(siteLink(path));
+  // Two to a line, so none wraps on a phone.
+  const items = [
+    `🛒 ${link(shop('/'), miniAppOn() ? 'Open the shop' : 'Shop all cards')}`,
+    `🆕 ${link(shop('/?sort=new'), 'Fresh drops')}`,
+    `🎁 ${link(shop('/leftovers'), 'Claim leftovers')}`,
+    claim && `🔥 ${link(claim, 'Claim sales')}`,
+    `👤 ${link(shop('/account'), 'My orders')}`,
+    `❓ ${link(shop('/#faq'), 'FAQ')}`,
+    wishlistLink() && `🔔 ${link(wishlistLink(), 'Restock alerts')}`,
+  ].filter(Boolean);
+  const lines = [];
+  for (let i = 0; i < items.length; i += 2) lines.push(items.slice(i, i + 2).join('  ·  '));
+  return lines.join('\n');
 }
 
 const hubRow = db.prepare("SELECT * FROM channel_posts WHERE kind = 'hub' ORDER BY id DESC LIMIT 1");
@@ -500,6 +534,8 @@ function start() {
 module.exports = {
   isConfigured,
   siteLink,
+  appLink,
+  SITE_ORIGIN,
   parseTopicLink,
   renderRestock,
   recordRestockPost,
