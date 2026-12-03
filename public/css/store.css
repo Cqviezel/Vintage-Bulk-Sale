@@ -1112,3 +1112,13 @@ a.sg-other .sg-text b,a.sg-other .sg-text span{white-space:normal}
 @media (prefers-reduced-motion:reduce){#quickViewBody.qv-in-next,#quickViewBody.qv-in-prev{animation:none}}
 
 /* ---------- stock refreshed note ---------- */
+
+/* store credit: checkout choice, guest how-to-earn line, cart reminder */
+.credit-use{display:flex;align-items:center;gap:10px;margin:4px 0 10px;padding:10px 14px;border-radius:12px;border:1px solid #e3dcff;background:#f7f4ff;font-size:13.5px;color:var(--text-2);cursor:pointer}
+.credit-use input{width:18px;height:18px;min-height:0;margin:0;padding:0;border:0;box-shadow:none;background:none;flex-shrink:0;accent-color:#6b4ee6}
+.credit-use input:focus{box-shadow:none}
+.credit-use:has(input:focus-visible){outline:2px solid var(--brand);outline-offset:2px}
+.credit-use b{color:var(--text);font-weight:650}
+.credit-note{margin:4px 0 10px;padding:9px 14px;border-radius:12px;background:linear-gradient(120deg,#fff1f7,#f2eeff);font-size:13px;line-height:1.45;color:#4b4470}
+.credit-note b{color:#2b2350;font-weight:650}
+.credit-note .link-btn{font-size:inherit}

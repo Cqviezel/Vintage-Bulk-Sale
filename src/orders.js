@@ -3,6 +3,7 @@
 const { db, getSettings } = require('./db');
 const events = require('./events');
 const referrals = require('./referrals');
+const storeCredit = require('./storeCredit');
 
 const ORDER_FLOW = ['awaiting payment', 'paid', 'packed', 'mailed', 'completed'];
 const ORDER_STATUSES = new Set([...ORDER_FLOW, 'cancelled']);
@@ -289,7 +290,8 @@ const reserveOne = db.prepare(
 const deleteOrderItem = db.prepare('DELETE FROM order_items WHERE id = ? AND order_id = ?');
 const promoByCode = db.prepare('SELECT * FROM promo_codes WHERE code = ?');
 const saveRestored = db.prepare(
-  `UPDATE orders SET status = @status, subtotal = @subtotal, discount = @discount, total = @total,
+  `UPDATE orders SET status = @status, subtotal = @subtotal, discount = @discount, credit_used = @credit_used,
+     credit_base = @credit_base, total = @total,
      hold_from = CASE WHEN @status = 'awaiting payment' THEN datetime('now') ELSE hold_from END,
      updated_at = datetime('now')
    WHERE id = @id AND status = 'cancelled'`
@@ -350,7 +352,7 @@ function restorePlan(row) {
  * smaller subtotal (never more than the discount the buyer had, never more than the
  * cards), and the same delivery fee. A code deleted since is scaled down in proportion.
  */
-function priceWithout(row, keptItems) {
+function priceWithout(row, keptItems, creditCap = Infinity) {
   const subtotal = money2(keptItems.reduce((sum, i) => sum + Number(i.price || 0), 0));
   const hadDiscount = Math.max(0, Number(row.discount) || 0);
   let discount = 0;
@@ -363,7 +365,10 @@ function priceWithout(row, keptItems) {
     discount = money2(Math.min(raw, subtotal, hadDiscount));
   }
   const fee = money2(row.fee);
-  return { subtotal, discount, fee, total: money2(subtotal - discount + fee) };
+  // Store credit the order had: never more than it had, the cards left, or (when
+  // restoring) what the buyer still has, since a cancelled order's credit went back.
+  const creditUsed = money2(Math.max(0, Math.min(Number(row.credit_used) || 0, subtotal - discount, creditCap)));
+  return { subtotal, discount, creditUsed, fee, total: money2(subtotal - discount - creditUsed + fee) };
 }
 
 /** The read-only answer to "can this order be restored, and what would it look like?" */
@@ -473,8 +478,19 @@ const runRestore = db.transaction((id, status, dropUnavailable) => {
   for (const item of dropped) deleteOrderItem.run(item.id, row.id);
 
   // Nothing left off: the order keeps exactly the money it had.
-  const totals = dropped.length ? priceWithout(row, kept) : { subtotal: row.subtotal, discount: row.discount, total: row.total };
-  if (saveRestored.run({ id: row.id, status, subtotal: totals.subtotal, discount: totals.discount, total: totals.total }).changes !== 1) {
+  // A cancelled order's store credit went back to the buyer, who may have spent it since:
+  // it comes back on the order only as far as they still have it.
+  const creditCap = Number(row.credit_used) > 0
+    ? storeCredit.creditFor({ id: row.telegram_user_id, handle: row.telegram }).balance
+    : 0;
+  const totals = priceWithout(row, dropped.length ? kept : itemsForOrder.all(row.id), creditCap);
+  if (!dropped.length) Object.assign(totals, { subtotal: row.subtotal, discount: row.discount });
+  totals.total = money2(totals.subtotal - totals.discount - totals.creditUsed + Number(row.fee || 0));
+  // What it earns on: never more than before, nor more than the cards now left on it.
+  const creditBase = money2(
+    Math.max(0, Math.min(Number(row.credit_base) || 0, totals.subtotal - totals.discount - totals.creditUsed))
+  );
+  if (saveRestored.run({ id: row.id, status, subtotal: totals.subtotal, discount: totals.discount, credit_used: totals.creditUsed, credit_base: creditBase, total: totals.total }).changes !== 1) {
     throw restoreConflict('This order changed while it was being restored. Try again.');
   }
 

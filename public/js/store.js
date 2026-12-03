@@ -187,6 +187,12 @@ function money(n) {
   return '$' + Number(n || 0).toFixed(2);
 }
 
+/** "$2" for whole dollars, "$2.50" otherwise: for rules like "$2 for every $50". */
+function moneyShort(n) {
+  const v = Number(n || 0);
+  return Number.isInteger(v) ? '$' + v : money(v);
+}
+
 /** Everything rendered into innerHTML goes through this first. */
 function esc(s) {
   return String(s == null ? '' : s)
@@ -2118,6 +2124,7 @@ function renderCart() {
     ? `Minimum card subtotal is ${money(settings.minimum)}.`
     : '';
   $('#checkoutOpen').disabled = !items.length || belowMinimum;
+  renderCartCredit(items.length > 0);
 
   // Cheers the cart on toward the free self-pickup amount (mailing buyers can ignore it).
   const nudge = $('#pickupNudge');
@@ -2239,6 +2246,7 @@ function dismissModal() {
 function updateCheckoutTotals() {
   const totals = renderCart();
   const discount = appliedPromo ? Math.min(appliedPromo.discount, totals.subtotal) : 0;
+  const credit = renderCreditChoice(discount);
 
   // The breakdown above the total, so switching delivery shows why the total moved.
   $('#checkoutCardsLabel').textContent = `${totals.cardCount} card${totals.cardCount === 1 ? '' : 's'}`;
@@ -2250,9 +2258,76 @@ function updateCheckoutTotals() {
 
   $('#promoDiscountRow').style.display = discount ? '' : 'none';
   $('#checkoutDiscount').textContent = `−${money(discount)}`;
-  $('#checkoutTotal').textContent = money(totals.total - discount);
+  $('#creditRow').style.display = credit ? '' : 'none';
+  $('#checkoutCredit').textContent = `−${money(credit)}`;
+  $('#checkoutTotal').textContent = money(totals.total - discount - credit);
 
-  return { ...totals, discount, total: totals.total - discount };
+  return { ...totals, discount, credit, total: totals.total - discount - credit };
+}
+
+/* ------------------------------------------------------- store credit --- */
+
+// The logged-in buyer's credit from /api/customer/me ({ enabled, every, amount, balance,
+// maxShare, ... }), or null for a guest. The server works out what an order may use
+// again when it's placed; this only shows it.
+let customerCredit = null;
+
+/** What credit this cart may use: up to maxShare% of its main-shop cards. */
+function usableCredit() {
+  const c = customerCredit;
+  if (!c || !c.enabled || !(c.balance > 0)) return 0;
+  const shopCards = cartItems()
+    .filter((p) => p.channel !== 'claim')
+    .reduce((sum, p) => sum + Number(p.price) * p.cartQty, 0);
+  return Math.round(Math.max(0, Math.min(c.balance, (shopCards * c.maxShare) / 100)) * 100) / 100;
+}
+
+/** The checkout's "Use my credit" box (or the guest's how-to-earn line); returns the
+    credit that applies right now. */
+function renderCreditChoice(discount) {
+  const rules = settings.credit || {};
+  const usable = usableCredit();
+  const box = $('#useCredit');
+  $('#creditUse').classList.toggle('hidden', !usable);
+  if (!usable) box.checked = false;
+  if (usable) {
+    $('#creditUseText').innerHTML = box.checked
+      ? usable < customerCredit.balance
+        ? `Using <b>${money(usable)}</b> of your ${money(customerCredit.balance)} store credit`
+        : `Using your <b>${money(usable)}</b> store credit`
+      : `Use my store credit: <b>${money(usable)}</b> off${usable < customerCredit.balance ? ` <span class="muted">(of ${money(customerCredit.balance)})</span>` : ''}`;
+  }
+  const guest = $('#creditGuest');
+  const showGuest = rules.enabled && !customer && telegramBotUsername;
+  guest.classList.toggle('hidden', !showGuest);
+  if (showGuest) {
+    guest.innerHTML = `🎁 Every ${moneyShort(rules.every)} you spend on store cards earns ${moneyShort(rules.amount)} credit. <button type="button" class="link-btn" data-credit-login>Log in with Telegram</button> to collect and use it.`;
+  }
+  return box.checked && !discount ? usable : 0;
+}
+
+/** The cart drawer's reminder that there's credit to spend. */
+function renderCartCredit(hasItems) {
+  const note = $('#cartCredit');
+  const usable = hasItems ? usableCredit() : 0;
+  note.classList.toggle('hidden', !usable);
+  if (usable) {
+    note.innerHTML = usable < customerCredit.balance
+      ? `🎁 You have <b>${money(customerCredit.balance)}</b> store credit. Use up to <b>${money(usable)}</b> of it on this order at checkout.`
+      : `🎁 You have <b>${money(customerCredit.balance)}</b> store credit to use on this order at checkout.`;
+  }
+}
+
+/** Fresh balance (after logging in, or after an order used some). */
+async function refreshCredit() {
+  try {
+    const me = await api('/api/customer/me', { method: 'GET' });
+    customerCredit = me.credit || null;
+  } catch {
+    // Keep what we had; checkout still works without it.
+  }
+  if ($('#checkoutModal').classList.contains('show')) updateCheckoutTotals();
+  else renderCart();
 }
 
 async function applyPromo() {
@@ -2274,6 +2349,10 @@ async function applyPromo() {
     appliedPromo = { code: result.code, discount: result.discount };
     msg.className = 'small promo-ok';
     msg.textContent = `"${result.code}" applied — ${money(result.discount)} off.`;
+    if ($('#useCredit').checked) {
+      $('#useCredit').checked = false;
+      msg.textContent += ' Store credit can’t be used with a promo code, so it’s saved for next time.';
+    }
   } catch (err) {
     appliedPromo = null;
     msg.className = 'small promo-error';
@@ -2405,6 +2484,7 @@ async function submitOrder() {
     address: $('#buyerAddress').value.trim(),
     delivery: $('#buyerDelivery').value,
     promoCode: appliedPromo ? appliedPromo.code : '',
+    useCredit: !appliedPromo && $('#useCredit').checked && usableCredit() > 0,
     items: items.map((p) => ({ id: p.id, qty: p.cartQty })),
   };
 
@@ -2442,9 +2522,11 @@ async function submitOrder() {
       address: payload.address,
       delivery: payload.delivery,
     });
+    $('#useCredit').checked = false;
     closeModals();
     showConfirmation(order);
     celebrate();
+    if (customer) refreshCredit();
     await load();
   } catch (err) {
     showCheckoutError(err.message);
@@ -2751,6 +2833,11 @@ function showConfirmation(order) {
       ${
         order.discount
           ? `<div class="summary"><span>Discount (${esc(order.promoCode)})</span><span>−${money(order.discount)}</span></div>`
+          : ''
+      }
+      ${
+        order.creditUsed
+          ? `<div class="summary"><span>Store credit</span><span>−${money(order.creditUsed)}</span></div>`
           : ''
       }
       <div class="summary"><span>${esc(order.delivery)}</span><span>${money(order.fee)}</span></div>
@@ -3061,6 +3148,21 @@ $('#quickViewShare').onclick = async () => {
 };
 
 $('#promoApply').onclick = applyPromo;
+// Ticking "use my credit" while a promo code is on swaps the code for the credit (the
+// two don't combine).
+$('#useCredit').onchange = () => {
+  if ($('#useCredit').checked && appliedPromo) {
+    clearPromo();
+    $('#promoMessage').className = 'small';
+    $('#promoMessage').textContent = 'Promo code removed: store credit and promo codes can’t be combined.';
+  }
+  updateCheckoutTotals();
+};
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('[data-credit-login]')) return;
+  renderAccountBody();
+  openModal('#accountModal');
+});
 $('#promoInput').addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
     e.preventDefault();
@@ -3341,6 +3443,17 @@ const INFO_PAGES = {
            Log in on <a class="text-link" href="/account">My Claims</a> to see what you've claimed and what you owe.
            Cards nobody claims show up on <a class="text-link" href="/leftovers">Claim Sale Leftovers</a>.`,
         ],
+        ...(settings.credit && settings.credit.enabled
+          ? [[
+              'How does store credit work?',
+              `Every ${moneyShort(settings.credit.every)} you spend on cards in our online store earns you
+               ${moneyShort(settings.credit.amount)} of store credit, added up across all your paid orders. Claim sales,
+               claim sale leftovers and postage don't count. Log in with Telegram to see your balance on <a class="text-link" href="/account">My Account</a>
+               and tick "Use my store credit" at checkout. Credit can pay for up to ${settings.credit.maxShare}% of the
+               store cards in an order (not leftovers), can't be combined with a promo code, and stays as long as you order at least once
+               every ${settings.credit.expiryMonths} months.`,
+            ]]
+          : []),
         [
           'How do I track my order?',
           `Use <button type="button" class="link-btn" data-track-order>Order Tracking</button> with your order ID and the
@@ -3587,6 +3700,11 @@ function orderCardHtml(o) {
           ? `<div class="summary"><span>Discount (${esc(o.promoCode)})</span><span>−${money(o.discount)}</span></div>`
           : ''
       }
+      ${
+        o.creditUsed
+          ? `<div class="summary"><span>Store credit</span><span>−${money(o.creditUsed)}</span></div>`
+          : ''
+      }
       <div class="summary"><span>${esc(o.delivery)}</span><span>${money(o.fee)}</span></div>
       <div class="summary total"><span>Total</span><span>${money(o.total)}</span></div>
     </div>`;
@@ -3606,6 +3724,7 @@ window.onTelegramAuth = async (user) => {
     renderAccountButton();
     renderAccountBody();
     toast(`Logged in as ${customerLabel()}.`);
+    refreshCredit();
   } catch (err) {
     toast(err.message, true);
   }
@@ -3690,8 +3809,10 @@ async function loadMyOrders() {
 async function logout() {
   await api('/api/customer/logout', { method: 'POST', body: '{}' }).catch(() => {});
   customer = null;
+  customerCredit = null;
   renderAccountButton();
   renderAccountBody();
+  renderCart();
 }
 
 async function loadCustomer() {
@@ -3700,6 +3821,8 @@ async function loadCustomer() {
     telegramBotId = me.botId || 0;
     telegramBotUsername = me.botUsername || '';
     customer = me.customer;
+    customerCredit = me.credit || null;
+    if (customerCredit) renderCart();
   } catch {
     // Account state is optional — guest shopping keeps working without it.
   }

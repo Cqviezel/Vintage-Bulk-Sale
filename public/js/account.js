@@ -35,6 +35,7 @@ const ICONS = {
   image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>',
   help: '<circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
   chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-5A8 8 0 1 1 21 12z"/>',
+  gift: '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"/>',
 };
 const icon = (name, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
 
@@ -69,6 +70,8 @@ const fmtDate = (s, long) => {
 
 const state = {
   customer: null,
+  // Store credit from /api/customer/me: { enabled, every, amount, balance, toNext, expiresAt, ... }
+  credit: null,
   settings: {},
   orders: [],
   claimFilter: 'all',
@@ -332,6 +335,7 @@ function orderDetail(o) {
         <div class="s-row"><span>Delivery</span><span>${esc(o.delivery || '—')}</span></div>
         <div class="s-row"><span>Subtotal</span><span class="num">${money(o.subtotal)}</span></div>
         ${o.discount ? `<div class="s-row"><span>Discount${o.promoCode ? ` (${esc(o.promoCode)})` : ''}</span><span class="num">−${money(o.discount)}</span></div>` : ''}
+        ${o.creditUsed ? `<div class="s-row"><span>Store credit</span><span class="num">−${money(o.creditUsed)}</span></div>` : ''}
         ${o.fee ? `<div class="s-row"><span>Mailing</span><span class="num">${money(o.fee)}</span></div>` : ''}
         <div class="s-row total"><span>Total</span><span class="num">${money(o.total)}</span></div>
       </aside>
@@ -344,6 +348,32 @@ function thumbs(items) {
 }
 
 /* ---------------------------------------------------------------- views --- */
+
+/** "23 May 2027" from an ISO timestamp. */
+const fmtIsoDate = (iso) => {
+  const d = new Date(iso);
+  return isNaN(d) ? '' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+};
+
+/** The overview's store credit card: balance, progress to the next reward, expiry. */
+function creditPanel() {
+  const c = state.credit;
+  if (!c || !c.enabled) return '';
+  const short = (n) => (Number.isInteger(Number(n)) ? '$' + Number(n) : money(n));
+  const zeroNote = c.used > 0 ? "You've used all your credit. Keep shopping to earn more" : 'Your credit shows up here once your orders are paid';
+  const pct = Math.max(0, Math.min(100, Math.round(((c.every - c.toNext) / c.every) * 100)));
+  return `
+    <section class="panel credit-panel">
+      <div class="panel-head"><div><h3>Store Credit</h3><p>${short(c.amount)} back for every ${short(c.every)} you spend</p></div><span class="kpi-ico">${icon('gift')}</span></div>
+      <div class="panel-body">
+        <div class="credit-bal num">${money(c.balance)}</div>
+        <div class="credit-sub">${c.balance > 0 ? `Ready to use at checkout${c.expiresAt ? ` · use by ${esc(fmtIsoDate(c.expiresAt))}` : ''}` : zeroNote}</div>
+        <div class="credit-bar" role="progressbar" aria-label="Progress to your next ${short(c.amount)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span style="width:${pct}%"></span></div>
+        <div class="credit-next"><b class="num">${money(c.toNext)}</b> more to earn your next ${short(c.amount)}</div>
+        <p class="credit-fine">Earned on cards bought in our online store once the order is paid (not claim sales or leftovers, not postage). Credit can pay for up to ${c.maxShare}% of the store cards in an order, can't be combined with a promo code, and is kept as long as you order at least once every ${c.expiryMonths} months.</p>
+      </div>
+    </section>`;
+}
 
 function viewOverview() {
   const s = stats();
@@ -428,6 +458,8 @@ function viewOverview() {
               : `<div class="panel-body muted" style="font-size:13px">No orders yet.</div>`
           }
         </section>
+
+        ${creditPanel()}
 
         <section class="promo">
           <div class="eyebrow">Online store · Open 24/7</div>
@@ -838,8 +870,10 @@ async function completeTelegramRedirect() {
 
 async function boot() {
   const fromRedirect = await completeTelegramRedirect();
+  // Asked after a redirect login, so the session it just made is the one answering.
   const me = await api('/api/customer/me').catch(() => ({}));
   state.customer = fromRedirect || me.customer || null;
+  state.credit = me.credit || null;
 
   if (!state.customer) {
     $('#app').innerHTML = gateHtml(me.botId);

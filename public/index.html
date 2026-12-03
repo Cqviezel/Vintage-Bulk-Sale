@@ -361,6 +361,7 @@
     <div class="summary"><span id="cartMailingLabel">Tracked Mailing</span><span id="cartMailing">$0.00</span></div>
     <div class="summary total"><span>Total</span><span id="cartTotal">$0.00</span></div>
     <div class="small muted" id="cartHint"></div>
+    <div class="credit-note hidden" id="cartCredit"></div>
     <div class="pickup-nudge hidden" id="pickupNudge"><span id="pickupNudgeText"></span><span class="pn-bar" aria-hidden="true"><i id="pickupNudgeFill"></i></span></div>
     <button class="checkout" id="checkoutOpen">Continue To Checkout</button>
   </div>
@@ -414,9 +415,12 @@
         <button class="btn" id="promoApply" type="button">Apply</button>
       </div>
       <div class="small" id="promoMessage"></div>
+      <label class="credit-use hidden" id="creditUse"><input type="checkbox" id="useCredit"><span id="creditUseText">Use my store credit</span></label>
+      <div class="credit-note hidden" id="creditGuest"></div>
       <div class="summary"><span><span id="checkoutCardsLabel">0 cards</span> <button type="button" class="link-btn edit-cart" id="checkoutEditCart">Edit Cart</button></span><span id="checkoutSubtotal">$0.00</span></div>
       <div class="summary"><span id="checkoutDeliveryLabel">Tracked Mailing</span><span id="checkoutFee">$0.00</span></div>
       <div class="summary" id="promoDiscountRow" style="display:none"><span>Discount</span><span id="checkoutDiscount">$0.00</span></div>
+      <div class="summary" id="creditRow" style="display:none"><span>Store credit</span><span id="checkoutCredit">$0.00</span></div>
       <div class="summary total"><span>Order total</span><span id="checkoutTotal">$0.00</span></div>
       <div id="checkoutError" class="notice error hidden" role="alert" style="margin-top:12px"></div>
       <button class="checkout" id="submitOrder">Place Order</button>

@@ -6,6 +6,7 @@ const rateLimit = require('express-rate-limit');
 
 const { getSettings } = require('../db');
 const orders = require('../orders');
+const storeCredit = require('../storeCredit');
 const telegram = require('../telegram');
 
 const router = express.Router();
@@ -55,12 +56,21 @@ function publicCustomer(c) {
   return { id: c.id, username: c.username, firstName: c.firstName };
 }
 
+/** The logged-in buyer's store credit: balance, progress to the next reward, expiry. */
+function creditForSession(c) {
+  const rules = storeCredit.publicRules();
+  if (!rules.enabled) return { ...rules, balance: 0 };
+  return { ...rules, ...storeCredit.creditFor({ id: c.id, handle: c.username ? '@' + c.username : '' }) };
+}
+
 router.get('/me', async (req, res) => {
   await telegram.ensureBotIdentity();
+  const c = req.session && req.session.customer;
   res.json({
     botId: telegram.getBotId(),
     botUsername: telegram.getBotUsername(),
-    customer: req.session && req.session.customer ? publicCustomer(req.session.customer) : null,
+    customer: c ? publicCustomer(c) : null,
+    credit: c ? creditForSession(c) : null,
   });
 });
 
@@ -96,6 +106,7 @@ router.get('/orders', (req, res) => {
       subtotal: order.subtotal,
       discount: order.discount,
       promoCode: order.promo_code,
+      creditUsed: order.credit_used || 0,
       fee: order.fee,
       total: order.total,
       createdAt: order.created_at,
