@@ -286,6 +286,10 @@ const DEFAULT_SETTINGS = {
   // cards go back on sale (src/reservations.js). 0 = never expire. Claim sale bills are
   // never expired.
   reservation: '15',
+  // Sales from before this site's order system (or outside it), added on top of the
+  // storefront's automatic "orders shipped" / "cards sold" counts.
+  priorOrdersShipped: '0',
+  priorCardsSold: '0',
   paynow: '',
   // Payment + contact details shown to the buyer after checkout.
   paynowQr: '/uploads/paynow-qr.jpg',

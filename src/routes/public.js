@@ -79,10 +79,13 @@ const countCardsSold = db.prepare(
 );
 
 router.get('/reviews', (req, res) => {
+  // Plus whatever the seller entered for sales from before (or outside) the order system.
+  const s = getSettings();
+  const prior = (key) => Math.max(0, Math.round(Number(s[key]) || 0));
   res.json({
     reviews: listReviews.all().map((r) => ({ id: r.id, name: r.name, rating: r.rating, body: r.body })),
-    ordersShipped: countShipped.get().n,
-    cardsSold: countCardsSold.get().n,
+    ordersShipped: countShipped.get().n + prior('priorOrdersShipped'),
+    cardsSold: countCardsSold.get().n + prior('priorCardsSold'),
   });
 });
 

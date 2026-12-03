@@ -1551,6 +1551,15 @@ router.put('/settings', (req, res) => {
     patch.contactTelegram = handle;
   }
 
+  for (const key of ['priorOrdersShipped', 'priorCardsSold']) {
+    if (body[key] === undefined) continue;
+    const n = Number(body[key] === '' ? 0 : body[key]);
+    if (!Number.isFinite(n) || n < 0 || n > 10000000) {
+      return res.status(400).json({ error: 'Earlier sales must be a whole number of zero or more.' });
+    }
+    patch[key] = Math.round(n);
+  }
+
   for (const key of ['mailing', 'minimum', 'reservation']) {
     if (body[key] === undefined) continue;
     const n = Number(body[key]);
