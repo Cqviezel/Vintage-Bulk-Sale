@@ -130,6 +130,23 @@ img{display:block;max-width:100%;height:auto}
 
 /* ---------- trade shows ---------- */
 .shows{margin-top:40px}
+/* ---------- social proof ---------- */
+.proof{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 12px;margin-top:12px;padding:10px 16px;border-radius:var(--radius-lg);background:var(--gold-soft);border:1px solid var(--gold-border);font-size:13.5px;color:var(--gold-ink);text-align:center}
+.proof b{color:var(--text);font-weight:750}
+.proof a{color:inherit}
+.proof a:hover{text-decoration:underline;text-underline-offset:3px}
+.proof .proof-stars{color:var(--gold)}
+.proof-dot{color:var(--gold-border)}
+.reviews{margin-top:40px}
+.review-row{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(260px,1fr);gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px;scrollbar-width:thin}
+.review-card{scroll-snap-align:start;margin:0;display:flex;flex-direction:column;gap:10px;padding:16px 18px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);box-shadow:var(--shadow-xs)}
+.review-stars{color:var(--gold);font-size:15px;letter-spacing:2px}
+.review-stars i{font-style:normal;color:var(--border-strong)}
+.review-card blockquote{margin:0;flex:1;font-size:14px;line-height:1.55;color:var(--text)}
+.review-card blockquote::before{content:"\201C"}
+.review-card blockquote::after{content:"\201D"}
+.review-card figcaption{font-size:12.5px;font-weight:650;color:var(--text-2)}
+.review-card figcaption::before{content:"— "}
 .show-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,440px),1fr));gap:10px}
 .show-card{display:flex;align-items:center;gap:14px;padding:12px 14px;background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow-xs);transition:border-color .15s}
 .show-card:hover{border-color:var(--border-strong)}
@@ -725,6 +742,8 @@ body.store-leftovers .catalogue{margin-top:32px}
   .claims-cta{flex-direction:column;align-items:flex-start}
 }
 @media (max-width:600px){
+  .proof{gap:4px 14px}
+  .proof-dot{display:none}
   .leftovers-promo{flex-wrap:wrap;gap:10px 14px}
   .lp-cta{width:100%;padding-left:54px}
   .hero-search{margin-top:14px}
@@ -837,4 +856,24 @@ body.store-leftovers .catalogue{margin-top:32px}
   /* the hover lifts are decoration */
   .product:hover .product-image,.new-card:hover .new-card-img,.related-card:hover img{transform:none}
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;transition-delay:0s!important}
+}
+
+/* ---------- phone tab bar ---------- */
+.tabbar{display:none}
+@media (max-width:860px){
+  .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:65;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding:4px 4px env(safe-area-inset-bottom);background:rgba(255,255,255,.96);backdrop-filter:saturate(180%) blur(12px);border-top:1px solid var(--border);box-shadow:0 -6px 18px -12px rgba(20,24,22,.25)}
+  .tabbar .tab{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:52px;padding:4px 2px;border:0;border-radius:12px;background:none;color:var(--text-3);font:inherit;font-size:11px;font-weight:600;line-height:1.1;text-align:center}
+  .tabbar .tab .i{width:22px;height:22px}
+  .tabbar .tab.current{color:var(--brand)}
+  .tabbar .tab.current::before{content:"";position:absolute;top:0;left:30%;right:30%;height:3px;border-radius:0 0 3px 3px;background:var(--gold)}
+  .tabbar .tab:active{background:var(--hover)}
+  .tab-count{position:absolute;top:3px;left:calc(50% + 4px);min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:var(--gold-bright);color:#1a2a21;font-size:10.5px;font-weight:800;line-height:18px}
+  .tab-count[hidden]{display:none}
+  body{padding-bottom:calc(60px + env(safe-area-inset-bottom))}
+  .cart-bar{bottom:calc(68px + env(safe-area-inset-bottom))}
+  .back-to-top{bottom:calc(76px + env(safe-area-inset-bottom))}
+  body.has-cartbar .back-to-top{bottom:calc(144px + env(safe-area-inset-bottom))}
+  .added-pop{bottom:calc(72px + env(safe-area-inset-bottom))}
+  body.has-cartbar .added-pop{bottom:calc(140px + env(safe-area-inset-bottom))}
+  .toast{bottom:calc(76px + env(safe-area-inset-bottom))}
 }

@@ -68,6 +68,24 @@ router.get('/trade-shows', (req, res) => {
   );
 });
 
+// Social proof for the storefront: reviews the seller added, plus real totals from orders.
+// A card counts as sold once its order is paid; an order counts as sent once it's mailed
+// or collected. Claim sale orders count too.
+const listReviews = db.prepare('SELECT * FROM reviews ORDER BY created_at DESC LIMIT 12');
+const countShipped = db.prepare("SELECT COUNT(*) AS n FROM orders WHERE status IN ('mailed', 'completed')");
+const countCardsSold = db.prepare(
+  `SELECT COUNT(*) AS n FROM order_items i JOIN orders o ON o.id = i.order_id
+   WHERE o.status IN ('paid', 'packed', 'mailed', 'completed')`
+);
+
+router.get('/reviews', (req, res) => {
+  res.json({
+    reviews: listReviews.all().map((r) => ({ id: r.id, name: r.name, rating: r.rating, body: r.body })),
+    ordersShipped: countShipped.get().n,
+    cardsSold: countCardsSold.get().n,
+  });
+});
+
 router.get('/settings', (req, res) => {
   const s = getSettings();
   // Only the fields the storefront legitimately needs.

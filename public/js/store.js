@@ -538,6 +538,9 @@ async function load() {
           toast('That card has sold or is no longer listed.', true);
         }
       }
+    } else if (firstLoad && location.hash === '#cart') {
+      history.replaceState(null, '', location.pathname + location.search);
+      $('#cartOpen').click();
     } else if (firstLoad && location.hash === '#track') {
       openTrackOrder();
     } else if (firstLoad && INFO_PAGES[location.hash.slice(1)]) {
@@ -568,6 +571,7 @@ async function load() {
     tradeShows = [];
   }
   renderTradeShows();
+  renderProof(await api('/api/reviews').catch(() => null));
 }
 
 /* ------------------------------------------------------------ rendering --- */
@@ -772,6 +776,39 @@ function renderTradeShows() {
         ${s.location ? `<a class="show-link" href="${esc(maps)}" target="_blank" rel="noopener">Directions &rarr;</a>` : ''}
       </article>`;
     })
+    .join('');
+}
+
+// Totals only appear once they're big enough to reassure rather than undersell.
+const PROOF_MIN_ORDERS = 10;
+
+/** The "orders sent · cards sold" strip and the "What Buyers Say" reviews. */
+function renderProof(data) {
+  const reviews = (data && data.reviews) || [];
+  const stars = (n) => '★'.repeat(n) + '<i>' + '★'.repeat(5 - n) + '</i>';
+
+  const facts = [];
+  if (data && data.ordersShipped >= PROOF_MIN_ORDERS) {
+    facts.push(`<span><b>${data.ordersShipped.toLocaleString()}</b> orders sent</span>`);
+    if (data.cardsSold) facts.push(`<span><b>${data.cardsSold.toLocaleString()}</b> cards sold</span>`);
+  }
+  if (reviews.length) {
+    const avg = reviews.reduce((n, r) => n + r.rating, 0) / reviews.length;
+    facts.push(`<a href="#reviewsSection"><b class="proof-stars">★ ${avg.toFixed(1)}</b> from ${reviews.length} buyer review${reviews.length === 1 ? '' : 's'}</a>`);
+  }
+  const strip = $('#proofStrip');
+  strip.innerHTML = facts.join('<span class="proof-dot" aria-hidden="true">·</span>');
+  strip.classList.toggle('hidden', !facts.length || STORE_MODE === 'leftovers');
+
+  $('#reviewsSection').classList.toggle('hidden', !reviews.length);
+  $('#reviewsRow').innerHTML = reviews
+    .map(
+      (r) => `<figure class="review-card">
+        <div class="review-stars" aria-label="${r.rating} out of 5 stars">${stars(r.rating)}</div>
+        <blockquote>${esc(r.body)}</blockquote>
+        <figcaption>${esc(r.name)}</figcaption>
+      </figure>`
+    )
     .join('');
 }
 
@@ -1648,6 +1685,8 @@ function renderCart() {
   const items = cartItems();
   const cardCount = items.reduce((n, p) => n + p.cartQty, 0);
   $('#cartCount').textContent = cardCount;
+  $('#tabCartCount').textContent = cardCount;
+  $('#tabCartCount').hidden = !cardCount;
   // The visible "Cart" label is hidden on phones, so the count lives in the button's name.
   $('#cartOpen').setAttribute('aria-label', `Open cart, ${cardCount} card${cardCount === 1 ? '' : 's'}`);
 
@@ -2527,6 +2566,12 @@ document.addEventListener('click', (e) => {
     closeMobileNavMenu();
   }
 });
+
+$('#tabCart').onclick = () => $('#cartOpen').click();
+$('#tabCards').onclick = (e) => goToAllCards(e);
+$$('.tabbar [data-tab]').forEach((t) =>
+  t.classList.toggle('current', t.dataset.tab === (STORE_MODE === 'leftovers' ? 'leftovers' : 'home'))
+);
 
 $('#cartOpen').onclick = () => {
   const drawer = $('#cartDrawer');

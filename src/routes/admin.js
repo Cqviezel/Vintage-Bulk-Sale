@@ -1357,6 +1357,54 @@ router.delete('/trade-shows/:id', (req, res) => {
   res.json({ ok: true });
 });
 
+/* ---------------------------------------------------------------- reviews --- */
+
+const toAdminReview = (r) => ({ id: r.id, name: r.name, rating: r.rating, body: r.body, createdAt: r.created_at });
+const allReviews = db.prepare('SELECT * FROM reviews ORDER BY created_at DESC');
+const oneReview = db.prepare('SELECT * FROM reviews WHERE id = ?');
+const insertReview = db.prepare('INSERT INTO reviews (id, name, rating, body) VALUES (@id, @name, @rating, @body)');
+const updateReview = db.prepare('UPDATE reviews SET name = @name, rating = @rating, body = @body WHERE id = @id');
+const deleteReview = db.prepare('DELETE FROM reviews WHERE id = ?');
+
+function readReviewBody(body) {
+  const errors = [];
+  const name = String(body.name || '').trim().slice(0, 60);
+  if (!name) errors.push('Name is required.');
+  const text = String(body.body || '').trim().slice(0, 400);
+  if (!text) errors.push('Review text is required.');
+  const rating = Math.round(Number(body.rating));
+  if (!(rating >= 1 && rating <= 5)) errors.push('Rating must be 1 to 5 stars.');
+  return { errors, values: { name, rating, body: text } };
+}
+
+router.get('/reviews', (req, res) => {
+  res.json(allReviews.all().map(toAdminReview));
+});
+
+router.post('/reviews', (req, res) => {
+  const { errors, values } = readReviewBody(req.body || {});
+  if (errors.length) return res.status(400).json({ error: errors.join(' ') });
+  const id = 'rv' + crypto.randomBytes(8).toString('hex');
+  insertReview.run({ id, ...values });
+  res.status(201).json(toAdminReview(oneReview.get(id)));
+});
+
+router.put('/reviews/:id', (req, res) => {
+  const existing = oneReview.get(req.params.id);
+  if (!existing) return res.status(404).json({ error: 'Review not found.' });
+  const { errors, values } = readReviewBody(req.body || {});
+  if (errors.length) return res.status(400).json({ error: errors.join(' ') });
+  updateReview.run({ id: existing.id, ...values });
+  res.json(toAdminReview(oneReview.get(existing.id)));
+});
+
+router.delete('/reviews/:id', (req, res) => {
+  const existing = oneReview.get(req.params.id);
+  if (!existing) return res.status(404).json({ error: 'Review not found.' });
+  deleteReview.run(existing.id);
+  res.json({ ok: true });
+});
+
 /* ------------------------------------------------------------ promo codes --- */
 
 const PROMO_TYPES = new Set(['percent', 'fixed']);

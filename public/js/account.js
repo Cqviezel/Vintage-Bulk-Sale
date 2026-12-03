@@ -868,4 +868,16 @@ async function boot() {
   render();
 }
 
+// The tab bar marks this page; the cart count comes from the shop's saved cart.
+document.querySelectorAll('.tabbar [data-tab="claims"]').forEach((t) => t.classList.add('current'));
+try {
+  const saved = JSON.parse(localStorage.getItem('ctcg_cart_v3') || '[]');
+  const n = Array.isArray(saved) ? saved.reduce((sum, i) => sum + (Number(i && i.qty) || 1), 0) : 0;
+  const badge = document.getElementById('tabCartCount');
+  badge.textContent = n;
+  badge.hidden = !n;
+} catch {
+  // No saved cart (or storage blocked): the badge just stays hidden.
+}
+
 boot();

@@ -434,3 +434,18 @@ img{display:block;max-width:100%}
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
   .tcg:hover .tcg-img{transform:none}
 }
+
+/* ---------- phone tab bar ---------- */
+.tabbar{display:none}
+@media (max-width:860px){
+  .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:65;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding:4px 4px env(safe-area-inset-bottom);background:rgba(255,255,255,.96);backdrop-filter:saturate(180%) blur(12px);border-top:1px solid var(--border);box-shadow:0 -6px 18px -12px rgba(20,24,22,.25)}
+  .tabbar .tab{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:52px;padding:4px 2px;border:0;border-radius:12px;background:none;color:var(--text-3);font:inherit;font-size:11px;font-weight:600;line-height:1.1;text-align:center}
+  .tabbar .tab .i{width:22px;height:22px}
+  .tabbar .tab.current{color:var(--brand)}
+  .tabbar .tab.current::before{content:"";position:absolute;top:0;left:30%;right:30%;height:3px;border-radius:0 0 3px 3px;background:var(--gold)}
+  .tabbar .tab:active{background:var(--hover)}
+  .tab-count{position:absolute;top:3px;left:calc(50% + 4px);min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:var(--gold-bright);color:#1a2a21;font-size:10.5px;font-weight:800;line-height:18px}
+  .tab-count[hidden]{display:none}
+  body{padding-bottom:calc(60px + env(safe-area-inset-bottom))}
+  .toast{bottom:calc(76px + env(safe-area-inset-bottom))}
+}
