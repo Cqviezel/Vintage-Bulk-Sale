@@ -55,8 +55,8 @@ img{display:block;max-width:100%}
 /* ---------- buttons ---------- */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:40px;padding:0 16px;border-radius:var(--pill);font-size:13.5px;font-weight:600;white-space:nowrap;transition:background .15s,border-color .15s,color .15s,box-shadow .15s}
 :focus-visible{outline:2px solid var(--brand);outline-offset:2px}
-/* The brand green ring disappears on the dark green panels, so use the light gold there. */
-.gate-brand :focus-visible,.promo :focus-visible{outline-color:var(--gold-bright)}
+/* The purple ring disappears on the purple promo panel, so use the light pink there. */
+.promo :focus-visible{outline-color:var(--gold-bright)}
 /* View headings take focus on navigation only so screen readers announce the new page. */
 .page-head h1:focus{outline:none}
 .btn-primary{background:var(--brand);color:#fff;font-weight:650;box-shadow:var(--shadow-xs)}
@@ -83,23 +83,21 @@ img{display:block;max-width:100%}
 
 /* ---------- sign-in gate ---------- */
 .gate{min-height:100vh;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}
-.gate-brand{position:relative;overflow:hidden;isolation:isolate;display:flex;flex-direction:column;justify-content:center;padding:clamp(32px,4vw,64px) clamp(28px,5.5vw,96px);color:#f3efff;background:
-  radial-gradient(700px 380px at 110% -10%,rgba(236,79,151,.26),transparent 60%),
-  linear-gradient(140deg,#2b2350,#6b4ee6 60%,#7b5cff)}
-.gate-brand::after{content:"";position:absolute;inset:0;opacity:.6;background-image:linear-gradient(rgba(255,255,255,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.035) 1px,transparent 1px);background-size:44px 44px;mask-image:radial-gradient(ellipse at 30% 50%,#000 20%,transparent 75%);pointer-events:none}
+.gate-brand{position:relative;overflow:hidden;isolation:isolate;display:flex;flex-direction:column;justify-content:center;padding:clamp(32px,4vw,64px) clamp(28px,5.5vw,96px);color:#2b2350;background:linear-gradient(120deg,#ffd6e8,#e3d7ff 45%,#c9f2e3)}
+.gate-brand::after{content:"";position:absolute;inset:0;opacity:.55;background-image:radial-gradient(#fff 2px,transparent 2.5px);background-size:26px 26px;pointer-events:none}
 .gate-brand>*{position:relative;z-index:1}
 .gate-brand .logo-row{position:absolute;top:clamp(32px,4vw,64px);left:clamp(28px,5.5vw,96px)}
-.logo-row{display:flex;align-items:center;gap:12px;font-weight:750;font-size:clamp(17px,1.25vw,20px);letter-spacing:-.015em;color:#fff}
+.logo-row{display:flex;align-items:center;gap:12px;font-weight:750;font-size:clamp(17px,1.25vw,20px);letter-spacing:0;color:#2b2350}
 .logo-row img{width:clamp(36px,2.6vw,44px);height:clamp(36px,2.6vw,44px);border-radius:10px}
 .gate-hero{max-width:620px}
-.gate-brand h2{font-size:clamp(34px,min(3.4vw,6.2vh),58px);line-height:1.05;font-weight:750;letter-spacing:-.015em;color:#fff;text-wrap:balance}
-.gate-brand h2 em{font-style:normal;color:var(--gold-bright)}
-.gate-brand .lede{margin-top:18px;font-size:clamp(15.5px,1.15vw,19px);line-height:1.6;color:#d9d2f2;max-width:520px}
+.gate-brand h2{font-size:clamp(34px,min(3.4vw,6.2vh),58px);line-height:1.05;font-weight:700;letter-spacing:-.01em;color:#2b2350;text-wrap:balance}
+.gate-brand h2 em{font-style:normal;color:#ff5fa2}
+.gate-brand .lede{margin-top:18px;font-size:clamp(15.5px,1.15vw,19px);line-height:1.6;color:#4b4470;max-width:520px}
 .ticks{list-style:none;padding:0;margin:30px 0 0;display:grid;gap:14px}
-.ticks li{display:flex;gap:12px;align-items:center;font-size:clamp(14.5px,1.05vw,17px);color:#ece6ff}
-.ticks .i{color:var(--gold-bright);width:20px;height:20px}
+.ticks li{display:flex;gap:12px;align-items:center;font-size:clamp(14.5px,1.05vw,17px);color:#2b2350}
+.ticks .i{color:#ec4f97;width:20px;height:20px}
 .gate-brand .gate-foot{position:absolute;bottom:clamp(32px,4vw,64px);left:clamp(28px,5.5vw,96px);right:24px}
-.gate-foot{display:flex;flex-wrap:wrap;gap:8px 22px;font-size:13px;color:#9fb3a6}
+.gate-foot{display:flex;flex-wrap:wrap;gap:8px 22px;font-size:13px;color:#4b4470}
 .gate-foot span{display:inline-flex;align-items:center;gap:7px}
 .gate-foot .i{width:15px;height:15px;color:var(--gold)}
 
@@ -221,7 +219,7 @@ img{display:block;max-width:100%}
 .promo h3{margin-top:10px;font-size:20px;font-weight:750;letter-spacing:-.015em;color:#fff}
 .promo p{margin-top:6px;font-size:13px;line-height:1.55;color:#d9d2f2}
 .promo .btn{margin-top:16px;background:#fff;color:var(--brand);font-weight:650}
-.promo .btn:hover{background:#f0f2ef}
+.promo .btn:hover{background:#f3efff}
 .promo img{position:absolute;right:-18px;bottom:-18px;z-index:-1;width:96px;height:96px;border-radius:18px;opacity:.16;transform:rotate(-12deg)}
 
 /* ---------- card grid: the storefront's picture tile with the text under it ---------- */
@@ -449,3 +447,6 @@ img{display:block;max-width:100%}
   body{padding-bottom:calc(60px + env(safe-area-inset-bottom))}
   .toast{bottom:calc(76px + env(safe-area-inset-bottom))}
 }
+/* candy sign-in: white sticker for the stock count, rounder card */
+.gate-brand .stock{background:#fff;border-color:transparent;color:#4b4470;box-shadow:0 2px 0 rgba(43,35,80,.1)}
+.gate-card{border-radius:24px}

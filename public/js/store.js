@@ -789,8 +789,8 @@ function renderProof(data) {
 
   const facts = [];
   if (data && data.ordersShipped >= PROOF_MIN_ORDERS) {
-    facts.push(`<span><b>${data.ordersShipped.toLocaleString()}</b> orders sent</span>`);
-    if (data.cardsSold) facts.push(`<span><b>${data.cardsSold.toLocaleString()}</b> cards sold</span>`);
+    facts.push(`<span><i aria-hidden="true">📦</i><b>${data.ordersShipped.toLocaleString()}</b> orders shipped</span>`);
+    if (data.cardsSold) facts.push(`<span><i aria-hidden="true">🃏</i><b>${data.cardsSold.toLocaleString()}</b> cards sold</span>`);
   }
   if (reviews.length) {
     const avg = reviews.reduce((n, r) => n + r.rating, 0) / reviews.length;
@@ -858,7 +858,7 @@ function productBuyHtml(p) {
               cartQty > 0
                 ? cartControlHtml(p.id, cartQty, p.qty, p.name)
                 : `<button class="add" data-add="${esc(p.id)}" aria-label="Add ${esc(p.name)} to cart">
-                     <svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add
+                     <svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="add-word">Add</span>
                    </button>`
             }`;
 }
@@ -975,9 +975,10 @@ function renderProducts(replaceUrl) {
           const cartQty = cart.get(p.id) || 0;
           return `
       <article class="product" data-view="${esc(p.id)}">
-        <div class="product-image${p.variant && p.variant !== 'Normal' ? ' variant' : ''}" role="button" tabindex="0" aria-label="View details for ${esc(p.name)}">
+        <div class="product-image${p.variant && p.variant !== 'Normal' ? ' variant' : ''}${/holo/i.test(p.variant || '') ? ' holo' : ''}" role="button" tabindex="0" aria-label="View details for ${esc(p.name)}${tileBadgeWords(p)}">
           <img ${thumbAttrs(p.image)} alt="${esc(p.name)}" loading="lazy" decoding="async"
                onload="this.classList.add('loaded')">
+          ${tileBadgesHtml(p)}
         </div>
         <div class="product-body">
           <div class="meta">${p.setSymbol ? `<img class="set-icon" src="${esc(p.setSymbol)}" alt="" loading="lazy">` : ''}${esc(p.set)}${p.number ? ' &middot; ' + esc(p.number) : ''}</div>
@@ -986,9 +987,7 @@ function renderProducts(replaceUrl) {
             ${p.channel === 'claim'
               ? `<span class="tag claim-tag">${esc(claimSaleLabel(p.claimSale))}</span>`
               : condTagHtml(p.condition)}
-            ${p.variant && p.variant !== 'Normal' ? `<span class="tag variant">${esc(p.variant)}</span>` : ''}
             ${isUnlimitedWotc(p) ? '<span class="tag unlimited-tag">Unlimited</span>' : ''}
-            ${showsStock(p) ? stockNoteHtml(p) : ''}
           </div>
           <div class="product-buy" data-cart-qty="${cartQty}">
             ${productBuyHtml(p)}
@@ -998,7 +997,7 @@ function renderProducts(replaceUrl) {
         })
         .join('')
     : STORE_MODE === 'leftovers' && !catalog.length
-      ? `<div class="empty-state"><span class="es-ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg></span><h3>No Leftovers Right Now</h3><p>Every card from our recent claim sales has found a home. Cards nobody claims show up here about 2 hours after they're posted.</p><div class="es-actions"><a class="btn-solid" href="#" data-claim-link>Join The Claim Channel</a><a class="btn-outline" href="/">Browse All Cards</a></div></div>`
+      ? `<div class="empty-state"><span class="es-ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg></span><h3>All Snapped Up!</h3><p>Every card from our recent claim sales has found a home. Cards nobody claims show up here about 2 hours after they're posted.</p><div class="es-actions"><a class="btn-solid" href="#" data-claim-link>Join The Claim Channel</a><a class="btn-outline" href="/">Browse All Cards</a></div></div>`
       : noResultsHtml(filters);
 
   // Nothing at all on /leftovers: drop the filters and show a proper empty state.
@@ -1035,6 +1034,31 @@ function renderProducts(replaceUrl) {
   renderPagination(totalPages);
   renderFacets(filters);
   writeFiltersToUrl(replaceUrl === true);
+}
+
+/** Stickers on a grid card's picture: the variant (with a sparkle for holos) and, when
+    stock is short, "Last one!" or "Only 2 left". A plain "8 in stock" stays in Quick View. */
+function tileBadges(p) {
+  const out = [];
+  if (p.variant && p.variant !== 'Normal') {
+    out.push({ cls: 'variant', text: (/holo/i.test(p.variant) ? '✨ ' : '') + p.variant });
+  }
+  if (showsStock(p)) {
+    const s = stockLabel(p);
+    if (s.level) out.push({ cls: s.level, text: s.level === 'low' ? 'Last one!' : s.text });
+  }
+  return out;
+}
+function tileBadgesHtml(p) {
+  const b = tileBadges(p);
+  return b.length
+    ? `<div class="pi-badges" aria-hidden="true">${b.map((x) => `<span class="pi-badge ${x.cls}">${esc(x.text)}</span>`).join('')}</div>`
+    : '';
+}
+/** The same facts for screen readers, added to the picture's label. */
+function tileBadgeWords(p) {
+  const b = tileBadges(p);
+  return b.length ? esc(', ' + b.map((x) => x.text.replace('✨ ', '')).join(', ')) : '';
 }
 
 function stockNoteHtml(p) {
@@ -2795,11 +2819,11 @@ function applyStoreMode() {
 
   document.body.classList.add('store-leftovers');
   $('.hero h1').innerHTML = 'Claim sale <em>leftovers!</em>';
-  $('.hero p').textContent = 'Cards nobody claimed in our Telegram claim sales. Each is a single copy at its claim sale price.';
+  $('.hero p').textContent = 'Cards nobody claimed in our Telegram sales, still at claim prices. One copy each, so snooze, you lose!';
   $('#heroLatest').closest('.hero-links').innerHTML =
     '<a href="/">Browse All Cards</a><span aria-hidden="true">&middot;</span><a href="#" id="joinTelegram">Join The Claim Channel</a>';
-  $('#catalogue .section-head h2').textContent = 'Leftover Claim Sale Cards';
-  $('#catalogue .section-head p').textContent = 'Each card links to its Telegram post, where you can check its condition.';
+  $('#catalogue .section-head h2').innerHTML = '<span class="h-emoji" aria-hidden="true">🎁</span>Leftover Loot';
+  $('#catalogue .section-head p').textContent = 'Each card links to its Telegram post, so you can check its condition.';
   $('#leftoversPromo').classList.add('hidden');
   $('#heroBubble').textContent = 'last chance cards!';
   $('#newSection').classList.add('hidden');
@@ -2813,7 +2837,7 @@ function renderLeftoversPromo() {
   if (!box || STORE_MODE === 'leftovers') return;
   const n = products.filter((p) => p.channel === 'claim').length;
   box.classList.toggle('hidden', !n);
-  $('#leftoversCount').textContent = `${n} card${n === 1 ? '' : 's'} nobody claimed in our Telegram claim sales, at claim sale prices.`;
+  $('#leftoversCount').textContent = `${n} unclaimed card${n === 1 ? '' : 's'} from our Telegram sales, still at claim prices.`;
 }
 
 applyStoreMode();

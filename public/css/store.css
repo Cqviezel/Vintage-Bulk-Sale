@@ -859,3 +859,84 @@ body.store-leftovers .catalogue{margin-top:32px}
   body.has-cartbar .added-pop{bottom:calc(140px + env(safe-area-inset-bottom))}
   .toast{bottom:calc(76px + env(safe-area-inset-bottom))}
 }
+
+/* ---------- candy polish: sticker headings, soft tiles, scalloped footer ---------- */
+.section-head h2,.rail-head h2{font-size:clamp(24px,2vw,30px);font-weight:600;letter-spacing:0;color:#2b2350}
+.section-head h2::before,.rail-head h2::before{display:none}
+.h-emoji{display:inline-block;margin-right:10px;transform:rotate(-8deg)}
+.product-image,.new-card-img{border-radius:18px;border-color:transparent;background:linear-gradient(160deg,#fff 40%,#f3efff);box-shadow:0 3px 0 rgba(43,35,80,.07),0 10px 24px -14px rgba(43,35,80,.25)}
+.product:hover .product-image,.new-card:hover .new-card-img{border-color:var(--gold-border);background:linear-gradient(160deg,#fff 30%,#ffeaf4);box-shadow:0 5px 0 rgba(43,35,80,.08),0 18px 30px -16px rgba(43,35,80,.35);transform:translateY(-4px) rotate(-1deg)}
+.product-buy .price,.new-card-price{color:#2b2350}
+.add,.product-buy .add{border-radius:var(--pill)}
+.set-tile{border-radius:18px;border-color:transparent;box-shadow:0 3px 0 rgba(43,35,80,.06)}
+.set-tile:hover{border-color:var(--gold-border);transform:translateY(-2px) rotate(-1deg)}
+.set-tile-ico{border-radius:12px;background:var(--brand-soft)}
+.facets{border-radius:20px;background:#fff}
+.empty-state{border-radius:24px;border-color:transparent}
+.show-card{border-radius:18px;border-color:transparent;box-shadow:0 3px 0 rgba(43,35,80,.06)}
+.proof{gap:8px;padding:0;background:none;border:0;font-size:13.5px}
+.proof>span:not(.proof-dot),.proof>a{display:inline-flex;align-items:center;gap:6px;padding:7px 15px;border-radius:99px;background:#fff;color:var(--text-2);box-shadow:0 3px 0 rgba(43,35,80,.1)}
+.proof i{font-style:normal}
+.proof b{color:#2b2350;font-family:var(--display);font-weight:600;font-size:15px}
+.proof-dot{display:none}
+.leftovers-promo{border:0;border-radius:22px;padding:16px 20px;background:linear-gradient(120deg,#ffe0c7,#ffd6e8 60%,#fff1b0);box-shadow:0 4px 0 rgba(43,35,80,.08)}
+.leftovers-promo:hover{box-shadow:0 6px 0 rgba(43,35,80,.1);transform:translateY(-1px)}
+.lp-ico{width:44px;height:44px;border:0;border-radius:14px;color:#ec4f97;transform:rotate(-8deg);box-shadow:0 3px 0 rgba(43,35,80,.1)}
+.lp-text b{font-family:var(--display);font-size:18px;font-weight:600;color:#2b2350}
+.lp-text span{color:#5b4f7d}
+.lp-cta{padding:9px 16px;border-radius:99px;background:#2b2350;color:#fff;font-family:var(--display);font-weight:600}
+.reviews h2{color:#2b2350}
+.review-row{padding:6px 4px 12px}
+.review-card{position:relative;border:0;border-radius:22px;padding:18px 20px;box-shadow:0 4px 0 rgba(43,35,80,.08)}
+.review-card:nth-child(odd){transform:rotate(-1deg)}
+.review-card:nth-child(even){transform:rotate(1deg)}
+.review-card blockquote{font-size:15px}
+.review-card figcaption{color:#4f37b8}
+.claims-cta{border:0;border-radius:26px;padding:24px 28px;background:linear-gradient(120deg,#e3d7ff,#ffd6e8 55%,#c9f2e3)}
+.cc-ico{width:52px;height:52px;border:0;background:#fff;color:#7b5cff;transform:rotate(-8deg);box-shadow:0 3px 0 rgba(43,35,80,.1)}
+.cc-text h3{font-size:22px;font-weight:600;color:#2b2350}
+.cc-text p{color:#4b4470}
+.claims-cta .btn-solid{background:#2b2350;font-family:var(--display);font-weight:600;font-size:15px}
+.claims-cta .btn-solid:hover{background:#3d3270}
+.btn-solid{font-family:var(--display);font-weight:600;font-size:15px}
+.footer{position:relative;margin-top:84px}
+.footer::before{content:"";position:absolute;left:0;right:0;top:-15px;height:16px;background:radial-gradient(circle at 14px 16px,#2b2350 14px,transparent 14.5px) 0 0/28px 16px repeat-x}
+@media (max-width:860px){
+  .claims-cta{padding:20px}
+  .lp-text{flex:1 1 calc(100% - 64px)}
+  .lp-cta{width:auto;margin-left:60px;padding:8px 14px}
+}
+@media (prefers-reduced-motion:reduce){
+  .product:hover .product-image,.new-card:hover .new-card-img,.set-tile:hover{transform:none}
+}
+
+/* ---------- card tiles: bigger art, stickers on the picture, holo shine ---------- */
+.product-image{aspect-ratio:63/80}
+.product-image img{top:4.5%;left:6%;width:88%;height:91%}
+.pi-badges{position:absolute;left:8px;right:8px;bottom:8px;z-index:2;display:flex;flex-wrap:wrap;gap:4px;pointer-events:none}
+.pi-badge{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:99px;background:#fff;font:600 11.5px/1 var(--display);color:#2b2350;white-space:nowrap;box-shadow:0 2px 0 rgba(43,35,80,.14)}
+.pi-badge.variant{background:linear-gradient(120deg,#ffe3f0,#ece4ff 50%,#dcf7ec)}
+.pi-badge.low{background:#ff5fa2;color:#fff;transform:rotate(-3deg)}
+.pi-badge.few{background:#ffe27a;color:#5e3b00}
+/* a rainbow sheen sweeps across holo cards on hover */
+.product-image.holo::after{content:"";position:absolute;top:4.5%;left:6%;width:88%;height:91%;z-index:1;border-radius:4%;pointer-events:none;background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.6) 42%,rgba(255,150,220,.35) 48%,rgba(150,210,255,.35) 54%,rgba(190,255,220,.3) 58%,transparent 70%) no-repeat;background-size:300% 100%;background-position:110% 0;mix-blend-mode:screen;opacity:0;transition:opacity .2s}
+.product:hover .product-image.holo::after{opacity:1;animation:holo-sweep 1.1s var(--ease) forwards}
+@keyframes holo-sweep{from{background-position:110% 0}to{background-position:-10% 0}}
+.product h3{font-family:var(--display);font-size:16px;font-weight:600;letter-spacing:0;color:#2b2350}
+.product .tags{margin-top:5px}
+.product-buy{padding-top:8px}
+.product-buy .price{font-size:20px}
+@media (max-width:600px){
+  .grid{gap:22px 12px}
+  .pi-badges{left:6px;right:6px;bottom:6px}
+  .pi-badge{height:20px;padding:0 7px;font-size:10.5px}
+  .product h3{font-size:15px}
+  /* price and a round + button share one row; the stepper keeps its own row once in the cart */
+  .product-buy:has(> .add){flex-wrap:nowrap}
+  .product-buy > .add{flex:0 0 40px;width:40px;height:40px;padding:0;justify-content:center;border-radius:50%}
+  .product-buy > .add .i{width:20px;height:20px}
+  .product-buy > .add .add-word{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+}
+@media (prefers-reduced-motion:reduce){
+  .product:hover .product-image.holo::after{animation:none;opacity:.6;background-position:50% 0}
+}
