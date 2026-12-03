@@ -1565,6 +1565,20 @@ router.put('/settings', (req, res) => {
   }
 
   if (body.hubIntro !== undefined) patch.hubIntro = String(body.hubIntro).trim().slice(0, 300);
+  if (body.hubTopic !== undefined) {
+    const raw = String(body.hubTopic).trim().slice(0, 200);
+    const topic = channelHub.parseTopicLink(raw);
+    if (raw && !topic) {
+      return res.status(400).json({
+        error: 'Hub Topic Link should be a topic link like https://t.me/crazedtcg/123 (in Telegram: long-press the topic → Copy Link).',
+      });
+    }
+    const group = String(process.env.TELEGRAM_RESTOCK_CHANNEL || '').replace(/^@/, '').toLowerCase();
+    if (topic && topic.chat && group && !group.startsWith('-') && topic.chat.toLowerCase() !== group) {
+      return res.status(400).json({ error: `That topic link is for @${topic.chat}, but the bot posts to @${group}.` });
+    }
+    patch.hubTopic = raw;
+  }
   if (body.creditEnabled !== undefined) patch.creditEnabled = body.creditEnabled === 'off' ? 'off' : 'on';
   const CREDIT_LIMITS = {
     creditEvery: [1, 100000, 'Spend per reward'],

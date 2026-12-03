@@ -159,6 +159,14 @@ heading, with every card that went live from it underneath (name + price). A bat
 in progress when the app shuts down (e.g. a Railway redeploy) is sent immediately rather
 than dropped.
 
+The shop links sit in the post's text (no buttons), and the bot strikes cards out as
+**SOLD** in its own restock posts as they sell.
+
+**Hub post.** Admin → Settings → **Telegram Hub** posts and pins a menu (shop links and live
+stock numbers) in that group, kept up to date every 30 minutes. In a group with Topics it
+goes in a topic of its own: make one (e.g. "🛒 Start Here"), long-press it → **Copy Link**,
+and paste that as **Hub Topic Link**. The hub post is never posted to General.
+
 ### Buyer DMs: wishlists and referrals
 
 Buyers and members talk to the shop bot in a private chat:

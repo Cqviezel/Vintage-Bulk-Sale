@@ -396,9 +396,11 @@
         </section>
 
         <section class="settings-section">
-          <div class="section-intro"><h3>Telegram Hub</h3><p>Your main channel, where the bot posts restocks. The bot strikes cards out as SOLD in its own restock posts, adds shop buttons under them, and can post and pin a menu with live stock numbers.</p></div>
+          <div class="section-intro"><h3>Telegram Hub</h3><p>Your main group, where the bot posts restocks. The bot strikes cards out as SOLD in its own restock posts, and can post and pin a menu with shop links and live stock numbers in a topic of its own.</p></div>
           <div class="form-grid">
             <div class="full" id="hubStatus"><p class="small muted" style="margin:0">Checking the channel…</p></div>
+            <div class="full"><label for="settingHubTopic">Hub Topic Link</label><input id="settingHubTopic" maxlength="200" inputmode="url" placeholder="https://t.me/crazedtcg/123" aria-describedby="settingHubTopicHelp">
+              <div class="field-hint" id="settingHubTopicHelp">The topic the hub post goes in, so it stays out of General. In Telegram, make a topic such as <b>🛒 Start Here</b>, long-press it → <b>Copy Link</b>, paste it here and Save Changes.</div></div>
             <div class="full"><label for="settingHubIntro">Hub Post Intro Line</label><input id="settingHubIntro" maxlength="300" placeholder="Vintage Pokémon singles. Pay by PayNow, tracked mail across Singapore.">
               <div class="field-hint">Shown under your shop's name in the pinned hub post. Save Changes, then Update Numbers Now to put it on the post.</div></div>
             <div class="full hub-actions" data-no-dirty>

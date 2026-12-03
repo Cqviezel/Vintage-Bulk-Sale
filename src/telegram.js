@@ -434,7 +434,8 @@ async function sendRestockSummary(sets, totalCount) {
   // names), the sold count and the footer link added around the blocks need headroom,
   // and every line is measured as it reads once marked SOLD (struck through), since the
   // bot edits these posts as cards sell and an edit can't make a message too long.
-  const CONTENT_BUDGET = TELEGRAM_MAX_LEN - 300;
+  // The footer's links (shop, the set, restock alerts) carry long URLs, hence 600.
+  const CONTENT_BUDGET = TELEGRAM_MAX_LEN - 600;
   const SOLD_EXTRA = '<s></s> <b>SOLD</b>'.length;
 
   const lineLen = (c) =>
@@ -509,7 +510,6 @@ async function sendRestockSummary(sets, totalCount) {
       text: hub.renderRestock(payload, new Set(), emojis),
       parse_mode: 'HTML',
       disable_web_page_preview: true,
-      reply_markup: hub.restockButtons(payload),
     });
     if (!result.ok) {
       console.error(`[telegram] restock summary failed: ${result.reason}`);
@@ -693,6 +693,7 @@ function sendFullStockReport() {
   if (!products.length) {
     return post('sendMessage', {
       chat_id: process.env.TELEGRAM_ADMIN_CHAT_ID,
+      message_thread_id: threadId('TELEGRAM_TOPIC_OUT_OF_STOCK'),
       text: '<b>Stock report</b>\nNothing out of stock right now.',
       parse_mode: 'HTML',
       reply_markup: STOCK_REPORT_BUTTON,
@@ -1476,6 +1477,7 @@ async function sendTest() {
   }
   return post('sendMessage', {
     chat_id: process.env.TELEGRAM_ADMIN_CHAT_ID,
+    message_thread_id: threadId('TELEGRAM_TOPIC_SALES'),
     text: '<b>Crazed TCG</b>\nTest notification - your bot is wired up correctly.',
     parse_mode: 'HTML',
   });
