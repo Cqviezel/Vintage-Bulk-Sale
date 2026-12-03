@@ -182,6 +182,7 @@ function setBotUsername(name) {
   botUsername = String(name || '');
 }
 function wishlistLink() {
+  if (getSettings().restockAlerts !== 'on') return '';
   return botUsername ? `https://t.me/${botUsername}?start=wishlist` : '';
 }
 
@@ -392,7 +393,7 @@ async function refreshHub({ force = false } = {}) {
 
 /* ---------------------------------------------------- channel details --- */
 
-let channelInfo = { at: 0, members: 0, username: '', title: '', isForum: null };
+let channelInfo = { at: 0, members: 0, username: '', title: '', isForum: null, type: '' };
 
 /** Member count, @name and whether it has topics, asked of Telegram at most once an hour. */
 async function refreshChannelInfo({ force = false } = {}) {
@@ -409,6 +410,7 @@ async function refreshChannelInfo({ force = false } = {}) {
     username: chat.ok ? chat.result.username || '' : channelInfo.username,
     title: chat.ok ? chat.result.title || '' : channelInfo.title,
     isForum: chat.ok ? Boolean(chat.result.is_forum) : channelInfo.isForum,
+    type: chat.ok ? chat.result.type || '' : channelInfo.type,
   };
   return channelInfo;
 }
@@ -434,8 +436,15 @@ async function adminStatus(botId) {
     username: info.username,
     members: info.members,
     linkedMatches: Boolean(publicMemberCount()),
-    canPost: Boolean(m && (m.status === 'creator' || m.can_post_messages)),
-    canEdit: Boolean(m && (m.status === 'creator' || m.can_edit_messages)),
+    // "Post messages" and "Edit messages of others" only exist in broadcast channels. In a
+    // group any member who isn't muted can post, and a bot can always edit its own posts.
+    canPost: Boolean(
+      m &&
+        (info.type === 'channel'
+          ? m.status === 'creator' || m.can_post_messages
+          : ['creator', 'administrator', 'member'].includes(m.status) || (m.status === 'restricted' && m.can_send_messages))
+    ),
+    canEdit: Boolean(m && (info.type === 'channel' ? m.status === 'creator' || m.can_edit_messages : m.status !== 'left' && m.status !== 'kicked')),
     isAdmin: Boolean(m && (m.status === 'administrator' || m.status === 'creator')),
     canPin: Boolean(m && (m.status === 'creator' || m.can_pin_messages)),
     isForum: info.isForum,

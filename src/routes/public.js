@@ -112,6 +112,8 @@ router.get('/settings', (req, res) => {
     credit: storeCredit.publicRules(),
     // Members of the main Telegram channel (0 = unknown), for "Join 1,240 collectors".
     channelMembers: channelHub.publicMemberCount(),
+    // Restock alerts on the Telegram bot (Admin → Settings → Telegram).
+    restockAlerts: s.restockAlerts === 'on',
   });
 });
 

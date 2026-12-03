@@ -318,6 +318,9 @@ const DEFAULT_SETTINGS = {
   // The link of the group topic the hub post goes in (e.g. https://t.me/crazedtcg/123).
   // Required in a group with topics, so the post never lands in General.
   hubTopic: '',
+  // Restock alerts: buyers list cards on the Telegram bot (/wishlist) and get a message when
+  // one comes back. 'off' hides every link to it and stops the bot's alerts.
+  restockAlerts: 'off',
 };
 
 const insertSetting = db.prepare(

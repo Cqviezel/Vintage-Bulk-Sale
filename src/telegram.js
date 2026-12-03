@@ -917,8 +917,10 @@ function wishlistMessage(products) {
  * and cancel-restocks). Each call is one live transition, so a card that sells out and
  * returns alerts its wishlisters again without any extra bookkeeping.
  */
+const alertsOn = () => getSettings().restockAlerts === 'on';
+
 async function alertWishlists(rows) {
-  if (!process.env.TELEGRAM_BOT_TOKEN) return;
+  if (!process.env.TELEGRAM_BOT_TOKEN || !alertsOn()) return;
   const byKey = new Map();
   for (const r of rows) {
     if (r.status !== 'live' || !(Number(r.qty) > 0)) continue;
@@ -944,12 +946,14 @@ async function alertWishlists(rows) {
   }
 }
 
-const PRIVATE_HELP = [
+const PRIVATE_HELP_FULL = [
   '<b>Crazed TCG</b>',
   'Use /wishlist to get a message when a card is back in stock.',
   '/wishlist — see and edit your wishlist',
   '/referral — get your referral code',
 ].join('\n');
+const PRIVATE_HELP_SHORT = ['<b>Crazed TCG</b>', '/referral — get your referral code'].join('\n');
+const privateHelp = () => (alertsOn() ? PRIVATE_HELP_FULL : PRIVATE_HELP_SHORT);
 
 // Between typing a card name and tapping its set. In memory only: a restart just means
 // the user taps Add a card again.
@@ -1134,11 +1138,13 @@ async function handlePrivateMessage(msg) {
   const [head = '', payload = ''] = text.split(/\s+/);
   const command = head.split('@')[0].toLowerCase();
 
+  if (command === '/referral') return handleReferralCommand(msg);
+  // With restock alerts off (Admin → Settings), wishlist links and commands get the help.
+  if (!alertsOn()) return replyPrivate(msg, privateHelp());
   // t.me/<bot>?start=wishlist (the storefront's "Tell Me When It's Back") opens the wishlist.
   if (command === '/start' && payload.toLowerCase() === 'wishlist') return handleWishlistCommand(msg);
-  if (command === '/start' || command === '/help') return replyPrivate(msg, PRIVATE_HELP);
+  if (command === '/start' || command === '/help') return replyPrivate(msg, privateHelp());
   if (command === '/wishlist') return handleWishlistCommand(msg);
-  if (command === '/referral') return handleReferralCommand(msg);
   if (!text.startsWith('/')) return startWishPick(msg, text);
 }
 
@@ -1426,14 +1432,7 @@ async function startPolling() {
       { command: 'order', description: 'Look up one order by ID' },
     ],
   }).catch(() => {});
-  await post('setMyCommands', {
-    scope: { type: 'all_private_chats' },
-    commands: [
-      { command: 'wishlist', description: 'Restock alerts for cards you want' },
-      { command: 'referral', description: 'Get your referral code' },
-      { command: 'help', description: 'How this bot works' },
-    ],
-  }).catch(() => {});
+  await syncPrivateCommands();
 
   let offset = 0;
   while (polling) {
@@ -1483,7 +1482,20 @@ async function sendTest() {
   });
 }
 
+/** The bot's command menu in private chats; /wishlist only while restock alerts are on. */
+function syncPrivateCommands() {
+  return post('setMyCommands', {
+    scope: { type: 'all_private_chats' },
+    commands: [
+      alertsOn() ? { command: 'wishlist', description: 'Restock alerts for cards you want' } : null,
+      { command: 'referral', description: 'Get your referral code' },
+      { command: 'help', description: 'How this bot works' },
+    ].filter(Boolean),
+  }).catch(() => {});
+}
+
 module.exports = {
+  syncPrivateCommands,
   notifyNewOrder,
   notifyOutOfStock,
   queueRestock,

@@ -2334,7 +2334,8 @@ async function loadHub() {
           <li>🃏 ${h.trackedPosts} restock post${h.trackedPosts === 1 ? '' : 's'} being marked as cards sell (posts from the last 3 weeks).</li>
         </ul>
       </div>`;
-    $('#hubPostBtn').disabled = Boolean(h.isForum && !h.hubTopic);
+    hubNeedsTopic = Boolean(h.isForum);
+    syncHubPostBtn();
     $('#hubRefreshBtn').disabled = !h.hubMessageId;
     $('#hubPostBtn').textContent = h.hubMessageId ? 'Post A New Hub Message' : 'Post & Pin Hub Message';
   } catch (err) {
@@ -2342,9 +2343,24 @@ async function loadHub() {
   }
 }
 
+// In a group with topics the hub post needs a topic link. Post saves a newly pasted one
+// itself, so it doesn't need Save Changes first.
+let hubNeedsTopic = false;
+const hubTopicLooksOk = () => /^(https?:\/\/)?(t|telegram)\.me\/(c\/\d+|[A-Za-z0-9_]{4,32})\/\d+(\/\d+)?\/?$|^\d+$/i.test($('#settingHubTopic').value.trim());
+function syncHubPostBtn() {
+  $('#hubPostBtn').disabled = hubNeedsTopic && !hubTopicLooksOk();
+}
+$('#settingHubTopic').addEventListener('input', syncHubPostBtn);
+
 $('#hubPostBtn').onclick = async () => {
   const button = $('#hubPostBtn');
   const out = $('#hubResult');
+  try {
+    await api('/api/admin/settings', { method: 'PUT', body: JSON.stringify({ hubTopic: $('#settingHubTopic').value }) });
+  } catch (err) {
+    out.textContent = err.message;
+    return;
+  }
   if (!confirm('Post the hub message to its topic now and pin it? Your other pinned posts stay pinned.')) return;
   button.disabled = true;
   try {
@@ -2455,6 +2471,7 @@ async function loadSettings() {
     $('#settingAutoLeftovers').value = s.autoLeftovers === 'off' ? 'off' : 'on';
     buyerUpdatesOn = s.buyerUpdates !== 'off';
     $('#settingBuyerUpdates').checked = buyerUpdatesOn;
+    $('#settingRestockAlerts').checked = s.restockAlerts === 'on';
     $('#settingLeftoverCondition').value = ['NM', 'LP', 'MP', 'HP'].includes(s.leftoverCondition) ? s.leftoverCondition : 'NM';
     $('#settingMailing').value = s.mailing;
     $('#settingMinimum').value = s.minimum;
@@ -2524,6 +2541,7 @@ $('#saveSettings').onclick = async () => {
         claimTelegram: $('#settingClaimTelegram').value,
         autoLeftovers: $('#settingAutoLeftovers').value,
         buyerUpdates: $('#settingBuyerUpdates').checked ? 'on' : 'off',
+        restockAlerts: $('#settingRestockAlerts').checked ? 'on' : 'off',
         leftoverCondition: $('#settingLeftoverCondition').value,
         mailing: $('#settingMailing').value,
         minimum: $('#settingMinimum').value,
