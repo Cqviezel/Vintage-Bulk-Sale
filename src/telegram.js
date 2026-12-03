@@ -510,7 +510,6 @@ async function sendRestockSummary(sets, totalCount) {
       text: hub.renderRestock(payload, new Set(), emojis),
       parse_mode: 'HTML',
       disable_web_page_preview: true,
-      reply_markup: hub.restockButtons(payload),
     });
     if (!result.ok) {
       console.error(`[telegram] restock summary failed: ${result.reason}`);
