@@ -1440,7 +1440,9 @@ function orderRow(o) {
     <td><div class="ord-items"><span class="ord-thumbs">${thumbs}</span><span class="small">${esc(o.items.map((i) => i.name).join(', '))}</span></div>
       <div class="small muted">${o.items.length} card${o.items.length === 1 ? '' : 's'}${o.promoCode ? ` · code ${esc(o.promoCode)}` : ''}${o.creditUsed ? ` · ${money(o.creditUsed)} credit` : ''}</div></td>
     <td class="r"><b>${money(o.total)}</b>${o.fee ? `<div class="small muted">incl. ${money(o.fee)} mailing</div>` : ''}</td>
-    <td><span class="ord-delivery">${pickup ? 'Pickup' : 'Mail'}</span>${trackingLinkHtml(o)}${
+    <td><span class="ord-delivery">${pickup ? 'Pickup' : 'Mail'}</span>${
+      o.pickupLabel ? `<div class="small muted">📍 ${esc(o.pickupLabel)}</div>` : ''
+    }${trackingLinkHtml(o)}${
       alertBad ? `<div class="small" style="color:var(--red-ink)">Telegram alert ${esc(o.notifyState)}</div>` : ''
     }</td>
     ${tick('paid', paid, 'Paid', cancelled || packed)}
@@ -1724,7 +1726,7 @@ function openOrder(id) {
       <div><label>Telegram</label><div>${esc(o.telegram || '—')}</div></div>
       <div><label>Email</label><div>${esc(o.email || '—')}</div></div>
       <div><label>Phone</label><div>${esc(o.phone || '—')}</div></div>
-      <div><label>Delivery</label><div>${esc(o.delivery)}</div></div>
+      <div><label>Delivery</label><div>${esc(o.delivery)}${o.pickupLabel ? `<div class="small muted">📍 ${esc(o.pickupLabel)}</div>` : ''}</div></div>
       <div><label>Status</label><div><span class="status order-${slug(o.status)}">${esc(o.status)}</span></div></div>
       <div><label>Telegram Notification</label><div>
         <span class="status notify-${slug(o.notifyState)}">${esc(o.notifyState)}</span>
@@ -2023,11 +2025,39 @@ let tradeShowCache = [];
 
 async function loadTradeShows() {
   try {
-    tradeShowCache = await api('/api/admin/trade-shows');
+    const [shows, collect] = await Promise.all([
+      api('/api/admin/trade-shows'),
+      api('/api/admin/collect-link').catch(() => null),
+    ]);
+    tradeShowCache = shows;
     renderTradeShowRows();
+    renderCollectLink(collect);
   } catch (err) {
     toast(err.message, true);
   }
+}
+
+/** The one link buyers use to opt in to self-collect at an event (post it anywhere). */
+function renderCollectLink(c) {
+  const box = $('#collectLinkBox');
+  if (!box || !c) return;
+  const row = (label, url, note) => `
+    <div class="collect-link-row">
+      <div><b>${label}</b><div class="small muted">${note}</div></div>
+      <code>${esc(url)}</code>
+      <button class="btn" type="button" data-copy-link="${esc(url)}">Copy</button>
+    </div>`;
+  box.innerHTML =
+    (c.telegram !== c.website ? row('In Telegram', c.telegram, 'Opens the shop app in Telegram, already logged in') : '') +
+    row('In a browser', c.website, 'Opens My Claims; they log in with Telegram') +
+    `<div class="small muted" style="margin-top:8px">${
+      c.upcoming
+        ? `Buyers pick one of your ${c.upcoming === 1 ? 'upcoming show' : c.upcoming + ' upcoming shows'}. Their unpaid claim bills switch to free self-collect, and so do new claims until that show is over. You get a Telegram message each time.`
+        : 'No upcoming shows right now: add one, or buyers will only see mailing.'
+    }</div>`;
+  box.querySelectorAll('[data-copy-link]').forEach(
+    (b) => (b.onclick = async () => toast((await copyToClipboard(b.dataset.copyLink)) ? 'Link copied.' : 'Could not copy. Select it by hand.'))
+  );
 }
 
 function formatShowRange(startDate, endDate) {
@@ -2835,7 +2865,7 @@ function trackerRow(o) {
         <option value="hold"${delivery === 'hold' ? ' selected' : ''}>Hold</option>
         <option value="holdpaid"${delivery === 'holdpaid' ? ' selected' : ''} title="Held for a later parcel, mailing already paid">Hold – Paid</option>
         <option value="pickup"${delivery === 'pickup' ? ' selected' : ''}>Pickup</option>
-      </select>${trackingLinkHtml(o)}</td>
+      </select>${o.pickupLabel && delivery === 'pickup' ? `<div class="small muted trk-collect">📍 ${esc(o.pickupLabel)}</div>` : ''}${trackingLinkHtml(o)}</td>
       ${tick('billed', o.billed || paid, 'Billed', cancelled || paid)}
       ${tick('paid', paid, 'Paid', cancelled || packed)}
       ${tick('packed', packed, 'Packed', cancelled || !paid || shipped)}

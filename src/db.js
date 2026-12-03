@@ -217,6 +217,18 @@ ensureColumn('orders', 'tracking_number', "TEXT NOT NULL DEFAULT ''");
 // '' = the window runs from created_at, as it always has. See reservationFields() in
 // src/orders.js and the sweep in src/reservations.js.
 ensureColumn('orders', 'hold_from', "TEXT NOT NULL DEFAULT ''");
+// Self-collect at a listed event (src/pickup.js): the trade show's id, and where and when
+// as it read when chosen, so the order still says so if the event changes later.
+ensureColumn('orders', 'pickup_show', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('orders', 'pickup_label', "TEXT NOT NULL DEFAULT ''");
+// A claim buyer's choice to collect at a show (src/pickup.js), so claims billed later
+// are set aside for collection too. Ignored once the show is over.
+db.exec(`CREATE TABLE IF NOT EXISTS collect_choices (
+  telegram_user_id INTEGER PRIMARY KEY,
+  username   TEXT NOT NULL DEFAULT '',
+  show_id    TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+)`);
 
 /**
  * "Add by Set" used to save the Pokémon TCG API's low-res thumbnail instead of the

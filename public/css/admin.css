@@ -572,3 +572,9 @@ table.tracker td.c,table.tracker th.c{width:54px;padding-left:4px;padding-right:
 .hub-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .hub-actions p{flex-basis:100%}
 .tg-stats{padding:0 16px 16px}
+
+/* Trade Shows: the self-collect link */
+#collectLinkBox{padding:16px 20px}
+.collect-link-row{display:grid;grid-template-columns:minmax(160px,220px) 1fr auto;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--border, #eee)}
+.collect-link-row code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+@media (max-width:700px){.collect-link-row{grid-template-columns:1fr auto}.collect-link-row code{grid-column:1/-1;grid-row:2}}
