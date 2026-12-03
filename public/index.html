@@ -260,6 +260,7 @@
           </span>
         </div>
         <div class="active-filters" id="activeFilters" hidden></div>
+        <button class="checklist-cta hidden" id="checklistCta" type="button"></button>
 
         <div class="grid" id="productGrid" aria-busy="true">
           <div class="skeleton"><span class="sk-img"></span><span class="sk-line"></span><span class="sk-line"></span><span class="sk-line sk-short"></span><span class="sk-buy"><span class="sk-line"></span><span class="sk-btn"></span></span></div>
@@ -425,6 +426,16 @@
       </div>
       <p class="checkout-help" data-contact-wrap hidden>Questions? <a href="#" data-contact-link>Message <span data-contact-handle>us</span> on Telegram</a></p>
     </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="checklistModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="checklistTitle" style="width:min(980px,100%)">
+    <div class="panel-head">
+      <h2 id="checklistTitle">Set Checklist</h2>
+      <button class="close modal-close" aria-label="Close">&times;</button>
+    </div>
+    <div class="panel-body" id="checklistBody"></div>
   </div>
 </div>
 

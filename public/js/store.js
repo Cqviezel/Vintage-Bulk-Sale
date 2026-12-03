@@ -750,6 +750,20 @@ function renderSuggest() {
     .slice(0, 2);
 
   const hits = catalog.filter((p) => tokens.every((t) => searchHay(p).includes(t)));
+  // Matches on the other page (the leftovers from the shop, or the shop from the leftovers).
+  const elsewhere = products.filter(
+    (p) => (p.channel === 'claim') !== (STORE_MODE === 'leftovers') && tokens.every((t) => searchHay(p).includes(t))
+  ).length;
+  const elsewhereHref = `${STORE_MODE === 'leftovers' ? '/' : '/leftovers'}?q=${encodeURIComponent(raw)}`;
+  const elsewhereName = STORE_MODE === 'leftovers' ? 'the main shop' : 'Claim Sale Leftovers';
+  const elsewhereRow = (id) =>
+    elsewhere
+      ? `<a class="sg-item sg-other" role="option" id="sg${id}" aria-selected="false" data-sg-href="${esc(elsewhereHref)}" href="${esc(elsewhereHref)}">
+          <span class="sg-ico">${STORE_MODE === 'leftovers' ? '🃏' : '🎁'}</span>
+          <span class="sg-text"><b>${elsewhere.toLocaleString()} match${elsewhere === 1 ? '' : 'es'} in ${elsewhereName}</b><span>${STORE_MODE === 'leftovers' ? 'Our regular stock' : 'Unclaimed cards from our Telegram sales'}</span></span>
+          <span class="sg-go" aria-hidden="true">&rarr;</span>
+        </a>`
+      : '';
   const rank = (p) => (foldText(p.name).startsWith(q) ? 0 : foldText(p.name).includes(tokens[0]) ? 1 : 2);
   const cards = hits
     .slice()
@@ -757,7 +771,10 @@ function renderSuggest() {
     .slice(0, 6);
 
   if (!sets.length && !cards.length) {
-    suggestBox.innerHTML = `<div class="sg-empty">No cards match “${esc(raw)}” yet. Try a set name or a shorter word.</div>`;
+    suggestBox.innerHTML = elsewhere
+      ? `<div class="sg-empty">Nothing here for “${esc(raw)}”, but we found some elsewhere:</div>${elsewhereRow(0)}`
+      : `<div class="sg-empty">No cards match “${esc(raw)}” yet. Try a set name or a shorter word.</div>`;
+    if (!elsewhere) noteSearchMiss(raw);
   } else {
     let n = 0;
     suggestBox.innerHTML =
@@ -781,6 +798,7 @@ function renderSuggest() {
           </div>`
         )
         .join('') +
+      elsewhereRow(n++) +
       `<div class="sg-item sg-all" role="option" id="sg${n++}" aria-selected="false" data-sg-all>
         See all ${hits.length.toLocaleString()} result${hits.length === 1 ? '' : 's'} for “${esc(raw)}” &rarr;
       </div>`;
@@ -793,7 +811,9 @@ function renderSuggest() {
 
 function pickSuggest(el) {
   if (!el) return;
-  if (el.hasAttribute('data-sg-card')) {
+  if (el.hasAttribute('data-sg-href')) {
+    location.href = el.dataset.sgHref;
+  } else if (el.hasAttribute('data-sg-card')) {
     const id = el.dataset.sgCard;
     closeSuggest();
     heroInput.blur();
@@ -846,7 +866,11 @@ heroInput.addEventListener('keydown', (e) => {
 });
 // Tapping a suggestion mustn't blur the box first (that would close the list under the finger).
 suggestBox.addEventListener('pointerdown', (e) => e.preventDefault());
-suggestBox.addEventListener('click', (e) => pickSuggest(e.target.closest('[role="option"]')));
+suggestBox.addEventListener('click', (e) => {
+  const el = e.target.closest('[role="option"]');
+  if (el && el.hasAttribute('data-sg-href')) return; // a real link: let it navigate
+  pickSuggest(el);
+});
 heroInput.addEventListener('blur', () => setTimeout(closeSuggest, 120));
 window.addEventListener('resize', () => {
   if (!suggestBox.classList.contains('hidden')) placeSuggest();
@@ -1197,6 +1221,8 @@ function renderProducts(replaceUrl) {
   if (sort === 'set') list.sort(compareSetNumber);
 
   $('#resultCount').textContent = `${list.length.toLocaleString()} card${list.length === 1 ? '' : 's'}`;
+  if (!list.length && filters.tokens.length) noteSearchMiss($('#storeSearch').value.trim());
+  updateChecklistCta(filters);
 
   const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
   if (currentPage > totalPages) currentPage = totalPages;
@@ -3691,6 +3717,164 @@ $('#mobileAccount').onclick = (e) => {
   // The menu button, not the hidden menu item, gets focus back when the modal closes.
   modalReturnFocus = $('#mobileNav');
 };
+
+
+/* ------------------------------------------------ searches that missed --- */
+
+// A search that finds nothing in the shop or the leftovers is sent (just the words) so
+// Admin → Analytics can list what people want that isn't in stock. Sent once the shopper
+// stops typing, once per search per visit.
+const missesSent = new Set();
+let missTimer = 0;
+function noteSearchMiss(raw) {
+  const q = foldText(raw).replace(/\s+/g, ' ').trim();
+  if (q.length < 2 || missesSent.has(q)) return;
+  clearTimeout(missTimer);
+  missTimer = setTimeout(() => {
+    const tokens = q.split(' ');
+    if (products.some((p) => tokens.every((t) => searchHay(p).includes(t)))) return;
+    const now = foldText($('#storeSearch').value + ' ' + heroInput.value);
+    if (!tokens.every((t) => now.includes(t))) return; // already typed something else
+    missesSent.add(q);
+    fetch('/api/search-miss', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ q }),
+      keepalive: true,
+    }).catch(() => {});
+  }, 1800);
+}
+
+/* ------------------------------------------------------- set checklist --- */
+
+// With a set picked, "See the checklist" lists every card in it in number order, lit up
+// where we have it and greyed out where we don't: handy for filling a binder.
+
+/** The Pokémon TCG API's id for a set name ("Base" → "base1"), from its symbol or a scan. */
+function setIdFor(setName) {
+  const sym = /^https:\/\/images\.pokemontcg\.io\/([a-z0-9.-]+)\/symbol\.png$/.exec(setSymbolByName.get(setName) || '');
+  if (sym) return sym[1];
+  for (const p of catalog) {
+    if (p.set !== setName) continue;
+    const m = TCG_SCAN.exec(p.image || '');
+    if (m) return m[1].split('/')[0];
+  }
+  return '';
+}
+
+/** "004", "4/102" and "4" are the same card; "TG10" stays itself. */
+function cardNumKey(n) {
+  return String(n || '').split('/')[0].trim().toLowerCase().replace(/^0+(?=[0-9a-z])/, '');
+}
+
+function updateChecklistCta(filters) {
+  const btn = $('#checklistCta');
+  const set = filters.set;
+  const id = set ? setIdFor(set) : '';
+  btn.classList.toggle('hidden', !id);
+  if (!id) return;
+  const n = catalog.filter((p) => p.set === set).length;
+  btn.innerHTML = `<span class="cc-ico" aria-hidden="true">📋</span><span class="cc-text"><b>${esc(set)} checklist</b><span>See every card in the set, and which ${n === 1 ? 'one we have' : `${n.toLocaleString()} we have`}</span></span><span class="cc-go" aria-hidden="true">&rarr;</span>`;
+  btn.dataset.set = set;
+  btn.dataset.setId = id;
+}
+
+let checklistFilter = 'all';
+let checklistState = null; // { set, cards: [...], bySet: Map(numKey → [products]) }
+
+async function openChecklist(set, setId) {
+  $('#checklistTitle').textContent = `${set} Checklist`;
+  $('#checklistBody').innerHTML = '<div class="cl-loading">Loading the checklist…</div>';
+  checklistFilter = 'all';
+  openModal('#checklistModal');
+  try {
+    const data = await api(`/api/sets/${encodeURIComponent(setId)}/checklist`);
+    const have = new Map();
+    for (const p of catalog) {
+      if (p.set !== set) continue;
+      const k = cardNumKey(p.number);
+      if (!have.has(k)) have.set(k, []);
+      have.get(k).push(p);
+    }
+    for (const list of have.values()) list.sort((a, b) => a.price - b.price);
+    checklistState = { set, cards: data.cards, have };
+    renderChecklist();
+  } catch (err) {
+    $('#checklistBody').innerHTML = `<div class="cl-loading">${esc(err.message || "We couldn't load the checklist.")}</div>`;
+  }
+}
+
+function renderChecklist() {
+  if (!checklistState) return;
+  const { cards, have, set } = checklistState;
+  const owned = cards.filter((c) => have.has(cardNumKey(c.number))).length;
+  const shown = cards.filter((c) => {
+    const got = have.has(cardNumKey(c.number));
+    return checklistFilter === 'all' || (checklistFilter === 'have') === got;
+  });
+  const pct = cards.length ? Math.round((owned / cards.length) * 100) : 0;
+  const tab = (key, label) =>
+    `<button type="button" data-cl-filter="${key}" aria-pressed="${checklistFilter === key}"${checklistFilter === key ? ' class="on"' : ''}>${label}</button>`;
+  $('#checklistBody').innerHTML = `
+    <div class="cl-head">
+      <p><b>${owned.toLocaleString()}</b> of ${cards.length.toLocaleString()} cards in ${esc(set)} are in stock right now.</p>
+      <span class="cl-bar" aria-hidden="true"><i style="width:${pct}%"></i></span>
+      <div class="cl-tabs" role="group" aria-label="Show">${tab('all', 'All cards')}${tab('have', `In stock (${owned})`)}${tab('miss', `Not in stock (${cards.length - owned})`)}</div>
+    </div>
+    <div class="cl-grid">${shown
+      .map((c) => {
+        const list = have.get(cardNumKey(c.number));
+        const p = list && list[0];
+        const inCart = p && list.some((x) => cart.has(x.id));
+        return `<div class="cl-card${p ? ' have' : ''}"${p ? ` data-cl-view="${esc(p.id)}" role="button" tabindex="0" aria-label="${esc(c.name)}, ${money(p.price)}"` : ''}>
+          <span class="cl-num">#${esc(c.number)}</span>
+          <span class="cl-img"><img ${thumbAttrs(p ? p.image : c.image)} alt="" loading="lazy" decoding="async"></span>
+          <b class="cl-name">${esc(c.name)}</b>
+          ${p
+            ? `<span class="cl-price">${list.length > 1 ? 'from ' : ''}${money(p.price)}</span>
+               ${list.length > 1
+                 ? `<span class="cl-opts">${list.length} copies to pick from</span>`
+                 : inCart
+                   ? '<span class="cl-incart">✓ In cart</span>'
+                   : `<button type="button" class="cl-add" data-cl-add="${esc(p.id)}">+ Add</button>`}`
+            : '<span class="cl-miss">Not in stock</span>'}
+        </div>`;
+      })
+      .join('') || '<div class="cl-loading">Nothing to show here.</div>'}</div>`;
+}
+
+$('#checklistCta').onclick = () => {
+  const b = $('#checklistCta');
+  openChecklist(b.dataset.set, b.dataset.setId);
+};
+
+$('#checklistBody').addEventListener('click', (e) => {
+  const f = e.target.closest('[data-cl-filter]');
+  if (f) {
+    checklistFilter = f.dataset.clFilter;
+    renderChecklist();
+    return;
+  }
+  const add = e.target.closest('[data-cl-add]');
+  if (add) {
+    addToCart(add.dataset.clAdd);
+    renderChecklist();
+    return;
+  }
+  const card = e.target.closest('[data-cl-view]');
+  if (card) {
+    closeModals();
+    openQuickView(card.dataset.clView);
+  }
+});
+$('#checklistBody').addEventListener('keydown', (e) => {
+  const card = e.target.closest('[data-cl-view]');
+  if (card && (e.key === 'Enter' || e.key === ' ') && e.target === card) {
+    e.preventDefault();
+    closeModals();
+    openQuickView(card.dataset.clView);
+  }
+});
 
 load();
 loadCustomer();
