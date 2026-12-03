@@ -13,7 +13,7 @@
 <meta property="og:type" content="website">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..800&family=Inter+Tight:wght@600..800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..800&family=Fredoka:wght@500..700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/css/store.css">
 </head>
 <body>
@@ -86,10 +86,17 @@
 <div class="page">
 
   <section class="hero">
+    <svg class="hero-spark s1" viewBox="0 0 24 24" aria-hidden="true"><path fill="#ff5fa2" d="M12 0c1 7 5 11 12 12-7 1-11 5-12 12-1-7-5-11-12-12 7-1 11-5 12-12z"/></svg>
+    <svg class="hero-spark s2" viewBox="0 0 24 24" aria-hidden="true"><path fill="#7b5cff" d="M12 0c1 7 5 11 12 12-7 1-11 5-12 12-1-7-5-11-12-12 7-1 11-5 12-12z"/></svg>
     <div class="hero-copy">
       <div class="hero-chip" id="heroStock" hidden></div>
-      <h1>Vintage Pokémon Singles <br><em>Ready To Ship</em></h1>
-      <p>Hand-picked cards from every era, from $2. <br><span class="hero-more">Check out with PayNow and get your cards by tracked mailing.</span></p>
+      <h1>Vintage Pokémon cards <em>from $2!</em></h1>
+      <p>Hand-picked singles from every era. Grab yours before someone else claims it!</p>
+      <ul class="hero-stickers" aria-label="Why shop with us">
+        <li><span aria-hidden="true">💸</span> From $2</li>
+        <li><span aria-hidden="true">⚡</span> PayNow</li>
+        <li><span aria-hidden="true">📦</span> Tracked mail</li>
+      </ul>
       <form class="hero-search" id="heroSearchForm" role="search">
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         <input id="heroSearch" type="search" placeholder="Search by card, set or artist" data-short-placeholder="Search cards or sets" aria-label="Search cards" autocomplete="off" enterkeyhint="search">
@@ -103,25 +110,11 @@
         <a href="#" id="joinTelegram">Join Our Telegram</a>
       </div>
     </div>
-  </section>
-
-  <section class="features" aria-label="Why shop with us">
-    <div class="feature">
-      <span class="f-ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg></span>
-      <div><b>Cards From $2</b><span>Singles for every budget</span></div>
+    <div class="hero-art" aria-hidden="true">
+      <i class="hero-card k1"></i><i class="hero-card k2"></i>
+      <img class="hero-logo" src="/img/logo.jpg" alt="" width="180" height="180">
+      <span class="hero-bubble" id="heroBubble">zzz… new cards weekly</span>
     </div>
-    <div class="feature">
-      <span class="f-ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="14" rx="2"/><path d="M2 10h20"/><path d="M16 15h2"/></svg></span>
-      <div><b>PayNow Checkout</b><span>Scan, pay and you're done</span></div>
-    </div>
-    <div class="feature">
-      <span class="f-ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 4h14v12H1z"/><path d="M15 8h4l4 4v4h-8z"/><circle cx="5.5" cy="18.5" r="2"/><circle cx="18.5" cy="18.5" r="2"/></svg></span>
-      <div><b>Tracked Mailing</b><span>Every order is mailed with tracking</span></div>
-    </div>
-    <a class="feature feature-link" href="#" data-claim-link>
-      <span class="f-ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg></span>
-      <div><b>Telegram Claim Sales</b><span>Claim cards live in our channel</span></div>
-    </a>
   </section>
 
   <div class="proof hidden" id="proofStrip" aria-label="Shop track record"></div>

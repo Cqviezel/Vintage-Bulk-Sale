@@ -2794,14 +2794,14 @@ function applyStoreMode() {
   $$('#latestDrop, #mobileLatestDrop, [data-latest]').forEach((a) => (a.href = '/#latest'));
 
   document.body.classList.add('store-leftovers');
-  $('.hero h1').innerHTML = 'Claim Sale Leftovers <br><em>Last Chance Cards</em>';
-  $('.hero p').innerHTML = 'Cards nobody claimed in our Telegram claim sales. <br><span class="hero-more">Each is a single copy at its claim sale price.</span>';
+  $('.hero h1').innerHTML = 'Claim sale <em>leftovers!</em>';
+  $('.hero p').textContent = 'Cards nobody claimed in our Telegram claim sales. Each is a single copy at its claim sale price.';
   $('#heroLatest').closest('.hero-links').innerHTML =
     '<a href="/">Browse All Cards</a><span aria-hidden="true">&middot;</span><a href="#" id="joinTelegram">Join The Claim Channel</a>';
   $('#catalogue .section-head h2').textContent = 'Leftover Claim Sale Cards';
   $('#catalogue .section-head p').textContent = 'Each card links to its Telegram post, where you can check its condition.';
   $('#leftoversPromo').classList.add('hidden');
-  $('.features').classList.add('hidden');
+  $('#heroBubble').textContent = 'last chance cards!';
   $('#newSection').classList.add('hidden');
   // The leftover cards come straight after the banner; trade shows follow them.
   $('#catalogue').after($('#showsSection'));
