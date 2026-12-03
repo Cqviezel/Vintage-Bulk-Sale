@@ -1091,3 +1091,24 @@ a.sg-other:hover,a.sg-other[aria-selected="true"]{background:linear-gradient(120
 }
 @media (prefers-reduced-motion:reduce){.cl-card.have:hover,.checklist-cta:hover{transform:none}}
 a.sg-other .sg-text b,a.sg-other .sg-text span{white-space:normal}
+
+/* ---------- readability: deeper pinks where text sits on them (WCAG AA) ---------- */
+.pi-badge.low{background:#d6337d}
+.proof .proof-stars{color:#c92f78}
+
+/* ---------- quick view: swipe between cards ---------- */
+.qv-nav{display:none;align-items:center;justify-content:center;gap:8px;margin-top:2px;font-size:12px;color:var(--text-3)}
+.qv-nav b{font-weight:600;color:var(--text-2)}
+.qv-nav button{display:grid;place-items:center;width:30px;height:30px;border:1.5px solid var(--border-strong);border-radius:50%;background:#fff;color:#2b2350;cursor:pointer}
+.qv-nav button:disabled{opacity:.35;cursor:default}
+.qv-nav button .i{width:15px;height:15px}
+.has-qv-nav .qv-nav{display:flex}
+#quickViewBody.qv-in-next{animation:qv-in-next .26s var(--ease)}
+#quickViewBody.qv-in-prev{animation:qv-in-prev .26s var(--ease)}
+@keyframes qv-in-next{from{opacity:.2;transform:translateX(36px)}to{opacity:1;transform:none}}
+@keyframes qv-in-prev{from{opacity:.2;transform:translateX(-36px)}to{opacity:1;transform:none}}
+#quickViewModal .modal.qv-dragging{transition:none}
+#quickViewModal .modal.qv-closing{transition:transform .2s ease,opacity .2s ease;opacity:0}
+@media (prefers-reduced-motion:reduce){#quickViewBody.qv-in-next,#quickViewBody.qv-in-prev{animation:none}}
+
+/* ---------- stock refreshed note ---------- */
