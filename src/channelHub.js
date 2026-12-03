@@ -332,7 +332,7 @@ function renderHub() {
     restockTopic() ? 'New cards are posted in the restock topic first.' : 'New cards are posted here first.',
     '',
     `🌐 In your browser: ${link(home, new URL(home).host)}`,
-    `👇 Or tap ${s.miniApp === 'on' ? 'Open Shop to shop in Telegram' : 'Open Shop'}`
+    s.miniApp === 'on' ? '👇 Or shop in Telegram' : '👇 Or tap Open Shop'
   );
   return lines.join('\n');
 }
