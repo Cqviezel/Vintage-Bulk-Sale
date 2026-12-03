@@ -47,7 +47,10 @@ app.disable('x-powered-by');
 // still rely on inline scripts and onerror/onload attributes.
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', 'DENY');
+  // The shop opens as a Telegram Mini App, which Telegram's web version shows in a frame,
+  // so shop pages may be framed by web.telegram.org only. Seller pages never.
+  if (req.path.startsWith('/admin') || req.path.startsWith('/api/admin')) res.setHeader('X-Frame-Options', 'DENY');
+  else res.setHeader('Content-Security-Policy', "frame-ancestors 'self' https://web.telegram.org");
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   // Matches the proxies' "/admin*" rule: the seller pages should never be indexed.
   if (req.path.startsWith('/admin')) res.setHeader('X-Robots-Tag', 'noindex, nofollow');

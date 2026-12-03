@@ -167,6 +167,12 @@ stock numbers) in that group, kept up to date every 30 minutes. In a group with 
 goes in a topic of its own: make one (e.g. "🛒 Start Here"), long-press it → **Copy Link**,
 and paste that as **Hub Topic Link**. The hub post is never posted to General.
 
+**Mini App.** The shop can open inside Telegram, with the buyer logged in by their
+Telegram account. In @BotFather: /mybots → the bot → Bot Settings → Configure Mini App →
+Enable Mini App → send the shop's address. Then tick **Open the shop inside Telegram** in
+Admin → Settings → Telegram Hub: shop links in the hub and restock posts open the app
+(`t.me/<bot>?startapp=…`), and the bot's chat gets a **Shop** button.
+
 ### Buyer DMs: wishlists and referrals
 
 Buyers and members talk to the shop bot in a private chat:

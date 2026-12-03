@@ -1565,6 +1565,10 @@ router.put('/settings', (req, res) => {
   }
 
   if (body.hubIntro !== undefined) patch.hubIntro = String(body.hubIntro).trim().slice(0, 300);
+  const alertsChanged = body.restockAlerts !== undefined && (body.restockAlerts === 'on' ? 'on' : 'off') !== getSettings().restockAlerts;
+  if (body.restockAlerts !== undefined) patch.restockAlerts = body.restockAlerts === 'on' ? 'on' : 'off';
+  const appChanged = body.miniApp !== undefined && (body.miniApp === 'on' ? 'on' : 'off') !== getSettings().miniApp;
+  if (body.miniApp !== undefined) patch.miniApp = body.miniApp === 'on' ? 'on' : 'off';
   if (body.hubTopic !== undefined) {
     const raw = String(body.hubTopic).trim().slice(0, 200);
     const topic = channelHub.parseTopicLink(raw);
@@ -1605,6 +1609,12 @@ router.put('/settings', (req, res) => {
   }
 
   saveSettings(patch);
+  // Restock alerts switched: the bot's command menu and the hub post's links follow.
+  if ((alertsChanged || appChanged) && process.env.TELEGRAM_BOT_TOKEN) {
+    if (alertsChanged) telegram.syncPrivateCommands();
+    if (appChanged) telegram.syncMenuButton();
+    channelHub.refreshHub().catch(() => {});
+  }
   res.json({ ...getSettings(), telegramConfigured: telegram.isConfigured() });
 });
 

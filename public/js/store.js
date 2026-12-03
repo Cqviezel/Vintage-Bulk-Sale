@@ -1390,7 +1390,7 @@ function noResultsHtml(f) {
   const hasFilters = Boolean(f.set || f.condition || f.variant || f.priceRange || f.sale);
   const title = query ? `No “${query}” in stock right now` : 'No cards match these filters';
   const alertUrl =
-    telegramBotUsername && (query || f.set)
+    telegramBotUsername && settings.restockAlerts && (query || f.set)
       ? `https://t.me/${encodeURIComponent(telegramBotUsername)}?start=wishlist`
       : '';
   const askUrl = contactUrl(query ? `Hi, I'm looking for ${query}. Do you have it?` : '');
@@ -3872,6 +3872,8 @@ async function logout() {
 }
 
 async function loadCustomer() {
+  // Opened inside Telegram: its login (public/js/tgapp.js) goes first.
+  await (window.CTCG_TG_READY || Promise.resolve());
   try {
     const me = await api('/api/customer/me', { method: 'GET' });
     telegramBotId = me.botId || 0;
