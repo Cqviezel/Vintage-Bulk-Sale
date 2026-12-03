@@ -81,6 +81,7 @@ function buildMessage(order, items) {
   }
 
   lines.push(`• ${escapeHtml(order.delivery)} ${money(order.fee)}`);
+  if (order.pickup_label) lines.push(`📍 Collect at ${escapeHtml(order.pickup_label)}`);
   if (order.discount) {
     lines.push(`• Promo <b>${escapeHtml(order.promo_code)}</b> −${money(order.discount)}`);
   }
@@ -1156,6 +1157,16 @@ events.on('referralRewarded', async ({ ownerId, code, value }) => {
   if (!result.ok) console.error(`[telegram] referral reward DM to ${ownerId} failed: ${result.reason}`);
 });
 
+// A claim buyer chose mailing or self-collect on their My Claims page: the bills (and
+// totals) you sent may have changed.
+events.on('claimDeliveryChosen', ({ customer, choice, event, orders: changed }) => {
+  if (!isConfigured()) return;
+  const who = customer.username ? '@' + escapeHtml(customer.username) : escapeHtml(customer.firstName || 'A buyer');
+  const what = choice === 'pickup' ? `will <b>self-collect</b> at ${escapeHtml(event.label)}` : 'wants their claims <b>mailed</b>';
+  const lines = changed.map((o) => `• <code>${escapeHtml(o.id)}</code> ${escapeHtml(o.delivery)}, total ${money(o.total)}`);
+  notifyAdmin([`📦 ${who} ${what} (chosen on the website).`, ...lines, '', 'Resend the bill if you already sent one.'].join('\n')).catch(() => {});
+});
+
 events.on('productsLive', (rows) => {
   alertWishlists(rows).catch((err) => console.error('[telegram] wishlist alerts failed:', err.message));
 });
@@ -1210,7 +1221,9 @@ function buyerStatusMessage(order, from, to, reason, settings, extra = {}) {
   const pickup = order.delivery === 'Self-Pickup';
   const held = /^Hold Mailing/.test(order.delivery || '');
   const paidNext = pickup
-    ? 'Your cards are set aside for pickup.'
+    ? order.pickup_label
+      ? `Your cards are set aside for you to collect at ${escapeHtml(order.pickup_label)}.`
+      : 'Your cards are set aside for pickup.'
     : held
       ? "We'll hold your cards for a combined parcel, as you asked."
       : "We'll mail it by SingPost tracked mail within 2–3 working days and send you the tracking number here.";

@@ -7,6 +7,7 @@ const rateLimit = require('express-rate-limit');
 const fs = require('fs');
 const path = require('path');
 const { db, getSettings, DATA_DIR } = require('../db');
+const pickup = require('../pickup');
 const ptcg = require('../pokemontcg');
 const searchMisses = require('../searchMisses');
 const telegram = require('../telegram');
@@ -316,8 +317,8 @@ const decrementProduct = db.prepare(
     "updated_at = datetime('now') WHERE id = ? AND qty > 0 AND status = 'live'"
 );
 const insertOrder = db.prepare(
-  `INSERT INTO orders (id, buyer, telegram, telegram_user_id, email, phone, address, delivery, subtotal, discount, promo_code, credit_used, credit_base, fee, total, status, notify_state)
-   VALUES (@id, @buyer, @telegram, @telegram_user_id, @email, @phone, @address, @delivery, @subtotal, @discount, @promo_code, @credit_used, @credit_base, @fee, @total, 'awaiting payment', 'pending')`
+  `INSERT INTO orders (id, buyer, telegram, telegram_user_id, email, phone, address, delivery, subtotal, discount, promo_code, credit_used, credit_base, fee, total, status, notify_state, pickup_show, pickup_label)
+   VALUES (@id, @buyer, @telegram, @telegram_user_id, @email, @phone, @address, @delivery, @subtotal, @discount, @promo_code, @credit_used, @credit_base, @fee, @total, 'awaiting payment', 'pending', @pickup_show, @pickup_label)`
 );
 const insertOrderItem = db.prepare(
   `INSERT INTO order_items (order_id, product_id, name, set_name, number, condition, variant, price, image)
@@ -493,6 +494,8 @@ const placeOrder = db.transaction((input) => {
     phone: input.phone,
     address: input.address,
     delivery: input.delivery,
+    pickup_show: input.pickupEvent ? input.pickupEvent.id : '',
+    pickup_label: input.pickupEvent ? input.pickupEvent.label : '',
     subtotal: Number(subtotal.toFixed(2)),
     discount: Number(discount.toFixed(2)),
     promo_code: promoCode,
@@ -544,6 +547,11 @@ router.post('/orders', orderLimiter, async (req, res, next) => {
     if (!DELIVERY.has(delivery)) {
       return res.status(400).json({ error: 'Please choose a delivery method.' });
     }
+    // Self-pickup is at one of the listed events that hasn't finished yet.
+    const pickupEvent = delivery === 'Self-Pickup' ? pickup.resolveEvent(body.pickupEvent) : null;
+    if (delivery === 'Self-Pickup' && !pickupEvent) {
+      return res.status(400).json({ error: 'Please choose the event you\'ll collect at.' });
+    }
     if (!telegramHandle && !email) {
       return res
         .status(400)
@@ -591,6 +599,7 @@ router.post('/orders', orderLimiter, async (req, res, next) => {
       phone,
       address,
       delivery,
+      pickupEvent,
       promoCode,
       useCredit,
       creditOwner: telegramUserId
@@ -609,6 +618,7 @@ router.post('/orders', orderLimiter, async (req, res, next) => {
       email: order.email,
       phone: order.phone,
       delivery: order.delivery,
+      pickupLabel: order.pickup_label,
       subtotal: order.subtotal,
       discount: order.discount,
       promoCode: order.promo_code,

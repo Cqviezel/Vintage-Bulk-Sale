@@ -7,6 +7,7 @@ const rateLimit = require('express-rate-limit');
 const { getSettings } = require('../db');
 const orders = require('../orders');
 const storeCredit = require('../storeCredit');
+const pickup = require('../pickup');
 const telegram = require('../telegram');
 
 const router = express.Router();
@@ -165,6 +166,8 @@ router.get('/orders', (req, res) => {
       id: order.id,
       status: order.status,
       delivery: order.delivery,
+      pickupLabel: order.pickup_label,
+      source: order.source,
       subtotal: order.subtotal,
       discount: order.discount,
       promoCode: order.promo_code,
@@ -187,6 +190,20 @@ router.get('/orders', (req, res) => {
       })),
     }))
   );
+});
+
+// Claim sale bills: mail them, or collect at an upcoming event (src/pickup.js). Until paid.
+router.get('/claim-delivery', (req, res) => {
+  if (!req.session || !req.session.customer) return res.status(401).json({ error: 'Log in with Telegram first.' });
+  res.json(pickup.claimDeliveryState(req.session.customer));
+});
+
+router.post('/claim-delivery', (req, res) => {
+  if (!req.session || !req.session.customer) return res.status(401).json({ error: 'Log in with Telegram first.' });
+  const body = req.body || {};
+  const result = pickup.chooseForBuyer(req.session.customer, String(body.choice || ''), String(body.eventId || ''));
+  if (!result.ok) return res.status(result.status || 400).json({ error: result.error });
+  res.json({ ...pickup.claimDeliveryState(req.session.customer), changed: result.changed });
 });
 
 module.exports = { router, verifyLoginPayload, verifyWebAppData };

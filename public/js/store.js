@@ -48,7 +48,6 @@ const CONDITION_NOTES = {
 };
 
 // Shop facts quoted in the help panels, the order confirmation and Order Tracking.
-const SELF_PICKUP_MIN = 50; // self-pickup is normally for card subtotals of at least this much
 const MAIL_DAYS = '2–3 working days'; // how soon a paid order is mailed
 
 const PRICE_RANGES = [
@@ -1056,7 +1055,25 @@ function showDayRange(startDate, endDate) {
   return `${a.wd} ${a.d}${sameMonth ? '' : ' ' + SHOW_MONTHS[a.m - 1]} – ${b.wd} ${b.d} ${SHOW_MONTHS[b.m - 1]} ${b.y}`;
 }
 
+/** Self-Collect at checkout: offered only while an event is coming up, at one of them. */
+function syncPickupEvents() {
+  const select = $('#buyerPickupEvent');
+  const chosen = select.value;
+  select.innerHTML =
+    (tradeShows.length > 1 ? '<option value="">Choose an event</option>' : '') +
+    tradeShows
+      .map((s) => `<option value="${esc(s.id)}">${esc([s.venue, showDayRange(s.startDate, s.endDate), s.tableNo && 'Table ' + s.tableNo].filter(Boolean).join(' · '))}</option>`)
+      .join('');
+  if (tradeShows.some((s) => s.id === chosen)) select.value = chosen;
+  $('#deliveryPickupOpt').classList.toggle('hidden', !tradeShows.length);
+  if (!tradeShows.length && $('#buyerDelivery').value === 'Self-Pickup') {
+    $('#buyerDelivery').value = 'Tracked Mailing';
+    syncDeliveryFields();
+  }
+}
+
 function renderTradeShows() {
+  syncPickupEvents();
   const section = $('#showsSection');
   if (!tradeShows.length) {
     section.classList.add('hidden');
@@ -2174,24 +2191,15 @@ function renderCart() {
   $('#checkoutOpen').disabled = !items.length || belowMinimum;
   renderCartCredit(items.length > 0);
 
-  // Cheers the cart on toward the free self-pickup amount (mailing buyers can ignore it).
+  // With an event coming up, a reminder that collecting there is free (any order size).
   const nudge = $('#pickupNudge');
-  nudge.classList.toggle('hidden', !items.length);
-  if (items.length) {
-    const short = SELF_PICKUP_MIN - subtotal;
-    nudge.classList.toggle('done', short <= 0);
-    $('#pickupNudgeText').innerHTML = short > 0
-      ? `Add <b>${money(short)}</b> more to unlock <b>free self-pickup</b> 🛍️`
-      : '🎉 <b>Free self-pickup unlocked!</b> Pick it at checkout if you\'d like to collect.';
-    $('#pickupNudgeFill').style.width = `${Math.min(100, Math.round((subtotal / SELF_PICKUP_MIN) * 100))}%`;
+  const next = tradeShows[0];
+  nudge.classList.toggle('hidden', !items.length || !next);
+  if (items.length && next) {
+    nudge.classList.add('done');
+    $('#pickupNudgeText').innerHTML = `🛍️ <b>Free self-collect</b> at ${esc(next.venue)}, ${esc(showDayRange(next.startDate, next.endDate))}. Pick it at checkout.`;
+    $('#pickupNudgeFill').parentElement.style.display = 'none';
   }
-
-  // Self-pickup is meant for larger orders or trade-show meetups — remind, don't block.
-  const selfPickupSmall = !posting && items.length > 0 && subtotal < SELF_PICKUP_MIN;
-  $('#selfPickupHint').classList.toggle('hidden', !selfPickupSmall);
-  $('#selfPickupHint').textContent = selfPickupSmall
-    ? `Heads up: self-pickup is normally for orders of $${SELF_PICKUP_MIN} or more, or arranged at a listed trade show. You can still place this order.`
-    : '';
 
   return { subtotal, fee, total: subtotal + fee, cardCount, posting };
 }
@@ -2302,7 +2310,7 @@ function updateCheckoutTotals() {
   $('#checkoutDeliveryLabel').textContent = totals.posting ? 'Tracked Mailing' : 'Self-Pickup';
   $('#checkoutFee').textContent = totals.posting ? money(totals.fee) : 'Free';
   $('#deliveryMailPrice').textContent = `+${money(settings.mailing)}`;
-  $('#deliveryPickupNote').textContent = `At a listed trade show, or for orders of $${SELF_PICKUP_MIN} or more`;
+  $('#deliveryPickupNote').textContent = tradeShows.length === 1 ? `At ${tradeShows[0].venue}` : 'At one of our events';
 
   $('#promoDiscountRow').style.display = discount ? '' : 'none';
   $('#checkoutDiscount').textContent = `−${money(discount)}`;
@@ -2448,10 +2456,13 @@ function validateCheckout(payload) {
   if (payload.delivery === 'Tracked Mailing' && !payload.address) {
     add('buyerAddress', 'Please enter your mailing address.');
   }
+  if (payload.delivery === 'Self-Pickup' && !payload.pickupEvent) {
+    add('buyerPickupEvent', 'Choose the event you\'ll collect at.');
+  }
   return errors;
 }
 
-const CHECKOUT_FIELDS = ['buyerName', 'buyerTelegram', 'buyerEmail', 'buyerPhone', 'buyerAddress'];
+const CHECKOUT_FIELDS = ['buyerName', 'buyerTelegram', 'buyerEmail', 'buyerPhone', 'buyerAddress', 'buyerPickupEvent'];
 
 /** Shows `message` under a checkout field and marks the field invalid. */
 function setFieldError(id, message) {
@@ -2495,9 +2506,10 @@ function syncDeliveryFields() {
     // browsers don't support.
     r.closest('.delivery-opt').classList.toggle('is-on', r.checked);
   });
-  $('#buyerAddressLabel').textContent = pickup ? 'Pickup note (optional)' : 'Mailing address';
+  $('#pickupEventField').classList.toggle('hidden', !pickup);
+  $('#buyerAddressLabel').textContent = pickup ? 'Note (optional)' : 'Mailing address';
   $('#buyerAddress').placeholder = pickup
-    ? 'Which trade show, or your preferred time and place'
+    ? 'Anything we should know, e.g. a friend is collecting for you'
     : 'Blk 123 Example St, #04-56, Singapore 123456';
   $('#buyerAddress').setAttribute('autocomplete', pickup ? 'off' : 'street-address');
   $('#buyerPhoneLabel').textContent = pickup ? 'Phone number (optional)' : 'Phone number';
@@ -2531,6 +2543,7 @@ async function submitOrder() {
     phone: $('#buyerPhone').value.trim(),
     address: $('#buyerAddress').value.trim(),
     delivery: $('#buyerDelivery').value,
+    pickupEvent: $('#buyerDelivery').value === 'Self-Pickup' ? $('#buyerPickupEvent').value : '',
     promoCode: appliedPromo ? appliedPromo.code : '',
     useCredit: !appliedPromo && $('#useCredit').checked && usableCredit() > 0,
     source: orderSource(),
@@ -2775,7 +2788,9 @@ function paymentBlock(order) {
         <li>We confirm your payment and mark your order paid.</li>
         <li>${
           pickup
-            ? 'We confirm the pickup time and place with you on Telegram.'
+            ? order.pickupLabel
+              ? `Collect your cards at ${esc(order.pickupLabel)}. Show your order ID at our table.`
+              : 'We confirm the pickup time and place with you on Telegram.'
             : `We mail your cards by SingPost tracked mail within ${MAIL_DAYS} and send you the tracking number on Telegram.`
         }</li>
       </ol>
@@ -2890,6 +2905,7 @@ function showConfirmation(order) {
           : ''
       }
       <div class="summary"><span>${esc(order.delivery)}</span><span>${money(order.fee)}</span></div>
+      ${order.pickupLabel ? `<div class="summary"><span>📍 Collect at</span><span>${esc(order.pickupLabel)}</span></div>` : ''}
       <div class="summary total"><span>Total</span><span>${money(order.total)}</span></div>
     </div>
 
@@ -3415,9 +3431,8 @@ const INFO_PAGES = {
       </div>
       <div class="notice" style="margin-top:12px">
         One mailing fee per order, however many cards you buy.
-        Self-pickup is available at a listed trade show, or for orders of $${SELF_PICKUP_MIN} or more.
-        Choose Self-Pickup at checkout and leave your preferred time and place in the
-        "Pickup note" box, and we'll confirm with you.
+        You can also collect for free at one of our events (listed on the home page). Choose
+        Self-Collect at checkout and pick the event, and your cards will be waiting at our table.
         ${Number(settings.minimum) > 0 ? `<br><br>Minimum card subtotal to check out: ${money(settings.minimum)}.` : ''}
       </div>
       <p class="info-more"><button type="button" class="link-btn" data-track-order>Track My Order</button>
@@ -3479,8 +3494,8 @@ const INFO_PAGES = {
         ],
         [
           'Can I collect my cards instead?',
-          `Yes. Self-pickup is free at a listed trade show, or for orders of $${SELF_PICKUP_MIN} or more. Choose
-           Self-Pickup at checkout and leave your preferred time and place in the note box, and we'll confirm with you.`,
+          `Yes, for free, at one of our events (listed on the home page). Choose Self-Collect at checkout and pick
+           the event. Claim sale buyers can choose it for their claims on the My Claims page.`,
         ],
         [
           'What do NM, LP, MP and HP mean?',

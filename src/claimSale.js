@@ -25,6 +25,7 @@ const path = require('path');
 const sharp = require('sharp');
 const { Api } = require('teleproto');
 const { db, getSettings } = require('./db');
+const pickup = require('./pickup');
 const telegramUserbot = require('./telegramUserbot');
 const telegram = require('./telegram');
 const pokemontcg = require('./pokemontcg');
@@ -787,15 +788,15 @@ try {
 }
 // The buyer's other claim orders that haven't gone out yet.
 const openClaimOrdersFor = db.prepare(
-  "SELECT delivery, fee FROM orders WHERE source = 'claim' AND buyer_key = ? AND status IN ('awaiting payment', 'paid', 'packed')"
+  "SELECT delivery, fee, pickup_show FROM orders WHERE source = 'claim' AND buyer_key = ? AND status IN ('awaiting payment', 'paid', 'packed')"
 );
 const MAIL_PAID = 'Tracked Mailing (Paid)';
 const HOLD_PAID = 'Hold Mailing (Paid)';
 const orderIdTaken = db.prepare('SELECT 1 FROM orders WHERE id = ?');
 const orderById = db.prepare('SELECT * FROM orders WHERE id = ?');
 const insertClaimOrder = db.prepare(
-  `INSERT INTO orders (id, buyer, telegram, telegram_user_id, email, phone, address, delivery, subtotal, discount, promo_code, fee, total, status, notify_state, source, claim_sale, buyer_key)
-   VALUES (@id, @buyer, @telegram, @telegram_user_id, '', '', '', @delivery, 0, 0, '', @fee, @fee, 'awaiting payment', 'sent', 'claim', @claim_sale, @buyer_key)`
+  `INSERT INTO orders (id, buyer, telegram, telegram_user_id, email, phone, address, delivery, subtotal, discount, promo_code, fee, total, status, notify_state, source, claim_sale, buyer_key, pickup_show, pickup_label)
+   VALUES (@id, @buyer, @telegram, @telegram_user_id, '', '', '', @delivery, 0, 0, '', @fee, @fee, 'awaiting payment', 'sent', 'claim', @claim_sale, @buyer_key, @pickup_show, @pickup_label)`
 );
 const insertClaimItem = db.prepare(
   `INSERT INTO order_items (order_id, product_id, name, set_name, number, condition, variant, price, image, claim_post_id, claim_channel, label)
@@ -871,7 +872,9 @@ function insertClaimItemFor(post, outcome, channel, card) {
     const holdPaid = others.some((o) => o.delivery === HOLD_PAID);
     const paidMail = others.some((o) => o.delivery === 'Tracked Mailing' && o.fee > 0);
     const holding = others.some((o) => o.delivery === 'Hold Mailing');
-    const delivery = holdPaid ? HOLD_PAID : paidMail ? MAIL_PAID : holding ? 'Hold Mailing' : 'Tracked Mailing';
+    // Collecting earlier claims at an event that's still to come: this one comes along.
+    const collect = others.map((o) => o.delivery === 'Self-Pickup' && pickup.resolveEvent(o.pickup_show)).find(Boolean);
+    const delivery = holdPaid ? HOLD_PAID : paidMail ? MAIL_PAID : holding ? 'Hold Mailing' : collect ? 'Self-Pickup' : 'Tracked Mailing';
     const userId = Number(outcome.buyerId);
     order = {
       id: newClaimOrderId(),
@@ -882,6 +885,8 @@ function insertClaimItemFor(post, outcome, channel, card) {
       fee: delivery === 'Tracked Mailing' ? Math.round(Number(settings.mailing || 0) * 100) / 100 : 0,
       claim_sale: sale,
       buyer_key: key,
+      pickup_show: delivery === 'Self-Pickup' ? collect.id : '',
+      pickup_label: delivery === 'Self-Pickup' ? collect.label : '',
     };
     insertClaimOrder.run(order);
   }

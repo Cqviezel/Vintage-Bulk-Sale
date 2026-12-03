@@ -1440,7 +1440,9 @@ function orderRow(o) {
     <td><div class="ord-items"><span class="ord-thumbs">${thumbs}</span><span class="small">${esc(o.items.map((i) => i.name).join(', '))}</span></div>
       <div class="small muted">${o.items.length} card${o.items.length === 1 ? '' : 's'}${o.promoCode ? ` · code ${esc(o.promoCode)}` : ''}${o.creditUsed ? ` · ${money(o.creditUsed)} credit` : ''}</div></td>
     <td class="r"><b>${money(o.total)}</b>${o.fee ? `<div class="small muted">incl. ${money(o.fee)} mailing</div>` : ''}</td>
-    <td><span class="ord-delivery">${pickup ? 'Pickup' : 'Mail'}</span>${trackingLinkHtml(o)}${
+    <td><span class="ord-delivery">${pickup ? 'Pickup' : 'Mail'}</span>${
+      o.pickupLabel ? `<div class="small muted">📍 ${esc(o.pickupLabel)}</div>` : ''
+    }${trackingLinkHtml(o)}${
       alertBad ? `<div class="small" style="color:var(--red-ink)">Telegram alert ${esc(o.notifyState)}</div>` : ''
     }</td>
     ${tick('paid', paid, 'Paid', cancelled || packed)}
@@ -1724,7 +1726,7 @@ function openOrder(id) {
       <div><label>Telegram</label><div>${esc(o.telegram || '—')}</div></div>
       <div><label>Email</label><div>${esc(o.email || '—')}</div></div>
       <div><label>Phone</label><div>${esc(o.phone || '—')}</div></div>
-      <div><label>Delivery</label><div>${esc(o.delivery)}</div></div>
+      <div><label>Delivery</label><div>${esc(o.delivery)}${o.pickupLabel ? `<div class="small muted">📍 ${esc(o.pickupLabel)}</div>` : ''}</div></div>
       <div><label>Status</label><div><span class="status order-${slug(o.status)}">${esc(o.status)}</span></div></div>
       <div><label>Telegram Notification</label><div>
         <span class="status notify-${slug(o.notifyState)}">${esc(o.notifyState)}</span>
@@ -2638,6 +2640,8 @@ $('#removePaynowQr').onclick = async () => {
 // move the real order status, so the buyer's My Claims page follows along.
 let trackerOrders = [];
 let trackerSettings = null;
+// The next event and the buyer's My Claims link, for the self-collect line on bills.
+let trackerCollect = null;
 let trackerFilter = 'open';
 const trackerOpen = new Set();
 // Rows ticked for a bulk action (Mark Paid / Packed / Shipped on many at once).
@@ -2777,6 +2781,7 @@ function trackerMessage(o) {
   const lines = o.items.map((i) => `• ${i.label} – ${money(i.price)}`);
   if (o.fee > 0) lines.push(`• Mailing – ${money(o.fee)}`);
   else if (isMailPaid(o)) lines.push('• Mailing – already paid');
+  else if (o.delivery === 'Self-Pickup' && o.pickupLabel) lines.push(`• Self-collect at ${o.pickupLabel} – free`);
   const fill = {
     name: String(o.buyer || '').split(' ')[0],
     items: lines.join('\n'),
@@ -2785,10 +2790,21 @@ function trackerMessage(o) {
     total: money(o.total),
     paynow: s.paynowNumber || '[add your PayNow number in Settings]',
   };
-  return (s.billingTemplate || '{items}\n\nTotal {total}, PayNow {paynow}').replace(
+  const bill = (s.billingTemplate || '{items}\n\nTotal {total}, PayNow {paynow}').replace(
     /\{(name|items|subtotal|mailing|total|paynow)\}/g,
     (_, k) => fill[k]
   );
+  return bill + collectInvite(o);
+}
+
+/** With an event coming up, mailed bills offer self-collect there instead (free). */
+function collectInvite(o) {
+  const c = trackerCollect;
+  const mailing = o.delivery === 'Tracked Mailing' || o.delivery === 'Tracked Mailing (Paid)';
+  if (!c || !c.next || !c.link || !mailing || o.status !== 'awaiting payment') return '';
+  const [place, when] = c.next.label.split(' · ');
+  const where = [place.split(',')[0], when].filter(Boolean).join(', ');
+  return `\n\n📍 Prefer to collect for free at ${where}? Choose Self-Collect here before you pay:\n${c.link}`;
 }
 
 function trackerRow(o) {
@@ -2835,7 +2851,7 @@ function trackerRow(o) {
         <option value="hold"${delivery === 'hold' ? ' selected' : ''}>Hold</option>
         <option value="holdpaid"${delivery === 'holdpaid' ? ' selected' : ''} title="Held for a later parcel, mailing already paid">Hold – Paid</option>
         <option value="pickup"${delivery === 'pickup' ? ' selected' : ''}>Pickup</option>
-      </select>${trackingLinkHtml(o)}</td>
+      </select>${o.pickupLabel && delivery === 'pickup' ? `<div class="small muted trk-collect">📍 ${esc(o.pickupLabel)}</div>` : ''}${trackingLinkHtml(o)}</td>
       ${tick('billed', o.billed || paid, 'Billed', cancelled || paid)}
       ${tick('paid', paid, 'Paid', cancelled || packed)}
       ${tick('packed', packed, 'Packed', cancelled || !paid || shipped)}
@@ -3002,10 +3018,15 @@ function trackerListText() {
 
 async function loadClaimTracker() {
   try {
-    const [list, settings] = await Promise.all([api('/api/admin/claim-orders'), api('/api/admin/settings')]);
+    const [list, settings, collect] = await Promise.all([
+      api('/api/admin/claim-orders'),
+      api('/api/admin/settings'),
+      api('/api/admin/claim-collect').catch(() => null),
+    ]);
     trackerLoadedAt = Date.now();
     trackerOrders = list;
     trackerSettings = settings;
+    trackerCollect = collect;
     const current = $('#trackerSale').value;
     const sales = [...new Set(list.map((o) => o.sale).filter(Boolean))];
     $('#trackerSale').innerHTML =

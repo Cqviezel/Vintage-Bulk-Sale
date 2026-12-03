@@ -391,18 +391,22 @@
               <input type="radio" name="deliveryChoice" value="Tracked Mailing" checked>
               <span class="do-body"><span class="do-top"><b>Tracked Mailing</b><span class="do-price" id="deliveryMailPrice"></span></span><span class="do-note">SingPost tracked mail, tracking number on Telegram</span></span>
             </label>
-            <label class="delivery-opt">
+            <label class="delivery-opt" id="deliveryPickupOpt">
               <input type="radio" name="deliveryChoice" value="Self-Pickup">
-              <span class="do-body"><span class="do-top"><b>Self-Pickup</b><span class="do-price">Free</span></span><span class="do-note" id="deliveryPickupNote">At a listed trade show, or by arrangement</span></span>
+              <span class="do-body"><span class="do-top"><b>Self-Collect</b><span class="do-price">Free</span></span><span class="do-note" id="deliveryPickupNote">At one of our events</span></span>
             </label>
           </div>
           <select id="buyerDelivery" hidden tabindex="-1" aria-hidden="true"><option>Tracked Mailing</option><option>Self-Pickup</option></select>
         </fieldset>
+        <div class="full hidden" id="pickupEventField">
+          <label for="buyerPickupEvent">Collect at</label>
+          <select id="buyerPickupEvent"></select>
+          <div class="field-hint">Your cards are packed and waiting at our table. Show your order ID when you collect.</div>
+        </div>
         <div class="full">
           <label for="buyerAddress" id="buyerAddressLabel">Mailing address</label>
           <textarea id="buyerAddress" autocomplete="street-address" placeholder="Blk 123 Example St, #04-56, Singapore 123456"></textarea>
         </div>
-        <div class="full notice warn hidden" id="selfPickupHint"></div>
         <div class="full pay-method">
           <svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="14" rx="2"/><path d="M2 10h20"/><path d="M16 15h2"/></svg>
           <span><b>Payment:</b> Pay by PayNow after placing your order</span>

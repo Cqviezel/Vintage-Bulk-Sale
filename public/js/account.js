@@ -74,6 +74,8 @@ const state = {
   credit: null,
   settings: {},
   orders: [],
+  // Mailing or self-collect for unpaid claim bills (/api/customer/claim-delivery).
+  claimDelivery: null,
   claimFilter: 'all',
   claimQuery: '',
   openOrders: new Set(),
@@ -210,6 +212,7 @@ function statusNote(o) {
   const pickup = isPickup(o);
   const held = isHeld(o);
   const heldText = 'so they can go out in one parcel with your later claims';
+  const collectAt = o.pickupLabel ? `Collect them at <b>${esc(o.pickupLabel)}</b>. Show your order ID at our table.` : '';
   const mins = Number(state.settings.reservation) || 0;
   const paynow = String(state.settings.paynow || '').trim();
   const trackNo = String(o.trackingNumber || '').trim();
@@ -233,7 +236,7 @@ function statusNote(o) {
           <li>We confirm your payment and mark the order paid here.</li>
           <li>${
             pickup
-              ? 'We message you on Telegram to arrange pickup.'
+              ? collectAt || 'We message you on Telegram to arrange pickup.'
               : held
                 ? `We hold your cards ${heldText}.`
                 : `We mail it by SingPost tracked mail within ${MAIL_DAYS}, and send you the tracking number on Telegram.`
@@ -244,7 +247,7 @@ function statusNote(o) {
       ico = 'wallet';
       title = held ? 'Paid — on hold' : "Paid — we're packing it";
       text = pickup
-        ? "We've confirmed your payment. We'll message you on Telegram to arrange pickup."
+        ? `We've confirmed your payment. ${collectAt || "We'll message you on Telegram to arrange pickup."}`
         : held
           ? `We've confirmed your payment. Your cards are on hold ${heldText}.`
           : `We've confirmed your payment. Your order will be mailed by SingPost tracked mail within ${MAIL_DAYS}, and we'll send the tracking number on Telegram.`;
@@ -253,7 +256,7 @@ function statusNote(o) {
       ico = 'package';
       title = pickup ? 'Packed — ready for pickup' : held ? 'Packed — on hold' : 'Packed — mailing soon';
       text = pickup
-        ? "Your cards are packed. We'll message you on Telegram to arrange pickup."
+        ? `Your cards are packed. ${collectAt || "We'll message you on Telegram to arrange pickup."}`
         : held
           ? `Your cards are packed and on hold ${heldText}.`
           : "Your cards are packed and will go out by SingPost tracked mail shortly. We'll send the tracking number on Telegram.";
@@ -375,6 +378,43 @@ function creditPanel() {
     </section>`;
 }
 
+/** Mail or self-collect, for every unpaid claim bill the buyer may still change. */
+function deliveryPanel() {
+  const d = state.claimDelivery;
+  if (!d || !d.orderIds.length) return '';
+  const events = d.events || [];
+  const pickup = d.choice === 'pickup';
+  const n = d.orderIds.length;
+  const opt = (value, on, title, price, note, disabled = false) => `
+    <label class="dlv-opt${on ? ' on' : ''}${disabled ? ' off' : ''}">
+      <input type="radio" name="claimDelivery" value="${value}"${on ? ' checked' : ''}${disabled ? ' disabled' : ''}>
+      <span><b>${title}</b><em>${price}</em><small>${note}</small></span>
+    </label>`;
+  const eventOptions = events
+    .map((e) => `<option value="${esc(e.id)}"${e.id === d.eventId ? ' selected' : ''}>${esc(e.label)}</option>`)
+    .join('');
+  const now = pickup && d.eventLabel
+    ? `<p class="dlv-now">${icon('checkCircle', 'i-sm')}<span>Collecting at <b>${esc(d.eventLabel)}</b></span></p>`
+    : '';
+  return `
+    <section class="panel dlv-panel" id="deliveryPanel">
+      <div class="panel-head"><div><h3>Mail or Self-Collect?</h3><p>For your ${plural(n, 'unpaid claim bill')}. You can change this until you pay.</p></div><span class="kpi-ico">${icon('truck')}</span></div>
+      <div class="panel-body">
+        ${now}
+        <div class="dlv-opts" role="radiogroup" aria-label="Delivery">
+          ${opt('mail', !pickup, 'Mail to me', `${money(d.mailing)}`, 'SingPost tracked mail, one fee for all your claims')}
+          ${opt('pickup', pickup, 'Self-Collect', 'Free', events.length ? 'At one of our events' : 'No events coming up right now', !events.length)}
+        </div>
+        <div class="dlv-event${pickup ? '' : ' hidden'}" id="dlvEventWrap">
+          <label for="dlvEvent">Collect at</label>
+          <select id="dlvEvent">${events.length > 1 && !d.eventId ? '<option value="">Choose an event</option>' : ''}${eventOptions}</select>
+        </div>
+        ${d.heldIds.length ? `<p class="dlv-note">${plural(d.heldIds.length, 'bill')} on hold stay${d.heldIds.length === 1 ? 's' : ''} as agreed. Message ${contactLink()} to change ${d.heldIds.length === 1 ? 'it' : 'them'}.</p>` : ''}
+        <div class="dlv-actions"><button type="button" class="btn btn-primary" id="dlvSave">Save Choice</button></div>
+      </div>
+    </section>`;
+}
+
 function viewOverview() {
   const s = stats();
   const c = state.customer;
@@ -404,6 +444,8 @@ function viewOverview() {
           </div>`
         : ''
     }
+
+    ${deliveryPanel()}
 
     <section class="kpis">
       <div class="kpi ${s.owingCount ? 'warn' : ''}">
@@ -503,6 +545,7 @@ function viewClaims() {
     <div class="page-head">
       <div><h1 tabindex="-1"><span class="h-emoji" aria-hidden="true">🃏</span>My Claims</h1><p>Every card you've claimed or bought, and its current status.</p></div>
     </div>
+    ${deliveryPanel()}
     <div class="toolbar">
       <div class="seg" role="tablist">
         ${CLAIM_FILTERS.map(
@@ -818,12 +861,23 @@ function bindShell() {
       }
       return;
     }
+    if (e.target.closest('#dlvSave')) {
+      saveClaimDelivery(e.target.closest('#dlvSave'));
+      return;
+    }
     const jump = e.target.closest('[data-open-order]');
     if (jump) state.openOrders.add(jump.dataset.openOrder);
     if (e.target.closest('#logoutBtn')) {
       await api('/api/customer/logout', { method: 'POST', body: '{}' }).catch(() => {});
       location.href = '/account';
     }
+  });
+
+  app.addEventListener('change', (e) => {
+    if (e.target.name !== 'claimDelivery') return;
+    const pickup = e.target.value === 'pickup';
+    $('#dlvEventWrap').classList.toggle('hidden', !pickup);
+    document.querySelectorAll('.dlv-opt').forEach((l) => l.classList.toggle('on', l.querySelector('input').checked));
   });
 
   // Search re-renders only the grid so the input keeps focus while typing.
@@ -835,6 +889,27 @@ function bindShell() {
     // Announce only the result count, not the whole grid.
     $('#claimStatus').textContent = `${plural(list.length, 'card')} shown`;
   });
+}
+
+async function saveClaimDelivery(button) {
+  const choice = (document.querySelector('input[name="claimDelivery"]:checked') || {}).value;
+  const eventId = choice === 'pickup' ? $('#dlvEvent').value : '';
+  if (choice === 'pickup' && !eventId) {
+    toast('Choose the event you\'ll collect at.');
+    $('#dlvEvent').focus();
+    return;
+  }
+  button.disabled = true;
+  try {
+    const res = await api('/api/customer/claim-delivery', { method: 'POST', body: JSON.stringify({ choice, eventId }) });
+    state.claimDelivery = res;
+    state.orders = await api('/api/customer/orders').catch(() => state.orders);
+    render();
+    toast(res.changed ? (choice === 'pickup' ? 'Saved. See you at the event!' : 'Saved. Your claims will be mailed.') : 'No change. That was already your choice.');
+  } catch (err) {
+    toast(err.message);
+    button.disabled = false;
+  }
 }
 
 /* ---------------------------------------------------------------- login --- */
@@ -905,15 +980,17 @@ async function boot() {
     return;
   }
 
-  const [settings, orders] = await Promise.all([
+  const [settings, orders, claimDelivery] = await Promise.all([
     api('/api/settings').catch(() => ({})),
     api('/api/customer/orders').catch((err) => {
       toast(err.message);
       return [];
     }),
+    api('/api/customer/claim-delivery').catch(() => null),
   ]);
   state.settings = settings;
   state.orders = orders;
+  state.claimDelivery = claimDelivery;
 
   $('#app').innerHTML = shellHtml();
   bindShell();

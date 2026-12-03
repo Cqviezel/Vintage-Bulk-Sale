@@ -18,6 +18,7 @@ const csv = require('../csv');
 const ptcg = require('../pokemontcg');
 const orders = require('../orders');
 const claimSale = require('../claimSale');
+const pickup = require('../pickup');
 
 const router = express.Router();
 
@@ -850,6 +851,8 @@ const claimOrders = db.prepare(
 const setBilled = db.prepare("UPDATE orders SET billed_at = ?, updated_at = datetime('now') WHERE id = ? AND source = 'claim'");
 const setDelivery = db.prepare(
   `UPDATE orders SET delivery = @delivery, fee = @fee, total = subtotal - discount + @fee, billed_at = @billed_at,
+     pickup_show = CASE WHEN @delivery = 'Self-Pickup' THEN pickup_show ELSE '' END,
+     pickup_label = CASE WHEN @delivery = 'Self-Pickup' THEN pickup_label ELSE '' END,
      updated_at = datetime('now') WHERE id = @id AND source = 'claim'`
 );
 const CLAIM_DELIVERY = { mail: 'Tracked Mailing', mailpaid: 'Tracked Mailing (Paid)', hold: 'Hold Mailing', holdpaid: 'Hold Mailing (Paid)', pickup: 'Self-Pickup' };
@@ -866,6 +869,8 @@ function toClaimOrder(o, ref = claimSale.channelRef(getSettings().claimTelegram)
     buyer: o.buyer,
     telegram: o.telegram,
     delivery: o.delivery,
+    // Where they collect, when they chose an event ('' otherwise).
+    pickupLabel: o.pickup_label || '',
     subtotal: o.subtotal,
     fee: o.fee,
     total: o.total,
@@ -890,6 +895,16 @@ function toClaimOrder(o, ref = claimSale.channelRef(getSettings().claimTelegram)
     })),
   };
 }
+
+// For the claim bills: the next event, and the link that opens the buyer's My Claims page
+// (in the Telegram app when the Mini App is on), where they can switch to self-collect.
+router.get('/claim-collect', (req, res) => {
+  const [next] = pickup.upcomingEvents();
+  res.json({
+    next: next ? { id: next.id, label: next.label } : null,
+    link: channelHub.appLink(channelHub.siteLink('/account#claims')),
+  });
+});
 
 router.get('/claim-orders', (req, res) => {
   const ref = claimSale.channelRef(getSettings().claimTelegram);
@@ -1097,6 +1112,7 @@ function toAdminOrder(row, items) {
     phone: row.phone,
     address: row.address,
     delivery: row.delivery,
+    pickupLabel: row.pickup_label || '',
     subtotal: row.subtotal,
     discount: row.discount,
     promoCode: row.promo_code,
