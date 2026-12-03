@@ -30,28 +30,28 @@
   body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--text);font:400 14px/1.5 var(--font);font-feature-settings:"cv11","ss01";-webkit-font-smoothing:antialiased}
   a{color:inherit;text-decoration:none}
   :focus-visible{outline:2px solid var(--brand);outline-offset:2px}
-  /* the purple ring disappears on the purple card and footer */
-  .card :focus-visible,.foot :focus-visible{outline-color:var(--gold-bright)}
+  /* the purple ring disappears on the dark footer */
+  .foot :focus-visible{outline-color:var(--gold-bright)}
   .topnav{position:sticky;top:0;z-index:10;background:rgba(255,255,255,.9);backdrop-filter:saturate(180%) blur(12px);border-bottom:1px solid var(--border)}
   .topnav-inner{max-width:1240px;margin:0 auto;height:58px;padding:0 var(--gutter);display:flex;align-items:center}
   .brand{display:flex;align-items:center;gap:10px;font-family:var(--display);font-weight:750;font-size:17px;letter-spacing:-.015em}
   .brand img{display:block;width:32px;height:32px;border-radius:8px}
   main{flex:1;display:grid;place-items:center;align-content:center;padding:40px var(--gutter)}
   /* the storefront hero, as a card */
-  .card{position:relative;overflow:hidden;isolation:isolate;width:min(660px,100%);padding:clamp(30px,5vw,48px) clamp(20px,5vw,44px);border-radius:18px;text-align:center;color:#f3efff;box-shadow:var(--shadow-md);background:
-    radial-gradient(420px 240px at 100% 0%,rgba(236,79,151,.24),transparent 62%),
-    linear-gradient(140deg,#2b2350,#6b4ee6 60%,#7b5cff)}
+  .card{position:relative;overflow:hidden;isolation:isolate;width:min(660px,100%);padding:clamp(30px,5vw,48px) clamp(20px,5vw,44px);border-radius:26px;text-align:center;color:#2b2350;box-shadow:0 4px 0 rgba(43,35,80,.08);background:linear-gradient(120deg,#ffd6e8,#e3d7ff 45%,#c9f2e3)}
   .card::after{content:"";position:absolute;inset:0;z-index:-1;opacity:.6;background-image:linear-gradient(rgba(255,255,255,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.035) 1px,transparent 1px);background-size:44px 44px;mask-image:radial-gradient(ellipse at center,#000 20%,transparent 75%)}
-  .card .code{display:inline-flex;align-items:center;gap:9px;margin:0 0 16px;padding:4px 12px 4px 10px;border-radius:var(--pill);background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);font-size:12px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--gold-bright)}
+  .card .code{display:inline-flex;align-items:center;gap:9px;margin:0 0 16px;padding:4px 12px 4px 10px;border-radius:var(--pill);background:#fff;border:0;box-shadow:0 2px 0 rgba(43,35,80,.1);color:#4b4470;font-size:12px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--gold-bright)}
   .card .code::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--gold-bright);box-shadow:0 0 0 4px rgba(255,179,212,.2)}
-  h1{margin:0;font-family:var(--display);font-size:clamp(28px,4vw,40px);line-height:1.08;font-weight:750;letter-spacing:-.02em;color:#fff;text-wrap:balance}
-  .card p{margin:12px auto 0;max-width:440px;font-size:15px;line-height:1.6;color:#d9d2f2}
+  h1{margin:0;font-family:var(--display);font-size:clamp(28px,4vw,40px);line-height:1.08;font-weight:700;letter-spacing:-.01em;color:#2b2350;text-wrap:balance}
+  h1 em{font-style:normal;color:#ff5fa2}
+  .card p{margin:12px auto 0;max-width:440px;font-size:15px;line-height:1.6;color:#4b4470}
+  .card .oops{display:block;margin:0 auto 10px;font-size:52px;line-height:1;transform:rotate(-8deg)}
   .actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:26px}
   .btn{display:inline-flex;align-items:center;justify-content:center;height:44px;padding:0 20px;border-radius:var(--pill);font-size:14px;font-weight:650;white-space:nowrap;transition:background .15s,border-color .15s}
-  .btn-light{background:#fff;color:var(--brand);box-shadow:var(--shadow-xs)}
-  .btn-light:hover{background:#f3efff}
-  .btn-ghost{border:1px solid rgba(255,255,255,.24);background:rgba(255,255,255,.05);color:#fff}
-  .btn-ghost:hover{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.4)}
+  .btn-light{background:#2b2350;color:#fff;font-family:var(--display);font-weight:600;font-size:15px}
+  .btn-light:hover{background:#3d3270}
+  .btn-ghost{background:#fff;color:#2b2350;box-shadow:0 3px 0 rgba(43,35,80,.1);font-family:var(--display);font-weight:600;font-size:15px}
+  .btn-ghost:hover{background:#f3efff}
   .help{margin:22px auto 0;max-width:520px;font-size:13.5px;line-height:1.6;color:var(--text-2);text-align:center}
   .help a{font-weight:650;color:var(--brand-ink);text-decoration:underline;text-underline-offset:3px}
   .help a:hover{color:var(--brand)}
@@ -79,9 +79,10 @@
 
 <main>
   <section class="card" aria-labelledby="notFoundTitle">
+    <span class="oops" aria-hidden="true">🙈</span>
     <p class="code">Error 404</p>
-    <h1 id="notFoundTitle">That page doesn't exist</h1>
-    <p>The link may be old or mistyped. The cards are still where you left them.</p>
+    <h1 id="notFoundTitle">Oops, this page got <em>claimed!</em></h1>
+    <p>The link may be old or mistyped, but the cards are still right where you left them.</p>
     <div class="actions">
       <a class="btn btn-light" href="/">Back To The Shop</a>
       <a class="btn btn-ghost" href="/leftovers">Claim Sale Leftovers</a>

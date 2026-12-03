@@ -143,6 +143,9 @@ function renderStorefront(req, page) {
     html = html
       .replace(/<body([^>]*)>/, (m, attrs) => `<body data-store="leftovers"${attrs}>`)
       .replace(/<title>[^<]*<\/title>/, () => `<title>${title}</title>`)
+      // its own link-preview picture: the peach "Claim sale leftovers!" banner
+      .replace(/\/img\/share\.jpg/g, '/img/share-leftovers.jpg')
+      .replace(/(<meta\s+property="og:image:alt"\s+content=")[^"]*"/, (m, start) => `${start}Crazed TCG claim sale leftovers"`)
       .replace(/(<meta\s+name="description"\s+content=")[^"]*"/, (m, start) => `${start}${description}"`)
       .replace(/(<meta\s+(?:name|property)="(?:og|twitter):title"\s+content=")[^"]*"/g, (m, start) => `${start}${title}"`)
       .replace(
