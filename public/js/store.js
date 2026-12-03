@@ -1806,7 +1806,20 @@ function renderCart() {
     </div>`
         )
         .join('')
-    : '<div class="empty">Your cart is empty.</div>';
+    : `<div class="empty cart-empty">
+        <span class="ce-emoji" aria-hidden="true">🛍️</span>
+        <b>Your cart is feeling light</b>
+        <span>Fill it up with some vintage goodies, from $1.</span>
+        <a class="btn-solid" href="${STORE_MODE === 'leftovers' ? '/' : '#catalogue'}" id="cartEmptyBrowse">Start Browsing</a>
+      </div>`;
+  const emptyBrowse = $('#cartEmptyBrowse');
+  if (emptyBrowse) {
+    emptyBrowse.onclick = (e) => {
+      if (STORE_MODE === 'leftovers') return;
+      $('#cartClose').click();
+      goToAllCards(e);
+    };
+  }
 
   // Scoped to the drawer: a document-wide match would also rebind the grid's "In Cart" remove
   // buttons with a handler that lets the click through to the card's quick view.

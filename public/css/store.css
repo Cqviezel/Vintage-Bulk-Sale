@@ -995,3 +995,10 @@ body.store-leftovers .catalogue{margin-top:32px}
 .confetti i:nth-child(3n){width:11px;height:11px;border-radius:50%}
 @keyframes confetti-fall{to{transform:translate(var(--drift),108vh) rotate(var(--spin))}}
 @media (max-width:600px){.flow-steps{padding:9px 16px}}
+
+/* ---------- empty cart ---------- */
+.cart-items .cart-empty{gap:8px;border:0;border-radius:22px;background:linear-gradient(160deg,#fff1f7,#f2eeff 60%,#e8faf2);color:var(--text-2)}
+.ce-emoji{font-size:44px;line-height:1;transform:rotate(-8deg)}
+.cart-empty b{font:600 20px/1.2 var(--display);color:#2b2350}
+.cart-empty .btn-solid{margin-top:10px}
+.nav-dropdown-menu{border-radius:18px;border-color:transparent;box-shadow:0 4px 0 rgba(43,35,80,.06),0 18px 40px -16px rgba(43,35,80,.35)}
