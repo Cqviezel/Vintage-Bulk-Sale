@@ -156,7 +156,7 @@ function workCounts({ shop, claim }) {
     claimPay: c.filter((o) => trackerTest('pay')(o) && !isOverdue(o)).length,
     claimPack: c.filter(trackerTest('pack')).length,
     claimShip: c.filter(trackerTest('ship')).length,
-    claimHold: c.filter(trackerTest('hold')).length,
+    claimHold: new Set(c.filter(trackerTest('hold')).map(holdKey)).size,
   };
 }
 
@@ -184,7 +184,7 @@ const TODOS = [
 // Worth knowing, not urgent.
 const TODO_NOTES = [
   { key: 'shopPickup', label: (n) => `${n} pickup${n === 1 ? '' : 's'} to hand over`, go: () => goOrders('pickup') },
-  { key: 'claimHold', label: (n) => `${n} claim order${n === 1 ? '' : 's'} held for a combined parcel`, go: () => goTracker('hold') },
+  { key: 'claimHold', label: (n) => `${n} buyer${n === 1 ? '' : 's'} holding cards for a combined parcel`, go: () => goTracker('hold') },
 ];
 
 function scanAlerts(scan) {
@@ -3050,14 +3050,17 @@ const TRACKER_SORTS = {
   total: (a, b) => b.total - a.total,
 };
 const isDone = (o) => o.status === 'mailed' || o.status === 'completed';
+// Paid and held for a later combined parcel: nothing to do until the buyer asks for it,
+// so these live under Holding (grouped by buyer) instead of filling the Open list.
+const isParked = (o) => isHeld(o) && (o.status === 'paid' || o.status === 'packed');
 const TRACKER_FILTERS = [
-  ['open', 'Open', (o) => o.status !== 'cancelled' && !isDone(o)],
+  ['open', 'Open', (o) => o.status !== 'cancelled' && !isDone(o) && !isParked(o)],
   ['bill', 'To Bill', (o) => o.status === 'awaiting payment' && !o.billed],
   ['pay', 'Awaiting Payment', (o) => o.status === 'awaiting payment' && o.billed],
   ['overdue', 'Overdue', isOverdue],
   ['pack', 'To Pack', (o) => o.status === 'paid' && !isHeld(o)],
   ['ship', 'To Ship', (o) => o.status === 'packed' && !isHeld(o)],
-  ['hold', 'On Hold', (o) => isHeld(o) && !isDone(o) && o.status !== 'cancelled'],
+  ['hold', 'Holding', (o) => isHeld(o) && !isDone(o) && o.status !== 'cancelled'],
   // Shipped and collected orders leave the working views and live here.
   ['done', 'Archive', isDone],
   ['all', 'All', () => true],
@@ -3285,7 +3288,11 @@ function renderTracker() {
     ),
     stat('pack', 'To Pack', live.filter(trackerTest('pack')).length, 'orders'),
     stat('ship', 'To Ship', live.filter(trackerTest('ship')).length, 'orders'),
-    stat('hold', 'On Hold', live.filter(trackerTest('hold')).length, 'orders'),
+    (() => {
+      const held = live.filter(trackerTest('hold'));
+      const buyers = new Set(held.map(holdKey)).size;
+      return stat('hold', 'Holding', buyers, `buyer${buyers === 1 ? '' : 's'} · ${held.length} order${held.length === 1 ? '' : 's'}`);
+    })(),
   ].join('');
 
   $('#trackerFilter').innerHTML = TRACKER_FILTERS.map(
@@ -3296,20 +3303,111 @@ function renderTracker() {
   const rows = pool.filter(trackerTest(trackerFilter)).sort(TRACKER_SORTS[trackerSort] || TRACKER_SORTS.newest);
   const saleTh = $('#trackerSaleTh');
   if (saleTh) saleTh.dataset.dir = trackerSort === 'oldest' ? 'up' : trackerSort === 'newest' ? 'down' : '';
-  // Held orders sit together per buyer, so combining them for one parcel is easy.
-  if (trackerFilter === 'hold') rows.sort((a, b) => String(a.telegram || a.buyer).localeCompare(String(b.telegram || b.buyer)));
   trackerVisible = rows;
   // A bulk action only ever touches orders you can see.
   const shown = new Set(rows.filter((o) => o.status !== 'cancelled').map((o) => o.id));
   for (const id of [...trackerPicked]) if (!shown.has(id)) trackerPicked.delete(id);
   renderTrackerBulk(shown.size);
   saveTrackerView();
-  $('#trackerBody').innerHTML = rows.length
-    ? rows.map(trackerRow).join('')
-    : `<tr><td colspan="10"><div class="empty">${
-        trackerOrders.length ? (trackerFilter === 'done' ? 'Shipped orders are archived here.' : 'Nothing here. Try another filter, or look in Archive.') : 'No claim sale orders yet. They appear here by themselves after your next claim sale.'
-      }</div></td></tr>`;
+  const empty = `<tr><td colspan="10"><div class="empty">${
+    !trackerOrders.length
+      ? 'No claim sale orders yet. They appear here by themselves after your next claim sale.'
+      : trackerFilter === 'done'
+        ? 'Shipped orders are archived here.'
+        : trackerFilter === 'hold'
+          ? 'Nobody is holding cards right now.'
+          : 'Nothing here. Try another filter, or look in Holding or Archive.'
+  }</div></td></tr>`;
+  if (!rows.length) {
+    $('#trackerBody').innerHTML = empty;
+    return;
+  }
+  // Holding: one row per buyer (their held orders open underneath), longest-waiting first.
+  $('#trackerBody').innerHTML = trackerFilter === 'hold' ? holdGroups(rows).map(holdGroupHtml).join('') : rows.map(trackerRow).join('');
 }
+
+/* ---------------------------------------------------- holding, by buyer --- */
+
+const holdKey = (o) => String(o.telegram || o.buyer || '').toLowerCase();
+const holdOpen = new Set();
+
+function holdGroups(rows) {
+  const map = new Map();
+  for (const o of rows) {
+    const k = holdKey(o);
+    if (!map.has(k)) map.set(k, []);
+    map.get(k).push(o);
+  }
+  return [...map.entries()]
+    .map(([key, orders]) => {
+      orders.sort(TRACKER_SORTS.oldest);
+      const since = orders[0].sale;
+      return {
+        key,
+        orders,
+        buyer: orders[0].buyer,
+        telegram: orders[0].telegram,
+        since,
+        cards: orders.reduce((n, o) => n + o.items.length, 0),
+        total: orders.reduce((n, o) => n + Number(o.total || 0), 0),
+        unpaid: orders.filter((o) => o.status === 'awaiting payment').length,
+        postagePaid: orders.some(isMailPaid),
+        sales: [...new Set(orders.map((o) => o.sale))],
+      };
+    })
+    .sort((a, b) => String(a.since).localeCompare(String(b.since)) || a.buyer.localeCompare(b.buyer));
+}
+
+function holdGroupHtml(g) {
+  const open = holdOpen.has(g.key);
+  const live = g.orders.filter((o) => o.status !== 'cancelled');
+  const picked = live.length > 0 && live.every((o) => trackerPicked.has(o.id));
+  const user = String(g.telegram || '').replace(/^@/, '');
+  const sinceMs = Date.parse(String(g.since) + 'T00:00:00');
+  const weeks = Number.isNaN(sinceMs) ? 0 : Math.floor((Date.now() - sinceMs) / (7 * 86400000));
+  const waited = weeks >= 1 ? `${weeks} week${weeks === 1 ? '' : 's'}` : 'under a week';
+  return `
+    <tr class="trk-group${open ? ' open' : ''}${picked ? ' picked' : ''}" data-hold-group="${esc(g.key)}">
+      <td colspan="10">
+        <div class="hold-group">
+          <input type="checkbox" class="trk-pick" data-hold-pick${picked ? ' checked' : ''} aria-label="Select all of ${esc(g.buyer)}'s held orders">
+          <span class="bill-avatar">${esc((g.buyer || '?').charAt(0))}</span>
+          <button class="hold-main" type="button" data-hold-toggle aria-expanded="${open}">
+            <span class="hold-who"><b>${esc(g.buyer)}</b><span class="small muted">${user ? '@' + esc(user) : 'No username'}</span></span>
+            <span class="hold-facts">
+              <span><b>${g.orders.length}</b> order${g.orders.length === 1 ? '' : 's'} · <b>${g.cards}</b> card${g.cards === 1 ? '' : 's'} · ${g.sales.length} sale${g.sales.length === 1 ? '' : 's'}</span>
+              <span class="small muted">Holding since ${esc(saleLabel(g.since))} (${waited})</span>
+            </span>
+            <span class="hold-tags">
+              ${g.postagePaid ? '<span class="status status-live">Postage paid</span>' : '<span class="status order-awaiting-payment">Postage not paid</span>'}
+              ${g.unpaid ? `<span class="status order-cancelled">${g.unpaid} unpaid</span>` : ''}
+              ${weeks >= 4 ? '<span class="status order-awaiting-payment">Over 4 weeks</span>' : ''}
+            </span>
+            <b class="hold-total">${money(g.total)}</b>
+            <span class="row-toggle" aria-hidden="true">${open ? 'Hide' : 'Show'}</span>
+          </button>
+        </div>
+      </td>
+    </tr>
+    ${open ? g.orders.map(trackerRow).join('') : ''}`;
+}
+
+$('#trackerBody').addEventListener('click', (e) => {
+  const t = e.target.closest('[data-hold-toggle]');
+  if (!t) return;
+  const key = t.closest('[data-hold-group]').dataset.holdGroup;
+  holdOpen.has(key) ? holdOpen.delete(key) : holdOpen.add(key);
+  renderTracker();
+});
+$('#trackerBody').addEventListener('change', (e) => {
+  if (!e.target.matches('[data-hold-pick]')) return;
+  const key = e.target.closest('[data-hold-group]').dataset.holdGroup;
+  for (const o of trackerVisible) {
+    if (holdKey(o) !== key || o.status === 'cancelled') continue;
+    e.target.checked ? trackerPicked.add(o.id) : trackerPicked.delete(o.id);
+  }
+  renderTracker();
+});
 
 function renderTrackerBulk(selectable) {
   const n = trackerPicked.size;
