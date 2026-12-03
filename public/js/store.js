@@ -2154,6 +2154,7 @@ async function submitOrder() {
     });
     closeModals();
     showConfirmation(order);
+    celebrate();
     await load();
   } catch (err) {
     showCheckoutError(err.message);
@@ -2409,6 +2410,23 @@ function confirmationSubline(order) {
   return minutes > 0 && left > (minutes - 1) * 60000
     ? `Pay within ${minutes} minutes to confirm.`
     : `Pay by ${clockTime(deadline)} to confirm.`;
+}
+
+/** A short burst of candy confetti when an order goes through. Skipped when the
+    shopper's device asks for reduced motion. */
+function celebrate() {
+  if (REDUCED_MOTION && REDUCED_MOTION.matches) return;
+  const colors = ['#ff5fa2', '#7b5cff', '#5fd3a8', '#ffd23f', '#ffb3d4'];
+  const box = document.createElement('div');
+  box.className = 'confetti';
+  box.setAttribute('aria-hidden', 'true');
+  box.innerHTML = Array.from({ length: 40 }, (_, n) => {
+    const drift = Math.round(Math.random() * 160 - 80);
+    const spin = Math.round(Math.random() * 900 - 450);
+    return `<i style="left:${(Math.random() * 100).toFixed(1)}%;background:${colors[n % colors.length]};animation-delay:${(Math.random() * 0.35).toFixed(2)}s;animation-duration:${(1.7 + Math.random() * 1.1).toFixed(2)}s;--drift:${drift}px;--spin:${spin}deg"></i>`;
+  }).join('');
+  document.body.appendChild(box);
+  setTimeout(() => box.remove(), 3400);
 }
 
 function showConfirmation(order) {

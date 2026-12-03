@@ -970,3 +970,28 @@ body.store-leftovers .catalogue{margin-top:32px}
 .related-price{color:#2b2350}
 @media (hover:hover) and (pointer:fine){.qv-zoom-hint{font-size:0}.qv-zoom-hint::after{content:"🔍 Click the card to zoom";font-size:12px}}
 @media (prefers-reduced-motion:reduce){.quick-view-image img{transition:opacity .35s ease}}
+
+/* ---------- checkout: Cart → Details → Pay, candy buttons, confetti ---------- */
+.flow-steps{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:0;padding:10px 22px;list-style:none;counter-reset:fs;border-bottom:1px solid var(--border);background:var(--subtle);font:600 13px/1 var(--display);color:var(--text-3)}
+.flow-steps li{display:flex;align-items:center;gap:6px;counter-increment:fs}
+.flow-steps li::before{content:counter(fs);display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#fff;border:1.5px solid var(--border-strong);font-size:12px;color:var(--text-3)}
+.flow-steps li:not(:last-child)::after{content:"";width:22px;height:2px;margin-left:2px;border-radius:2px;background:var(--border-strong)}
+.flow-steps li.on{color:#2b2350}
+.flow-steps li.on::before{background:#7b5cff;border-color:#7b5cff;color:#fff;box-shadow:0 0 0 4px rgba(123,92,255,.18)}
+.flow-steps li.done{color:#2f8f6b}
+.flow-steps li.done::before{content:"✓";background:#5fd3a8;border-color:#5fd3a8;color:#fff}
+.flow-steps li.done::after{background:#5fd3a8}
+.checkout{border-radius:99px;font-family:var(--display);font-size:17px;font-weight:600}
+.delivery-opt{border-radius:16px}
+.pay-step{border-color:transparent;border-radius:20px;box-shadow:0 3px 0 rgba(43,35,80,.07),0 10px 24px -16px rgba(43,35,80,.3)}
+.pay-step-n{background:#7b5cff;font-family:var(--display)}
+.confirm-tick{background:linear-gradient(135deg,#ff7ab6,#7b5cff);color:#fff;box-shadow:0 0 0 6px #ffe3f0,0 6px 0 rgba(43,35,80,.12)}
+.confirm-head h3{color:#2b2350;font-weight:700}
+.pay-deadline{border:0;border-radius:18px;background:linear-gradient(120deg,#fff1f7,#fff3dc)}
+.pay-countdown{display:inline-flex;align-items:center;padding:5px 13px;border-radius:99px;background:#2b2350;color:#fff;font:600 18px/1.1 var(--display);font-variant-numeric:tabular-nums}
+.order-items{border-radius:18px}
+.confetti{position:fixed;inset:0;z-index:300;overflow:hidden;pointer-events:none}
+.confetti i{position:absolute;top:-16px;width:9px;height:14px;border-radius:2px;animation-name:confetti-fall;animation-timing-function:cubic-bezier(.25,.5,.5,1);animation-fill-mode:forwards}
+.confetti i:nth-child(3n){width:11px;height:11px;border-radius:50%}
+@keyframes confetti-fall{to{transform:translate(var(--drift),108vh) rotate(var(--spin))}}
+@media (max-width:600px){.flow-steps{padding:9px 16px}}

@@ -330,6 +330,7 @@
       <button class="close" id="cartClose" aria-label="Close cart">&times;</button>
     </div>
   </div>
+  <ol class="flow-steps" aria-label="Checkout steps"><li class="on" aria-current="step">Cart</li><li>Details</li><li>Pay</li></ol>
   <div class="cart-items" id="cartItems"></div>
   <div class="drawer-foot">
     <div class="summary"><span>Cards</span><span id="cartSubtotal">$0.00</span></div>
@@ -344,11 +345,12 @@
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="checkoutTitle" style="width:min(680px,100%)">
     <div class="panel-head">
       <div>
-        <h2 id="checkoutTitle">Checkout</h2>
+        <h2 id="checkoutTitle">Almost Yours!</h2>
         <div class="small muted">No payment yet. You'll see our PayNow details next.</div>
       </div>
       <button class="close modal-close" aria-label="Close">&times;</button>
     </div>
+    <ol class="flow-steps" aria-label="Checkout steps"><li class="done">Cart</li><li class="on" aria-current="step">Details</li><li>Pay</li></ol>
     <div class="panel-body">
       <div class="form-grid">
         <div><label for="buyerName">Name</label><input id="buyerName" placeholder="Your name" autocomplete="name"></div>
@@ -421,11 +423,12 @@
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="confirmationTitle" style="width:min(620px,100%)">
     <div class="panel-head">
       <div>
-        <h2 id="confirmationTitle">Order Placed</h2>
+        <h2 id="confirmationTitle">Order Placed! 🎉</h2>
         <div class="small muted" id="confirmationSub">Pay to confirm your order.</div>
       </div>
       <button class="close modal-close" aria-label="Close">&times;</button>
     </div>
+    <ol class="flow-steps" aria-label="Checkout steps"><li class="done">Cart</li><li class="done">Details</li><li class="on" aria-current="step">Pay</li></ol>
     <div class="panel-body" id="confirmationContent"></div>
   </div>
 </div>
