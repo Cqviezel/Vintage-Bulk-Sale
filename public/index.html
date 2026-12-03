@@ -17,9 +17,8 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="/img/share.jpg">
 <meta property="og:type" content="website">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..800&family=Fredoka:wght@500..700&display=swap" rel="stylesheet">
+<link rel="preload" href="/fonts/fredoka-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/css/store.css">
 </head>
 <body>
@@ -35,7 +34,7 @@
 <header class="topnav">
   <div class="topnav-inner">
     <a class="brand" href="/" aria-label="Crazed TCG home">
-      <img src="/img/logo-460.jpg" alt="" width="34" height="34">
+      <img src="/img/logo-96.webp" alt="" width="34" height="34">
       <span>Crazed TCG</span>
     </a>
 
@@ -105,7 +104,7 @@
       </ul>
       <form class="hero-search" id="heroSearchForm" role="search">
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input id="heroSearch" type="search" placeholder="Try &ldquo;Charizard&rdquo; or &ldquo;Base Set&rdquo;" data-short-placeholder="Search cards or sets" aria-label="Search cards" autocomplete="off" enterkeyhint="search">
+        <input id="heroSearch" type="search" placeholder="Try &ldquo;Charizard&rdquo; or &ldquo;Base Set&rdquo;" data-short-placeholder="Search cards or sets" aria-label="Search cards" autocomplete="off" enterkeyhint="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="heroSuggest">
         <button type="submit">Search</button>
       </form>
       <div class="hero-links">
@@ -118,21 +117,21 @@
     </div>
     <div class="hero-art" aria-hidden="true">
       <i class="hero-card k1"></i><i class="hero-card k2"></i>
-      <img class="hero-logo" src="/img/logo.jpg" alt="" width="180" height="180">
+      <img class="hero-logo" src="/img/logo-360.webp" alt="" width="180" height="180" fetchpriority="high">
       <span class="hero-bubble" id="heroBubble">zzz… new cards weekly</span>
     </div>
   </section>
 
   <div class="proof hidden" id="proofStrip" aria-label="Shop track record"></div>
 
-  <a class="leftovers-promo hidden" id="leftoversPromo" href="/leftovers">
+  <a class="leftovers-promo" id="leftoversPromo" href="/leftovers">
     <span class="lp-ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg></span>
-    <span class="lp-text"><b>Leftover Loot</b><span id="leftoversCount"></span></span>
+    <span class="lp-text"><b>Leftover Loot</b><span id="leftoversCount">Unclaimed cards from our Telegram sales, still at claim prices.</span></span>
     <span class="lp-cta">Grab Them &rarr;</span>
   </a>
 
 
-  <section class="rail-section hidden" id="newSection">
+  <section class="rail-section" id="newSection">
     <div class="rail-head">
       <div class="rail-title">
         <h2><span class="h-emoji" aria-hidden="true">✨</span>Fresh Drops</h2>
@@ -146,7 +145,25 @@
         </div>
       </div>
     </div>
-    <div class="new-rail" id="newRail"></div>
+    <!-- Placeholders hold the row's height until the cards load, so nothing below jumps. -->
+    <div class="new-rail" id="newRail"><span class="new-card sk-rail" aria-hidden="true"><span class="new-card-img sk-img"></span><span class="new-card-name">&nbsp;</span><span class="new-card-meta">&nbsp;</span><span class="new-card-tags"><span class="tag">&nbsp;</span></span><span class="new-card-price">&nbsp;</span></span><span class="new-card sk-rail" aria-hidden="true"><span class="new-card-img sk-img"></span><span class="new-card-name">&nbsp;</span><span class="new-card-meta">&nbsp;</span><span class="new-card-tags"><span class="tag">&nbsp;</span></span><span class="new-card-price">&nbsp;</span></span><span class="new-card sk-rail" aria-hidden="true"><span class="new-card-img sk-img"></span><span class="new-card-name">&nbsp;</span><span class="new-card-meta">&nbsp;</span><span class="new-card-tags"><span class="tag">&nbsp;</span></span><span class="new-card-price">&nbsp;</span></span><span class="new-card sk-rail" aria-hidden="true"><span class="new-card-img sk-img"></span><span class="new-card-name">&nbsp;</span><span class="new-card-meta">&nbsp;</span><span class="new-card-tags"><span class="tag">&nbsp;</span></span><span class="new-card-price">&nbsp;</span></span><span class="new-card sk-rail" aria-hidden="true"><span class="new-card-img sk-img"></span><span class="new-card-name">&nbsp;</span><span class="new-card-meta">&nbsp;</span><span class="new-card-tags"><span class="tag">&nbsp;</span></span><span class="new-card-price">&nbsp;</span></span><span class="new-card sk-rail" aria-hidden="true"><span class="new-card-img sk-img"></span><span class="new-card-name">&nbsp;</span><span class="new-card-meta">&nbsp;</span><span class="new-card-tags"><span class="tag">&nbsp;</span></span><span class="new-card-price">&nbsp;</span></span><span class="new-card sk-rail" aria-hidden="true"><span class="new-card-img sk-img"></span><span class="new-card-name">&nbsp;</span><span class="new-card-meta">&nbsp;</span><span class="new-card-tags"><span class="tag">&nbsp;</span></span><span class="new-card-price">&nbsp;</span></span><span class="new-card sk-rail" aria-hidden="true"><span class="new-card-img sk-img"></span><span class="new-card-name">&nbsp;</span><span class="new-card-meta">&nbsp;</span><span class="new-card-tags"><span class="tag">&nbsp;</span></span><span class="new-card-price">&nbsp;</span></span></div>
+  </section>
+
+  <section class="rail-section hidden" id="recentSection">
+    <div class="rail-head">
+      <div class="rail-title">
+        <h2><span class="h-emoji" aria-hidden="true">👀</span>Still Thinking About These?</h2>
+        <p>Cards you looked at recently, in case one caught your eye.</p>
+      </div>
+      <div class="rail-tools">
+        <button type="button" class="link-btn" id="recentClear">Clear</button>
+        <div class="rail-arrows">
+          <button class="rail-arrow" type="button" data-rail-scroll="-1" aria-label="Scroll left"><svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+          <button class="rail-arrow" type="button" data-rail-scroll="1" aria-label="Scroll right"><svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
+        </div>
+      </div>
+    </div>
+    <div class="new-rail" id="recentRail"></div>
   </section>
 
   <section class="shows hidden" id="showsSection">
@@ -286,7 +303,7 @@
 <footer class="footer">
   <div class="footer-inner">
     <div class="footer-brand">
-      <a class="brand" href="/"><img src="/img/logo-460.jpg" alt="" width="40" height="40"><span>Crazed TCG</span></a>
+      <a class="brand" href="/"><img src="/img/logo-96.webp" alt="" width="40" height="40" loading="lazy"><span>Crazed TCG</span></a>
       <p>Hand-picked vintage Pokémon singles from every era, from $1.<br>Pay by PayNow, get them by tracked mail, or catch our live claim sales on Telegram.</p>
       <div class="footer-social">
         <a class="social-btn" href="#" data-claim-link><svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg>Claim Sales</a>
@@ -343,6 +360,7 @@
     <div class="summary"><span id="cartMailingLabel">Tracked Mailing</span><span id="cartMailing">$0.00</span></div>
     <div class="summary total"><span>Total</span><span id="cartTotal">$0.00</span></div>
     <div class="small muted" id="cartHint"></div>
+    <div class="pickup-nudge hidden" id="pickupNudge"><span id="pickupNudgeText"></span><span class="pn-bar" aria-hidden="true"><i id="pickupNudgeFill"></i></span></div>
     <button class="checkout" id="checkoutOpen">Continue To Checkout</button>
   </div>
 </div>
@@ -505,6 +523,7 @@
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="suggest hidden" id="heroSuggest" role="listbox" aria-label="Search suggestions"></div>
 
 <script type="application/ld+json">
 {

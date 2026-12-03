@@ -3,7 +3,7 @@
 /* Crazed TCG storefront. All inventory, pricing and orders come from the server;
    the only thing kept in this browser is the shopper's own cart. */
 
-const LOGO = '/img/logo-460.jpg';
+const LOGO = '/img/logo-360.webp';
 const CART_KEY = 'ctcg_cart_v3';
 const CART_KEY_LEGACY = 'ctcg_cart_v2'; // pre-quantity cart shape: a plain array of ids
 const LAST_ORDER_KEY = 'ctcg_last_order'; // the last confirmation, so a closed tab doesn't lose the order ID
@@ -14,6 +14,20 @@ const $$ = (s) => Array.from(document.querySelectorAll(s));
 
 // /leftovers serves this same page with <body data-store="leftovers">.
 const STORE_MODE = document.body.dataset.store === 'leftovers' ? 'leftovers' : 'main';
+
+// A card's own link (/card/<id>) serves this page with <body data-card="<id>">: it becomes
+// the shop's own "#card=" address, which opens that card once the cards load.
+if (document.body.dataset.card) {
+  const name = document.body.dataset.cardName || '';
+  try {
+    history.replaceState(
+      null,
+      '',
+      `${STORE_MODE === 'leftovers' ? '/leftovers' : '/'}#card=${encodeURIComponent(document.body.dataset.card)}` +
+        (name ? `&n=${encodeURIComponent(name)}` : '')
+    );
+  } catch { /* history unavailable; the page still works */ }
+}
 
 // Every live card (the cart needs all of them, whichever page they were added on)...
 let products = [];
@@ -214,13 +228,16 @@ function scrollBehavior() {
   return REDUCED_MOTION && REDUCED_MOTION.matches ? 'auto' : 'smooth';
 }
 
+// "base1/4" from a Pokémon TCG API scan URL; the server re-serves those as small WebPs.
+const TCG_SCAN = /^https:\/\/images\.pokemontcg\.io\/([a-z0-9.-]+\/[A-Za-z0-9_-]+?)(?:_hires)?\.png$/;
+
 /** The small version of a card image, for anywhere it's shown at thumbnail size.
-    Pokémon TCG API pictures have a ~245px variant next to the _hires one; new uploads
-    get a "-thumb" copy written beside them. Anything else is used as-is. */
+    Pokémon TCG API scans come from our own /cimg/ as a ~20 KB WebP; new uploads get a
+    "-thumb" copy written beside them. Anything else is used as-is. */
 function thumb(url) {
   const u = String(url || '');
-  const tcg = /^(https:\/\/images\.pokemontcg\.io\/.+)_hires\.png$/.exec(u);
-  if (tcg) return tcg[1] + '.png';
+  const tcg = TCG_SCAN.exec(u);
+  if (tcg) return `/cimg/t/${tcg[1]}.webp`;
   const upload = /^(\/uploads\/[^?#]+?)(\.[A-Za-z0-9]+)$/.exec(u);
   if (upload && !/-thumb$/.test(upload[1])) return upload[1] + '-thumb' + upload[2];
   return u;
@@ -235,11 +252,21 @@ function isActualPhoto(url) {
 /** src (and fallback) attributes for a thumbnail <img>: the thumbnail first, then the
     full image (older uploads have no thumbnail), then the logo. */
 function thumbAttrs(url) {
-  const full = url || LOGO;
+  const tcg = TCG_SCAN.exec(String(url || ''));
+  // If our WebP can't be had, the API's own small PNG.
+  const full = tcg ? `https://images.pokemontcg.io/${tcg[1]}.png` : url || LOGO;
   const small = url ? thumb(url) : LOGO;
   return small === full
     ? `src="${esc(full)}" onerror="this.onerror=null;this.src='${LOGO}'"`
     : `src="${esc(small)}" data-full="${esc(full)}" onerror="thumbFailed(this)"`;
+}
+
+/** src (and fallbacks) for a big card picture: our ~60 KB WebP of a Pokémon TCG API scan,
+    then the API's own PNG, then the logo. */
+function largeAttrs(url) {
+  const tcg = TCG_SCAN.exec(String(url || ''));
+  if (!tcg) return `src="${esc(url || LOGO)}" onerror="this.onerror=null;this.src='${LOGO}'"`;
+  return `src="/cimg/l/${esc(tcg[1])}.webp" data-full="${esc(url)}" onerror="thumbFailed(this)"`;
 }
 
 // Global on purpose: called by name from the inline onerror that thumbAttrs() writes.
@@ -513,6 +540,7 @@ async function load() {
     // Not just renderCart(): an open checkout's total and discount must follow the cart too.
     updateCheckoutTotals();
     renderHero();
+    renderRecent();
     renderLeftoversPromo();
     wireTelegramLinks();
     if (STORE_MODE === 'main' && location.hash === '#latest') {
@@ -602,21 +630,227 @@ function renderHero() {
     .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
     .slice(0, 12);
   $('#newSection').classList.toggle('hidden', fresh.length < 4 || STORE_MODE === 'leftovers');
-  $('#newRail').innerHTML = fresh
-    .map(
-      (p) => `<button type="button" class="new-card" data-rail-view="${esc(p.id)}">
+  $('#newRail').innerHTML = fresh.map(railCardHtml).join('');
+  markLoadedImages($('#newRail'));
+  $$('#newRail [data-rail-view]').forEach((b) => (b.onclick = () => openQuickView(b.dataset.railView)));
+  updateRailArrows();
+}
+
+/** One card in a sideways rail. */
+function railCardHtml(p) {
+  return `<button type="button" class="new-card" data-rail-view="${esc(p.id)}">
         <span class="new-card-img"><img ${thumbAttrs(p.image)} alt="" loading="lazy" decoding="async" onload="this.classList.add('loaded')"></span>
         <span class="new-card-name">${esc(p.name)}</span>
         <span class="new-card-meta">${esc(p.set)}</span>
         <span class="new-card-tags">${condTagHtml(p.condition)}</span>
         <span class="new-card-price">${money(p.price)}</span>
-      </button>`
-    )
-    .join('');
-  markLoadedImages($('#newRail'));
-  $$('#newRail [data-rail-view]').forEach((b) => (b.onclick = () => openQuickView(b.dataset.railView)));
+      </button>`;
+}
+
+/* ------------------------------------------------------ recently viewed --- */
+
+// Ids of the cards this shopper opened, newest first. Kept only in this browser.
+const RECENT_KEY = 'ctcg_recent_v1';
+const RECENT_MAX = 16;
+
+// Each entry is a small copy of the card (name, picture, price…), so the row can be drawn
+// straight away on the next visit, before the cards load, instead of popping in later.
+function recentCards() {
+  try {
+    const list = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]');
+    return Array.isArray(list)
+      ? list.filter((c) => c && typeof c.id === 'string' && typeof c.name === 'string').slice(0, RECENT_MAX)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function rememberViewed(p) {
+  const snap = { id: p.id, name: p.name, set: p.set, image: p.image, price: p.price, condition: p.condition, channel: p.channel };
+  writeStored(RECENT_KEY, [snap, ...recentCards().filter((c) => c.id !== p.id)].slice(0, RECENT_MAX));
+  // Only refresh a row already on screen: making it appear mid-visit would shove the
+  // cards below it down while the shopper is looking at them.
+  if (!$('#recentSection').classList.contains('hidden')) renderRecent();
+}
+
+/** "Still Thinking About These?": viewed cards that are still for sale on this page.
+    Before the cards have loaded it draws from the saved copies; after, from the live
+    list, so sold cards drop out and prices are current. */
+function renderRecent() {
+  const loaded = catalog.length > 0;
+  const byId = new Map(catalog.map((p) => [p.id, p]));
+  const saved = recentCards().filter((c) => (c.channel === 'claim') === (STORE_MODE === 'leftovers'));
+  const cards = loaded ? saved.map((c) => byId.get(c.id)).filter(Boolean) : saved;
+  const section = $('#recentSection');
+  // Shown once there are two, and only as the page opens, not while browsing.
+  if (section.classList.contains('hidden') && (!firstLoad || cards.length < 2)) return;
+  section.classList.toggle('hidden', cards.length < 1);
+  $('#recentRail').innerHTML = cards.map(railCardHtml).join('');
+  markLoadedImages($('#recentRail'));
+  $$('#recentRail [data-rail-view]').forEach((b) => (b.onclick = () => openQuickView(b.dataset.railView)));
   updateRailArrows();
 }
+
+$('#recentClear').onclick = () => {
+  writeStored(RECENT_KEY, []);
+  $('#recentSection').classList.add('hidden');
+  toast('Cleared your recently viewed cards.');
+};
+
+/* --------------------------------------------------- search suggestions --- */
+
+// Typing in the big search box drops down matching sets and cards, with pictures and
+// prices; Enter (or "See all") still runs the full search.
+const suggestBox = $('#heroSuggest');
+const heroInput = $('#heroSearch');
+let suggestActive = -1;
+
+function suggestItems() {
+  return $$('#heroSuggest [role="option"]');
+}
+
+function closeSuggest() {
+  suggestBox.classList.add('hidden');
+  suggestBox.innerHTML = '';
+  heroInput.setAttribute('aria-expanded', 'false');
+  heroInput.removeAttribute('aria-activedescendant');
+  suggestActive = -1;
+}
+
+function placeSuggest() {
+  const r = $('#heroSearchForm').getBoundingClientRect();
+  suggestBox.style.left = `${Math.round(r.left + window.scrollX)}px`;
+  suggestBox.style.top = `${Math.round(r.bottom + window.scrollY + 10)}px`;
+  suggestBox.style.width = `${Math.round(r.width)}px`;
+}
+
+function markSuggest(i) {
+  const items = suggestItems();
+  suggestActive = items.length ? (i + items.length) % items.length : -1;
+  items.forEach((el, n) => el.setAttribute('aria-selected', String(n === suggestActive)));
+  if (suggestActive >= 0) {
+    heroInput.setAttribute('aria-activedescendant', items[suggestActive].id);
+    items[suggestActive].scrollIntoView({ block: 'nearest' });
+  } else {
+    heroInput.removeAttribute('aria-activedescendant');
+  }
+}
+
+function renderSuggest() {
+  const raw = heroInput.value.trim();
+  const q = foldText(raw);
+  if (q.length < 2 || !catalog.length) return closeSuggest();
+  const tokens = q.split(/\s+/).filter(Boolean);
+
+  const sets = [...new Set(catalog.map((p) => p.set).filter(Boolean))]
+    .filter((s) => tokens.every((t) => foldText(s).includes(t)))
+    .map((s) => ({ s, n: catalog.filter((p) => p.set === s).length, starts: foldText(s).startsWith(q) }))
+    .sort((a, b) => b.starts - a.starts || b.n - a.n)
+    .slice(0, 2);
+
+  const hits = catalog.filter((p) => tokens.every((t) => searchHay(p).includes(t)));
+  const rank = (p) => (foldText(p.name).startsWith(q) ? 0 : foldText(p.name).includes(tokens[0]) ? 1 : 2);
+  const cards = hits
+    .slice()
+    .sort((a, b) => rank(a) - rank(b) || Number(b.price) - Number(a.price))
+    .slice(0, 6);
+
+  if (!sets.length && !cards.length) {
+    suggestBox.innerHTML = `<div class="sg-empty">No cards match “${esc(raw)}” yet. Try a set name or a shorter word.</div>`;
+  } else {
+    let n = 0;
+    suggestBox.innerHTML =
+      (sets.length ? '<div class="sg-head">Sets</div>' : '') +
+      sets
+        .map(
+          ({ s, n: count }) => `<div class="sg-item sg-set" role="option" id="sg${n++}" aria-selected="false" data-sg-set="${esc(s)}">
+            <span class="sg-ico">${setSymbolByName.get(s) ? `<img src="${esc(setSymbolByName.get(s))}" alt="" loading="lazy">` : '🗂️'}</span>
+            <span class="sg-text"><b>${esc(s)}</b><span>${count.toLocaleString()} card${count === 1 ? '' : 's'}</span></span>
+            <span class="sg-go" aria-hidden="true">&rarr;</span>
+          </div>`
+        )
+        .join('') +
+      (cards.length ? '<div class="sg-head">Cards</div>' : '') +
+      cards
+        .map(
+          (p) => `<div class="sg-item" role="option" id="sg${n++}" aria-selected="false" data-sg-card="${esc(p.id)}">
+            <span class="sg-thumb"><img ${thumbAttrs(p.image)} alt="" decoding="async"></span>
+            <span class="sg-text"><b>${esc(p.name)}</b><span>${esc(p.set)}${p.variant && p.variant !== 'Normal' ? ` · ${esc(p.variant)}` : ''} · ${esc(p.condition)}</span></span>
+            <span class="sg-price">${money(p.price)}</span>
+          </div>`
+        )
+        .join('') +
+      `<div class="sg-item sg-all" role="option" id="sg${n++}" aria-selected="false" data-sg-all>
+        See all ${hits.length.toLocaleString()} result${hits.length === 1 ? '' : 's'} for “${esc(raw)}” &rarr;
+      </div>`;
+  }
+  placeSuggest();
+  suggestBox.classList.remove('hidden');
+  heroInput.setAttribute('aria-expanded', 'true');
+  suggestActive = -1;
+}
+
+function pickSuggest(el) {
+  if (!el) return;
+  if (el.hasAttribute('data-sg-card')) {
+    const id = el.dataset.sgCard;
+    closeSuggest();
+    heroInput.blur();
+    openQuickView(id);
+  } else if (el.hasAttribute('data-sg-set')) {
+    const set = el.dataset.sgSet;
+    closeSuggest();
+    heroInput.blur();
+    resetFilters();
+    heroInput.value = '';
+    $('#storeSet').value = set;
+    clearTimeout(searchTimer);
+    currentPage = 1;
+    renderProducts();
+    renderSetOptions();
+    $('#catalogue').scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
+  } else {
+    closeSuggest();
+    $('#heroSearchForm').requestSubmit();
+  }
+}
+
+let suggestTimer = 0;
+heroInput.addEventListener('input', () => {
+  clearTimeout(suggestTimer);
+  suggestTimer = setTimeout(renderSuggest, 90);
+});
+heroInput.addEventListener('focus', () => {
+  // On phones the keyboard takes the bottom half, so lift the box to the top first,
+  // leaving room for the suggestions under it.
+  if (window.matchMedia('(max-width:760px)').matches) {
+    const top = $('#heroSearchForm').getBoundingClientRect().top + window.scrollY - 76;
+    if (Math.abs(window.scrollY - top) > 8) window.scrollTo({ top, behavior: scrollBehavior() });
+  }
+  if (heroInput.value.trim().length >= 2) renderSuggest();
+});
+heroInput.addEventListener('keydown', (e) => {
+  const open = !suggestBox.classList.contains('hidden');
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    if (!open) renderSuggest();
+    e.preventDefault();
+    markSuggest(suggestActive + (e.key === 'ArrowDown' ? 1 : -1));
+  } else if (e.key === 'Enter' && open && suggestActive >= 0) {
+    e.preventDefault();
+    pickSuggest(suggestItems()[suggestActive]);
+  } else if (e.key === 'Escape' && open) {
+    e.stopPropagation();
+    closeSuggest();
+  }
+});
+// Tapping a suggestion mustn't blur the box first (that would close the list under the finger).
+suggestBox.addEventListener('pointerdown', (e) => e.preventDefault());
+suggestBox.addEventListener('click', (e) => pickSuggest(e.target.closest('[role="option"]')));
+heroInput.addEventListener('blur', () => setTimeout(closeSuggest, 120));
+window.addEventListener('resize', () => {
+  if (!suggestBox.classList.contains('hidden')) placeSuggest();
+});
 
 // Cached so the search box below can re-filter without recomputing groups from
 // `products` on every keystroke — refreshed each time renderSetOptions() runs.
@@ -1332,6 +1566,7 @@ function openQuickView(id, opts) {
   const wasOpen = modal.classList.contains('show');
 
   quickViewId = p.id;
+  rememberViewed(p);
   $('#quickViewTitle').textContent = p.name;
 
   const related = catalog.filter((x) => x.set === p.set && x.id !== p.id).slice(0, 6);
@@ -1355,7 +1590,7 @@ function openQuickView(id, opts) {
         <div class="product-image quick-view-image${p.variant && p.variant !== 'Normal' ? ' variant' : ''}${/holo/i.test(p.variant || '') ? ' holo' : ''}"${
           p.image ? ' role="button" tabindex="0" aria-pressed="false" aria-label="Zoom in on the picture"' : ''
         }>
-          <img src="${esc(p.image || LOGO)}" alt="${esc(p.name)}" onload="this.classList.add('loaded')" onerror="this.onerror=null;this.src='${LOGO}'">
+          <img ${largeAttrs(p.image)} alt="${esc(p.name)}" onload="this.classList.add('loaded')">
           ${tileBadgesHtml(p)}
         </div>
         ${caption ? `<p class="qv-caption">${esc(caption)}</p>` : ''}
@@ -1853,6 +2088,18 @@ function renderCart() {
     ? `Minimum card subtotal is ${money(settings.minimum)}.`
     : '';
   $('#checkoutOpen').disabled = !items.length || belowMinimum;
+
+  // Cheers the cart on toward the free self-pickup amount (mailing buyers can ignore it).
+  const nudge = $('#pickupNudge');
+  nudge.classList.toggle('hidden', !items.length);
+  if (items.length) {
+    const short = SELF_PICKUP_MIN - subtotal;
+    nudge.classList.toggle('done', short <= 0);
+    $('#pickupNudgeText').innerHTML = short > 0
+      ? `Add <b>${money(short)}</b> more to unlock <b>free self-pickup</b> 🛍️`
+      : '🎉 <b>Free self-pickup unlocked!</b> Pick it at checkout if you\'d like to collect.';
+    $('#pickupNudgeFill').style.width = `${Math.min(100, Math.round((subtotal / SELF_PICKUP_MIN) * 100))}%`;
+  }
 
   // Self-pickup is meant for larger orders or trade-show meetups — remind, don't block.
   const selfPickupSmall = !posting && items.length > 0 && subtotal < SELF_PICKUP_MIN;
@@ -2562,6 +2809,7 @@ $$('[data-latest]').forEach((a) => (a.onclick = goToLatestDrop));
 
 $('#heroSearchForm').onsubmit = (e) => {
   e.preventDefault();
+  closeSuggest();
   resetFilters();
   $('#storeSearch').value = $('#heroSearch').value.trim();
   // Rendered straight away (not via the debounced 'input'), so the scroll lands on the results.
@@ -2596,25 +2844,35 @@ $('#cartBarOpen').onclick = () => {
   if (flashing && !$('#checkoutOpen').disabled) $('#checkoutOpen').click();
 };
 
+// The card rails ("Fresh Drops", "Still Thinking About These?") and their arrow buttons.
+const RAILS = [
+  ['#newSection', '#newRail'],
+  ['#recentSection', '#recentRail'],
+];
+
 /** Greys out the arrow at either end, and hides both when everything already fits. */
 function updateRailArrows() {
-  const rail = $('#newRail');
-  const arrows = $('#newSection .rail-arrows');
-  if (!rail || !arrows) return;
-  const max = rail.scrollWidth - rail.clientWidth;
-  arrows.classList.toggle('hidden', max <= 4);
-  $('#newSection [data-rail-scroll="-1"]').disabled = rail.scrollLeft <= 4;
-  $('#newSection [data-rail-scroll="1"]').disabled = rail.scrollLeft >= max - 4;
+  for (const [sectionSel, railSel] of RAILS) {
+    const rail = $(railSel);
+    const arrows = $(`${sectionSel} .rail-arrows`);
+    if (!rail || !arrows) continue;
+    const max = rail.scrollWidth - rail.clientWidth;
+    arrows.classList.toggle('hidden', max <= 4);
+    $(`${sectionSel} [data-rail-scroll="-1"]`).disabled = rail.scrollLeft <= 4;
+    $(`${sectionSel} [data-rail-scroll="1"]`).disabled = rail.scrollLeft >= max - 4;
+  }
 }
-$$('#newSection [data-rail-scroll]').forEach((b) => {
-  b.onclick = () => {
-    const rail = $('#newRail');
-    rail.scrollBy({ left: Number(b.dataset.railScroll) * Math.max(240, rail.clientWidth * 0.8), behavior: scrollBehavior() });
-    // Some browsers skip scroll events during smooth scrolling; refresh once it settles.
-    setTimeout(updateRailArrows, 500);
-  };
-});
-$('#newRail').addEventListener('scroll', updateRailArrows, { passive: true });
+for (const [sectionSel, railSel] of RAILS) {
+  $$(`${sectionSel} [data-rail-scroll]`).forEach((b) => {
+    b.onclick = () => {
+      const rail = $(railSel);
+      rail.scrollBy({ left: Number(b.dataset.railScroll) * Math.max(240, rail.clientWidth * 0.8), behavior: scrollBehavior() });
+      // Some browsers skip scroll events during smooth scrolling; refresh once it settles.
+      setTimeout(updateRailArrows, 500);
+    };
+  });
+  $(railSel).addEventListener('scroll', updateRailArrows, { passive: true });
+}
 window.addEventListener('resize', updateRailArrows);
 
 function closeMobileNavMenu() {
@@ -2758,8 +3016,9 @@ $('#checkoutOpen').onclick = () => {
 $('#quickViewShare').onclick = async () => {
   const p = products.find((x) => x.id === quickViewId);
   if (!p) return;
-  // The name rides along (&n=) so the link can still find other copies once this one sells.
-  const url = `${location.origin}${location.pathname}#card=${encodeURIComponent(p.id)}&n=${encodeURIComponent(p.name)}`;
+  // The card's own page: its link preview shows this card, and once it sells the page
+  // still knows the name, so it can find other copies.
+  const url = `${location.origin}/card/${encodeURIComponent(p.id)}`;
   if (navigator.share) {
     try {
       await navigator.share({ title: `${p.name} · ${money(p.price)}`, text: `${p.name} for ${money(p.price)} at Crazed TCG`, url });
@@ -2918,6 +3177,7 @@ function renderLeftoversPromo() {
 
 applyStoreMode();
 wireTelegramLinks();
+renderRecent(); // from the saved copies, before the cards load
 $('#year').textContent = new Date().getFullYear();
 
 $('#facetsOpen').onclick = () => setFacetsOpen(true);

@@ -20,6 +20,7 @@ const adminRoutes = require('./src/routes/admin');
 const claimSale = require('./src/claimSale');
 const csiTracker = require('./src/csiTracker');
 const reservations = require('./src/reservations');
+const cardImages = require('./src/cardImages');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -126,15 +127,94 @@ function siteOrigin(req) {
   return `${req.protocol === 'https' ? 'https' : 'http'}://${host}`;
 }
 
+cardImages.init(DATA_DIR);
+// Tile pictures for every live card, made in the background shortly after start and
+// every half hour for new listings; the cache is trimmed alongside.
+const listLiveImages = db.prepare("SELECT image FROM products WHERE status = 'live' AND qty > 0");
+function cardImageUpkeep() {
+  cardImages
+    .prune()
+    .then(() => cardImages.warm(listLiveImages.all().map((r) => r.image)))
+    .catch((err) => console.warn('  ! Card image upkeep failed:', err.message));
+}
+if (process.env.CARD_IMAGE_WARM !== 'off') {
+  setTimeout(cardImageUpkeep, 20 * 1000).unref();
+  setInterval(cardImageUpkeep, 30 * 60 * 1000).unref();
+}
+
 const LEFTOVERS_TITLE = 'Claim Sale Leftovers — Crazed TCG';
 const LEFTOVERS_DESCRIPTION =
   "Vintage Pokémon singles left unclaimed after Crazed TCG's live Telegram claim sales. " +
   'First come, first served, with PayNow checkout and Tracked Mailing.';
 
-/** index.html for "/" (page 'home') or "/leftovers" (page 'leftovers'). */
-function renderStorefront(req, page) {
+const CONDITION_NAMES = { NM: 'Near Mint', LP: 'Lightly Played', MP: 'Moderately Played', HP: 'Heavily Played' };
+const money = (n) => '$' + (Number(n) || 0).toFixed(2);
+
+/** The page title and description for one card's own link. */
+function cardMeta(row) {
+  const bits = [row.set_name, row.number ? `#${row.number}` : ''].filter(Boolean).join(' ');
+  const variant = row.variant && row.variant !== 'Normal' ? ` ${row.variant}` : '';
+  const title = `${row.name}${variant} · ${money(row.price)} — Crazed TCG`;
+  const grade = CONDITION_NAMES[row.condition] ? `${CONDITION_NAMES[row.condition]} (${row.condition})` : row.condition;
+  const description =
+    `${row.name}${bits ? `, ${bits}` : ''}${variant ? `,${variant}` : ''}. ${grade ? `${grade}. ` : ''}` +
+    `${money(row.price)} at Crazed TCG, with PayNow checkout and Tracked Mailing.`;
+  return { title, description };
+}
+
+/** index.html for "/" (page 'home'), "/leftovers" (page 'leftovers') or one card's
+    own link (page 'card', with `card` its products row). */
+function renderStorefront(req, page, card) {
   const origin = siteOrigin(req);
   let html = readCached(INDEX_FILE);
+
+  if (page === 'card') {
+    // The storefront opens this card's quick view; the link preview shows the card.
+    const forSale = card.status === 'live' && card.qty > 0;
+    const store = card.channel === 'claim' ? ' data-store="leftovers"' : '';
+    html = html.replace(
+      /<body([^>]*)>/,
+      (m, attrs) => `<body${store} data-card="${escAttr(card.id)}" data-card-name="${escAttr(card.name)}"${attrs}>`
+    );
+    if (forSale) {
+      const { title, description } = cardMeta(card);
+      const t = escAttr(title);
+      const d = escAttr(description);
+      const img = `/share/card/${encodeURIComponent(card.id)}.jpg`;
+      html = html
+        .replace(/<title>[^<]*<\/title>/, () => `<title>${t}</title>`)
+        .replace(/(<meta\s+name="description"\s+content=")[^"]*"/, (m, start) => `${start}${d}"`)
+        .replace(/(<meta\s+(?:name|property)="(?:og|twitter):title"\s+content=")[^"]*"/g, (m, start) => `${start}${t}"`)
+        .replace(/(<meta\s+(?:name|property)="(?:og|twitter):description"\s+content=")[^"]*"/g, (m, start) => `${start}${d}"`)
+        .replace(/\/img\/share\.jpg/g, () => img)
+        .replace(/(<meta\s+property="og:image:alt"\s+content=")[^"]*"/, (m, start) => `${start}${escAttr(card.name)} at Crazed TCG"`)
+        .replace(/(<meta\s+property="og:type"\s+content=")[^"]*"/, (m, start) => `${start}product"`);
+      if (origin) {
+        // Lets search engines show the price and stock next to the card.
+        const ld = {
+          '@context': 'https://schema.org',
+          '@type': 'Product',
+          name: card.name,
+          image: card.image && /^https:\/\//.test(card.image) ? card.image : `${origin}${img}`,
+          description,
+          category: 'Pokémon trading card',
+          offers: {
+            '@type': 'Offer',
+            price: (Number(card.price) || 0).toFixed(2),
+            priceCurrency: 'SGD',
+            availability: 'https://schema.org/InStock',
+            itemCondition: card.condition === 'NM' ? 'https://schema.org/NewCondition' : 'https://schema.org/UsedCondition',
+            url: `${origin}/card/${encodeURIComponent(card.id)}`,
+          },
+        };
+        const json = JSON.stringify(ld).replace(/</g, '\\u003c');
+        html = html.replace('</head>', () => `<script type="application/ld+json">${json}</script>\n</head>`);
+      }
+    } else {
+      // Sold or hidden: the storefront says so and searches for other copies.
+      html = html.replace('</head>', () => '<meta name="robots" content="noindex">\n</head>');
+    }
+  }
 
   if (page === 'leftovers') {
     // The same storefront page, told to show only 'claim' cards, with its own copy.
@@ -155,7 +235,9 @@ function renderStorefront(req, page) {
   }
 
   if (origin) {
-    const pageUrl = origin + (page === 'leftovers' ? '/leftovers' : '/');
+    const pageUrl =
+      origin +
+      (page === 'card' ? `/card/${encodeURIComponent(card.id)}` : page === 'leftovers' ? '/leftovers' : '/');
     const headTags = [
       `<link rel="canonical" href="${pageUrl}">`,
       `<meta property="og:url" content="${pageUrl}">`,
@@ -175,8 +257,8 @@ function renderStorefront(req, page) {
   return html;
 }
 
-function sendStorefront(req, res, page) {
-  res.type('html').set('Cache-Control', 'no-cache').send(renderStorefront(req, page));
+function sendStorefront(req, res, page, card) {
+  res.type('html').set('Cache-Control', 'no-cache').send(renderStorefront(req, page, card));
 }
 
 app.get('/admin/login', (req, res) => {
@@ -219,6 +301,59 @@ app.get('/leftovers', (req, res) => {
   sendStorefront(req, res, 'leftovers');
 });
 
+/* -------------------------------------------------------- card links --- */
+
+const getCardRow = db.prepare('SELECT * FROM products WHERE id = ?');
+const CARD_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+// One card's own link (/card/<id>): the storefront with that card open, and a link
+// preview (Telegram, WhatsApp, Google) showing the card, its grade and its price.
+app.get('/card/:id', (req, res, next) => {
+  const row = CARD_ID.test(req.params.id) ? getCardRow.get(req.params.id) : null;
+  if (!row || row.status === 'draft') return next(); // the 404 page
+  sendStorefront(req, res, 'card', row);
+});
+
+// The 1200x630 link-preview picture for /card/<id>.
+app.get('/share/card/:file', async (req, res, next) => {
+  const m = /^([A-Za-z0-9_-]{1,64})\.jpg$/.exec(req.params.file);
+  const row = m ? getCardRow.get(m[1]) : null;
+  if (!row || row.status === 'draft') return next();
+  try {
+    const upload = /^\/uploads\/([A-Za-z0-9_.-]+)$/.exec(row.image || '');
+    const jpg = await cardImages.shareImage({
+      id: row.id,
+      name: row.name,
+      set: row.set_name,
+      number: row.number,
+      condition: row.condition,
+      variant: row.variant,
+      price: row.price,
+      image: row.image,
+      channel: row.channel,
+      imageFile: upload ? path.join(UPLOAD_DIR, upload[1]) : null,
+    });
+    res.type('jpg').set('Cache-Control', 'public, max-age=3600').send(jpg);
+  } catch (err) {
+    console.warn('Share image failed for', row.id, err.message);
+    res.redirect(302, '/img/share.jpg');
+  }
+});
+
+// Card scans from the Pokémon TCG API as small WebPs (see src/cardImages.js).
+app.get('/cimg/:size(t|l)/:set/:file', async (req, res, next) => {
+  const m = /^([A-Za-z0-9_-]{1,40})\.webp$/.exec(req.params.file);
+  if (!m) return next();
+  try {
+    const webp = await cardImages.cardWebp(`${req.params.set}/${m[1]}`, req.params.size);
+    res.type('webp').set('Cache-Control', 'public, max-age=31536000, immutable').send(webp);
+  } catch (err) {
+    if (err.status === 404) return next();
+    console.warn('Card image failed for', req.params.set, req.params.file, err.message);
+    res.status(502).set('Cache-Control', 'no-store').type('text/plain').send('Image unavailable');
+  }
+});
+
 // express.static would also serve the storefront at these; keep one URL for it.
 app.get(['/index', '/index.html'], (req, res) => {
   const q = req.originalUrl.indexOf('?');
@@ -233,10 +368,13 @@ app.get('/robots.txt', (req, res) => {
   res.type('text/plain').set('Cache-Control', 'public, max-age=3600').send(text);
 });
 
+const listSitemapCards = db.prepare("SELECT id FROM products WHERE status = 'live' AND qty > 0 ORDER BY id");
+
 app.get('/sitemap.xml', (req, res) => {
   const origin = siteOrigin(req);
   if (!origin) return res.status(404).type('text/plain').send('Not found');
-  const urls = ['/', '/leftovers'].map((p) => `  <url><loc>${origin}${p}</loc></url>`).join('\n');
+  const cards = listSitemapCards.all().map((r) => `/card/${encodeURIComponent(r.id)}`);
+  const urls = ['/', '/leftovers', ...cards].map((p) => `  <url><loc>${origin}${p}</loc></url>`).join('\n');
   res
     .type('application/xml')
     .set('Cache-Control', 'public, max-age=3600')
@@ -264,10 +402,11 @@ app.use(
     maxAge: 0,
     extensions: ['html'],
     setHeaders: (res, filePath) => {
-      // Except logos and icons: they rarely change, and revalidating them on every
+      // Except logos, icons and fonts: they rarely change, and revalidating them on every
       // page load is wasted round trips. CSS and JS keep max-age=0 since their names
       // aren't fingerprinted and must update together with the html.
-      if (path.relative(PUBLIC_DIR, filePath).split(path.sep)[0] === 'img') {
+      const top = path.relative(PUBLIC_DIR, filePath).split(path.sep)[0];
+      if (top === 'img' || top === 'fonts') {
         res.setHeader('Cache-Control', 'public, max-age=604800');
       }
     },
