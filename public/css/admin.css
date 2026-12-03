@@ -163,6 +163,27 @@ input[type="file"]::file-selector-button:hover{background:var(--border)}
 /* ---------- notices ---------- */
 .notice{padding:12px 14px;border-radius:10px;border:1px solid #d9e4dc;background:var(--brand-soft);color:#3c5446;font-size:13px;line-height:1.55}
 .notice.warn{border-color:var(--gold-border);background:var(--gold-soft);color:#5d4a1f}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+/* Restore Order window */
+.restore-list{list-style:none;margin:12px 0 0;padding:0;max-height:min(42vh,360px);overflow:auto;border:1px solid var(--border);border-radius:10px}
+.restore-line{display:flex;align-items:center;gap:10px;padding:9px 12px;border-bottom:1px solid var(--border);font-size:13px}
+.restore-line:last-child{border-bottom:0}
+.restore-mark{flex-shrink:0;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--brand-soft);color:var(--brand-ink);font-weight:700;font-size:12px}
+.restore-line.gone{background:var(--subtle)}
+.restore-line.gone .restore-mark{background:var(--red-soft);color:var(--red-ink)}
+.restore-line.gone b{color:var(--text-2);text-decoration:line-through}
+.restore-info{flex:1;min-width:0;display:flex;flex-direction:column}
+.restore-info b,.restore-info .small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.restore-why{font-size:12px;font-weight:600;color:var(--red-ink)}
+.restore-price{flex-shrink:0;font-variant-numeric:tabular-nums}
+.restore-totals{margin-top:12px}
+.restore-choice{margin:16px 0 0;padding:0;border:0;display:grid;gap:8px}
+.restore-choice legend{font-size:13px;font-weight:600;margin-bottom:8px;padding:0}
+.restore-opt{display:flex;align-items:flex-start;gap:10px;margin:0;padding:12px 14px;border:1px solid var(--border);border-radius:10px;cursor:pointer;font-weight:400}
+.restore-opt input{width:18px!important;height:18px;min-height:0;margin-top:2px;flex-shrink:0}
+.restore-opt>span{display:flex;flex-direction:column;gap:2px}
+.restore-opt:has(input:checked){border-color:var(--brand);background:var(--brand-soft)}
+@media (max-width:700px){.restore-opt{padding:12px}.restore-line{padding:10px}#restoreModal .actions .btn{flex:1 1 auto;height:44px}}
 .notice.error{border-color:#f0d3d0;background:var(--red-soft);color:var(--red-ink)}
 .notice a{font-weight:600;text-decoration:underline;text-underline-offset:3px}
 
@@ -264,6 +285,16 @@ input[type="file"]::file-selector-button:hover{background:var(--border)}
 .modal>.panel-head{position:sticky;top:0;z-index:5;background:var(--surface)}
 .modal>.panel-head h2{font-size:17px}
 
+/* "Load This Sale" results: what a late claim did to the card */
+.claim-note{margin-top:4px}
+.claim-conflict{margin-top:4px;color:var(--red-ink);font-weight:600;line-height:1.45;max-width:260px}
+.claim-late-notice{margin:16px 20px 0}
+.claim-late-list{margin:6px 0 0;padding-left:18px}
+.claim-late-list li+li{margin-top:4px}
+/* On a phone the outcome columns are off to the side, so the card cell carries them. */
+.claim-onsite-narrow{display:none}
+@media (max-width:700px){.claim-late-notice{margin:12px 12px 0}.claim-table .claim-caption{display:none}.claim-onsite-narrow{display:block;margin-top:6px;white-space:normal;max-width:min(300px,calc(100vw - 120px))}.claim-onsite-narrow .claim-conflict{max-width:none}}
+
 /* ---------- claim sale billing ---------- */
 .bill-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:14px}
 .bill{display:flex;flex-direction:column;gap:12px;padding:16px;border:1px solid var(--border);border-radius:12px;background:var(--surface);box-shadow:var(--shadow-xs)}
@@ -303,7 +334,7 @@ table.tracker .r{text-align:right}
 .trk-held{color:var(--gold-ink);font-weight:600}
 .trk-sale{font-weight:600;white-space:nowrap}
 table.tracker td .small.muted{white-space:nowrap}
-.trk-cards{max-width:280px}
+.trk-cards{min-width:130px;max-width:280px}
 .trk-cards .small:first-child{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 th.sortable{cursor:pointer;user-select:none}
 th.sortable:hover{color:var(--text)}
@@ -329,6 +360,31 @@ tr.trk-detail:hover td{background:var(--subtle)}
 .trk-unclaim:hover:not(:disabled){background:var(--red-soft);border-color:#f0d3d0;color:var(--red-ink)}
 .trk-detail .bill-msg{width:100%;background:var(--surface)}
 .trk-detail .bill-actions{margin-top:8px}
+/* tracking numbers (shop orders and the claim tracker) */
+.check-label{display:flex;align-items:center;gap:8px;margin:0;font-size:13.5px;font-weight:600;color:var(--text);cursor:pointer}
+.tracking-row{display:flex;gap:8px;align-items:center}
+.tracking-row input{flex:1;min-width:0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.02em}
+.tracking-row .btn{flex-shrink:0}
+.trk-tracking{margin-top:14px}
+.trk-tracking-link{margin-top:4px}
+.trk-tracking-link a{color:var(--text-2);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;text-decoration:underline;text-decoration-color:var(--border-strong);text-underline-offset:3px}
+.trk-tracking-link a:hover{color:var(--text)}
+/* next-step button, selection, bulk bar, overdue flags */
+.trk-actions{display:flex;flex-direction:column;align-items:stretch;gap:5px;min-width:112px;white-space:nowrap}
+.trk-actions .row-toggle{height:28px}
+.trk-actions>.small{text-align:center}
+.trk-next{height:30px;padding:0 10px;font-size:12.5px}
+table.tracker td.c,table.tracker th.c{width:54px;padding-left:4px;padding-right:4px}
+#trackerBody .trk-delivery{width:112px}
+.trk-pick{width:18px!important;height:18px;min-height:0;flex-shrink:0;cursor:pointer}
+.trk-all{display:inline-flex;align-items:center;gap:8px;margin:0;font:inherit;color:inherit;cursor:pointer}
+.trk-all input{width:16px!important;height:16px;min-height:0}
+.trk-row.picked td{background:var(--brand-soft)}
+.trk-overdue{margin-top:2px;font-size:12px;font-weight:600;color:var(--red-ink);white-space:nowrap}
+.trk-overdue-note{color:var(--red-ink);font-weight:600}
+.trk-bulk{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 16px;border-bottom:1px solid var(--border);background:var(--brand-soft)}
+.trk-bulk>b{margin-right:auto;color:var(--brand-ink)}
+.trk-bulk .btn{height:34px}
 @media (max-width:1100px){.tracker-stats{grid-template-columns:repeat(3,minmax(0,1fr))}.trk-detail-grid{grid-template-columns:1fr}}
 @media (max-width:600px){.tracker-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
@@ -457,4 +513,48 @@ tr.trk-detail:hover td{background:var(--subtle)}
   .panel-controls{width:100%}
   .panel-controls select,.panel-controls input{flex:1 1 140px;max-width:none}
   .stats{grid-template-columns:1fr 1fr}
+}
+
+/* ---------- phones: Orders + Claim Sales trackers as stacked cards ----------
+   Each row becomes a card: who + total, sale/order + delivery, the cards, then a row of
+   labelled ticks (names from data-label) and the Bill / View button. Desktop is unchanged. */
+@media (max-width:700px){
+  .table-wrap table.tracker{min-width:0}
+  table.tracker,table.tracker tbody,table.tracker tr,table.tracker tbody td{display:block}
+  table.tracker thead{display:none}
+  table.tracker td,table.tracker td .small.muted{white-space:normal}
+  table.tracker tr.trk-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) auto;gap:10px 6px;align-items:center;padding:14px 16px;border-bottom:1px solid var(--border)}
+  table.tracker tbody tr:last-child{border-bottom:0}
+  table.tracker tr.trk-row.open{background:var(--subtle);border-bottom:0}
+  table.tracker tr.trk-detail{background:var(--subtle);border-bottom:1px solid var(--border)}
+  table.tracker tr.trk-row>td{min-width:0;padding:0;border:0;background:none}
+  table.tracker tr.trk-row>td:nth-child(1){grid-row:1;grid-column:1/5}
+  table.tracker tr.trk-row>td:nth-child(4){grid-row:1;grid-column:5}
+  table.tracker tr.trk-row>td:nth-child(2){grid-row:2;grid-column:1/4}
+  table.tracker tr.trk-row>td:nth-child(5){grid-row:2;grid-column:4/6;text-align:right}
+  table.tracker tr.trk-row>td:nth-child(3){grid-row:3;grid-column:1/-1}
+  table.tracker tr.trk-row>td.c,table.tracker tr.trk-row>td:last-child{grid-row:4}
+  /* Claim Sales: the next-step + Bill buttons get their own full-width row under the ticks. */
+  #trackerBody tr.trk-row>td:last-child{grid-row:5;grid-column:1/-1}
+  #trackerBody .trk-actions{flex-direction:row;min-width:0}
+  #trackerBody .trk-actions>*{flex:1 1 0}
+  #trackerBody .trk-delivery{width:100%}
+  #trackerBody .trk-actions .row-toggle{height:40px}
+  #trackerBody .trk-actions>.small{text-align:center}
+  .trk-next{height:40px;font-size:14px}
+  .trk-pick{width:22px!important;height:22px}
+  .trk-bulk>b{flex:1 0 100%}
+  .trk-bulk .btn{flex:1 1 auto;height:38px}
+  #ordersBody tr.trk-row>td:last-child{grid-column:4/6}
+  table.tracker tr.trk-row>td.c{display:flex;flex-direction:column;align-items:center;gap:5px;width:auto;padding:7px 2px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface)}
+  table.tracker tr.trk-row>td.c::before{content:attr(data-label);font-size:10.5px;font-weight:600;line-height:1.2;color:var(--text-3)}
+  table.tracker .tick{width:24px!important;height:24px}
+  .trk-buyer{min-width:0}
+  .trk-buyer>div b,.trk-buyer>div>span,.trk-sale{white-space:normal}
+  .trk-cards,.ord-items{max-width:none}
+  .trk-delivery{width:100%;height:38px;min-height:38px}
+  .row-actions button,.row-toggle{height:36px;padding:0 14px}
+  table.tracker tr.trk-detail td{padding:4px 16px 16px;white-space:normal}
+  .trk-unclaim{width:32px;height:32px}
+  .trk-detail .bill-actions .btn{flex:1 1 auto}
 }

@@ -1,0 +1,4 @@
+# The server appends a Sitemap line with this site's address (see server.js).
+User-agent: *
+Disallow: /admin
+Disallow: /api/

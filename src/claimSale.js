@@ -14,7 +14,9 @@
  * Unsold leftovers come down again after LISTING_DAYS.
  *
  * autoRun() does this on a timer: once a post is two hours old and still unclaimed it is
- * listed, and a card that gets claimed late on Telegram is pulled back off the site.
+ * listed, and a card that gets claimed late on Telegram is pulled back off the site and
+ * billed (resolveLateClaim). Settings -> Claim Sale Leftovers 'off' only stops new
+ * leftovers being listed; claims are still billed and late claims still handled.
  */
 
 const crypto = require('crypto');
@@ -43,6 +45,7 @@ const UPLOAD_DIR = process.env.UPLOAD_DIR
 // One row per card post we've reached a decision on, so each is handled once.
 //   outcome: 'claimed' | 'listed' (on /leftovers) | 'pulled' (listed, then claimed late)
 //            | 'unclaimed' (claimed, then removed from the bill by hand and listed)
+//            | 'expired' (listed or unclaimed, then taken down after LISTING_DAYS unsold)
 db.exec(`
   CREATE TABLE IF NOT EXISTS claim_posts (
     channel      TEXT NOT NULL,
@@ -67,6 +70,7 @@ const insertLeftover = db.prepare(
    VALUES (@id, @name, @set_name, @set_symbol, @number, @condition, @variant, @price, 1, 'live', @image, '', @artist, 'claim', @claim_sale, @claim_link)`
 );
 const productById = db.prepare('SELECT * FROM products WHERE id = ?');
+const postRecord = db.prepare('SELECT * FROM claim_posts WHERE channel = ? AND post_id = ?');
 
 // Bumped whenever matchCard gets smarter; listings made by an older version are
 // matched again once (e.g. version 1 could pick Base Set 2 Gyarados for a caption
@@ -76,6 +80,74 @@ if (!db.prepare('PRAGMA table_info(claim_posts)').all().some((c) => c.name === '
   db.exec('ALTER TABLE claim_posts ADD COLUMN match_version INTEGER NOT NULL DEFAULT 1');
 }
 const setMatchVersion = db.prepare('UPDATE claim_posts SET match_version = ? WHERE channel = ? AND post_id = ?');
+
+// Added later, each filled in once for rows written before it existed:
+//   origin:     why the card went on the site: 'listing' (nobody claimed it) or 'unclaim'
+//               (taken off a buyer's bill by hand). Kept when the row turns 'expired', so a
+//               buyer who backed out is never billed again. '' = claimed / not known.
+//   late_claim: on a 'pulled' row, 'billed' (the late buyer was put on a bill, in the same
+//               transaction that recorded the pull, so a bill the seller deletes later is
+//               never re-created) or 'sold' (the card was sold or reserved on the website, so
+//               nobody was billed; if that web order is cancelled and the card goes back on
+//               sale, the row is reopened as 'listed' and the late claim decided again).
+//   checked_at: when the post's comments were last read (SQLite UTC time, '' = not yet).
+const claimPostColumns = db.prepare('PRAGMA table_info(claim_posts)').all().map((c) => c.name);
+if (!claimPostColumns.includes('origin')) {
+  db.exec("ALTER TABLE claim_posts ADD COLUMN origin TEXT NOT NULL DEFAULT ''");
+  // An unclaimed row was saved with reply_count 0 and nothing updated it afterwards, so an
+  // expired row with comments counted can only have come from a listing.
+  db.exec(`UPDATE claim_posts SET origin = CASE
+      WHEN outcome IN ('listed', 'pulled') THEN 'listing'
+      WHEN outcome = 'unclaimed' THEN 'unclaim'
+      WHEN outcome = 'expired' AND reply_count > 0 THEN 'listing'
+      ELSE '' END`);
+}
+if (!claimPostColumns.includes('late_claim')) {
+  db.exec("ALTER TABLE claim_posts ADD COLUMN late_claim TEXT NOT NULL DEFAULT ''");
+  // Older pulls billed the buyer only when the card was still on sale.
+  db.exec(`UPDATE claim_posts SET late_claim = CASE WHEN EXISTS (
+      SELECT 1 FROM order_items i WHERE i.claim_post_id = claim_posts.post_id
+        AND (i.claim_channel = claim_posts.channel OR i.claim_channel = '')
+    ) THEN 'billed' ELSE 'sold' END
+    WHERE outcome = 'pulled'`);
+}
+// 'bill' was a short-lived "to be billed" marker; billing and recording now happen together.
+db.exec("UPDATE claim_posts SET late_claim = 'billed' WHERE outcome = 'pulled' AND late_claim = 'bill'");
+if (!claimPostColumns.includes('checked_at')) {
+  db.exec("ALTER TABLE claim_posts ADD COLUMN checked_at TEXT NOT NULL DEFAULT ''");
+}
+const setListingOrigin = db.prepare(
+  "UPDATE claim_posts SET origin = 'listing', late_claim = '', checked_at = datetime('now') WHERE channel = ? AND post_id = ?"
+);
+const setUnclaimOrigin = db.prepare(
+  "UPDATE claim_posts SET origin = 'unclaim', late_claim = '' WHERE channel = ? AND post_id = ?"
+);
+const markChecked = db.prepare(
+  "UPDATE claim_posts SET reply_count = ?, checked_at = datetime('now') WHERE channel = ? AND post_id = ?"
+);
+// A post whose comments say claimed (by the timer, or by "Load This Sale" before the timer
+// got to it). Never overwrites a row that appeared meanwhile (e.g. the seller unclaimed it).
+const recordClaimed = db.prepare(
+  `INSERT INTO claim_posts (channel, post_id, outcome, product_id, product_name, reply_count, checked_at)
+   VALUES (?, ?, 'claimed', '', ?, ?, datetime('now'))
+   ON CONFLICT(channel, post_id) DO NOTHING`
+);
+const setLateClaim = db.prepare(
+  `UPDATE claim_posts SET outcome = 'pulled', late_claim = @late_claim, reply_count = @reply_count,
+     checked_at = datetime('now'), updated_at = datetime('now')
+   WHERE channel = @channel AND post_id = @post_id AND outcome IN ('listed', 'expired')`
+);
+// A late claim that lost to a web checkout ('pulled' + 'sold') whose card is back on sale
+// because that web order was cancelled (an unpaid reservation lapsing, or a refund): the
+// Telegram claim stands, so the row goes back to 'listed' and, with checked_at cleared, its
+// comments are read again on this pass and the late claim decided afresh.
+const reopenLapsedConflicts = db.prepare(
+  `UPDATE claim_posts SET outcome = 'listed', late_claim = '', checked_at = '', updated_at = datetime('now')
+   WHERE channel = ? AND outcome = 'pulled' AND late_claim = 'sold' AND product_id <> ''
+     AND EXISTS (SELECT 1 FROM products p WHERE p.id = claim_posts.product_id AND p.status = 'live' AND p.qty > 0)`
+);
+/** SQLite "YYYY-MM-DD HH:MM:SS" (UTC) as epoch milliseconds; 0 when empty or unreadable. */
+const sqliteTimeMs = (s) => (s ? Date.parse(String(s).replace(' ', 'T') + 'Z') || 0 : 0);
 const updateListedCard = db.prepare(
   `UPDATE products SET name = @name, set_name = @set_name, set_symbol = @set_symbol, number = @number,
      image = @image, artist = @artist, updated_at = datetime('now')
@@ -171,8 +243,9 @@ const firstAmount = (text) => {
 const hasDigits = (text) => /\d/.test(text);
 
 /**
- * comments: oldest first, each { id, text, isSeller, buyerId, buyerName, replyToId }.
- * Returns { status: 'claimed' | 'leftover', buyer, price, reason }.
+ * comments: oldest first, each { id, text, isSeller, buyerId, buyerName, replyToId, date }.
+ * Returns { status: 'claimed' | 'leftover', buyer, price, reason }; a claim also carries
+ * claimedAt, the unix time of the comment that settled it (null when unknown).
  */
 const buyerOf = (c) => ({ buyer: c.buyerName, buyerId: c.buyerId || '', buyerUsername: c.buyerUsername || '' });
 
@@ -200,6 +273,7 @@ function decideOutcome(comments, listedPrice) {
             ...buyerOf(offer),
             price: offer.price ?? listedPrice,
             reason: `You accepted ${offer.buyerName}'s offer${offer.price != null ? ` of $${offer.price}` : ''}`,
+            claimedAt: c.date ?? null,
           };
         }
         continue;
@@ -224,6 +298,7 @@ function decideOutcome(comments, listedPrice) {
         ...buyerOf(c),
         price: agreed ?? listedPrice,
         reason: agreed != null ? `${c.buyerName} claimed at your counter of $${agreed}` : `${c.buyerName} claimed`,
+        claimedAt: c.date ?? null,
       };
     }
     if (counter && counter.buyerId === c.buyerId && ACCEPT_WORD.test(text) && !hasDigits(text)) {
@@ -232,6 +307,7 @@ function decideOutcome(comments, listedPrice) {
         ...buyerOf(c),
         price: counter.price ?? listedPrice,
         reason: `${c.buyerName} accepted your counter${counter.price != null ? ` of $${counter.price}` : ''}`,
+        claimedAt: c.date ?? null,
       };
     }
     if (OFFER_WORD.test(text)) {
@@ -576,10 +652,27 @@ async function readOutcome({ client, channel }, post, sellers) {
         buyerName: displayName(c.sender),
         buyerUsername: (c.sender && c.sender.username) || '',
         replyToId: c.replyTo && c.replyTo.replyToMsgId,
+        date: c.date,
       });
     }
   }
   return decideOutcome(comments, post.parsed.price);
+}
+
+// Small copy of an uploaded photo for grids and carts, saved next to it as
+// "<name>-thumb.jpg". The storefront falls back to the full photo when it's missing,
+// so a failure here is only logged.
+const THUMB_WIDTH = 400;
+async function writeThumb(buffer, filename) {
+  try {
+    const thumb = await sharp(buffer)
+      .resize({ width: THUMB_WIDTH, withoutEnlargement: true })
+      .jpeg({ quality: 78 })
+      .toBuffer();
+    await fs.promises.writeFile(path.join(UPLOAD_DIR, filename.replace(/\.jpg$/, '-thumb.jpg')), thumb);
+  } catch (err) {
+    console.error('[claim-sale] thumbnail failed:', err.message);
+  }
 }
 
 /** Saves the post's own photo to the uploads folder, for cards with no official match. */
@@ -597,6 +690,7 @@ async function savePostPhoto({ client, channel }, postId) {
     fs.mkdirSync(UPLOAD_DIR, { recursive: true });
     const filename = crypto.randomBytes(12).toString('hex') + '.jpg';
     await fs.promises.writeFile(path.join(UPLOAD_DIR, filename), processed);
+    await writeThumb(processed, filename);
     return '/uploads/' + filename;
   } catch (err) {
     console.error('[claim-sale] photo download failed:', err.message);
@@ -604,13 +698,37 @@ async function savePostPhoto({ client, channel }, postId) {
   }
 }
 
-/** Puts one unclaimed card on /leftovers. Returns the new product id. */
+/**
+ * Lists the card and records the post as 'listed' in one transaction, after checking
+ * nothing else recorded the post meanwhile, so one physical card is never listed twice.
+ */
+const recordListing = db.transaction((channel, post, row, productName) => {
+  if (postRecord.get(channel, post.postId)) return false;
+  insertLeftover.run(row);
+  savePost.run({
+    channel,
+    post_id: post.postId,
+    outcome: 'listed',
+    product_id: row.id,
+    product_name: productName,
+    reply_count: post.replyCount,
+  });
+  setMatchVersion.run(MATCH_VERSION, channel, post.postId);
+  setListingOrigin.run(channel, post.postId);
+  return true;
+});
+
+/**
+ * Puts one unclaimed card on /leftovers and records the post as listed. Returns
+ * { id, name }, or null when the post was already handled by the time the lookups finished.
+ */
 async function listLeftover(conn, post, condition) {
   const card = await matchCard(post.parsed);
   // WOTC pictures may show a 1st Edition stamp; the store labels those cards Unlimited.
   const image = card.image || (await savePostPhoto(conn, post.photoPostId));
   const id = 'p' + crypto.randomBytes(8).toString('hex');
-  insertLeftover.run({
+  const name = card.name || post.parsed.name;
+  const listed = recordListing(conn.ref, post, {
     id,
     name: String(card.name || post.parsed.name).slice(0, 160),
     set_name: String(card.set || post.parsed.set).slice(0, 160),
@@ -623,8 +741,8 @@ async function listLeftover(conn, post, condition) {
     artist: String(card.artist || '').slice(0, 120),
     claim_sale: saleDate(post.date),
     claim_link: post.link,
-  });
-  return { id, name: card.name || post.parsed.name };
+  }, name);
+  return listed ? { id, name } : null;
 }
 
 /* ---------------------------------------------------------- claim orders --- */
@@ -635,10 +753,38 @@ async function listLeftover(conn, post, condition) {
 const buyerKeyOf = (o) =>
   o.buyerUsername ? '@' + o.buyerUsername.toLowerCase() : o.buyerId ? 'id:' + o.buyerId : 'name:' + String(o.buyer || '').toLowerCase();
 
-const claimOrderFor = db.prepare(
-  "SELECT * FROM orders WHERE source = 'claim' AND claim_sale = ? AND buyer_key = ? AND status <> 'cancelled' ORDER BY created_at LIMIT 1"
+// The buyer's still-unpaid bill for this sale. Looking up their oldest order instead meant
+// that once the first bill was paid, every later claim found that paid order and opened a
+// new one-card bill of its own; now later claims all land on one open second bill.
+const openClaimOrderFor = db.prepare(
+  `SELECT * FROM orders WHERE source = 'claim' AND claim_sale = ? AND buyer_key = ?
+     AND status = 'awaiting payment' ORDER BY created_at DESC LIMIT 1`
 );
-const claimItemFor = db.prepare('SELECT 1 FROM order_items WHERE claim_post_id = ? LIMIT 1');
+// A post id only means something within its channel. Rows from before claim_channel
+// existed ('') still count, as they did before.
+const claimItemFor = db.prepare(
+  "SELECT 1 FROM order_items WHERE claim_post_id = @post AND (claim_channel = @channel OR claim_channel = '') LIMIT 1"
+);
+// Older claim items carry no channel; they all came from the channel set at the time.
+(function tagClaimItemChannels() {
+  try {
+    const ref = channelRef(getSettings().claimTelegram);
+    if (!ref) return;
+    db.prepare("UPDATE order_items SET claim_channel = ? WHERE claim_post_id > 0 AND claim_channel = ''").run(ref);
+  } catch (err) {
+    // Untagged rows still match the dedupe below, so this is safe to skip.
+    console.error('[claim-sale] could not tag older claim items with their channel:', err.message);
+  }
+})();
+// Backstop for the dedupe below: one order item per claim post. Skipped (and logged) if
+// earlier duplicates already exist, so they never stop the server from starting.
+try {
+  db.exec(
+    'CREATE UNIQUE INDEX IF NOT EXISTS idx_order_items_claim_post ON order_items(claim_channel, claim_post_id) WHERE claim_post_id > 0'
+  );
+} catch (err) {
+  console.error('[claim-sale] could not add the one-item-per-post index (duplicate claim items exist?):', err.message);
+}
 // The buyer's other claim orders that haven't gone out yet.
 const openClaimOrdersFor = db.prepare(
   "SELECT delivery, fee FROM orders WHERE source = 'claim' AND buyer_key = ? AND status IN ('awaiting payment', 'paid', 'packed')"
@@ -652,8 +798,8 @@ const insertClaimOrder = db.prepare(
    VALUES (@id, @buyer, @telegram, @telegram_user_id, '', '', '', @delivery, 0, 0, '', @fee, @fee, 'awaiting payment', 'sent', 'claim', @claim_sale, @buyer_key)`
 );
 const insertClaimItem = db.prepare(
-  `INSERT INTO order_items (order_id, product_id, name, set_name, number, condition, variant, price, image, claim_post_id, label)
-   VALUES (@order_id, NULL, @name, @set_name, @number, '', @variant, @price, @image, @claim_post_id, @label)`
+  `INSERT INTO order_items (order_id, product_id, name, set_name, number, condition, variant, price, image, claim_post_id, claim_channel, label)
+   VALUES (@order_id, NULL, @name, @set_name, @number, '', @variant, @price, @image, @claim_post_id, @claim_channel, @label)`
 );
 const recalcOrder = db.prepare(
   `UPDATE orders SET subtotal = (SELECT COALESCE(SUM(price), 0) FROM order_items WHERE order_id = @id),
@@ -676,14 +822,45 @@ function newClaimOrderId() {
  * after the buyer paid goes into a fresh order instead. Adding a card clears "billed",
  * since the bill the buyer has is now out of date.
  */
-async function addClaimToOrder(post, outcome) {
-  if (claimItemFor.get(post.postId)) return null;
+async function addClaimToOrder(post, outcome, channel) {
+  // Cheap early exit before the card lookup; the real check is repeated in writeClaim.
+  if (claimItemFor.get({ post: post.postId, channel })) return null;
+  const card = await matchCard(post.parsed).catch(() => ({ matched: false }));
+  try {
+    return writeClaim(post, outcome, channel, card);
+  } catch (err) {
+    // The unique index caught a second copy of this post's item: already billed.
+    if (String(err.code || '').startsWith('SQLITE_CONSTRAINT')) return null;
+    throw err;
+  }
+}
+
+/**
+ * The dedupe check, the order lookup/creation and the item insert run as one synchronous
+ * transaction, so nothing (the timer, a manual scan, an unclaim) can slip in between the
+ * check and the write and bill the same post twice.
+ */
+const writeClaim = db.transaction((post, outcome, channel, card) => {
+  // Not a claim to bill here: still listed or taken down unsold (a late claim on those is
+  // billed by decideLateClaim, in the same transaction that pulls it), taken off a bill by
+  // hand ('unclaimed'), or already decided as a late claim ('pulled': billed then, so a bill
+  // the seller later deletes isn't re-created, or sold on the website first).
+  const rec = postRecord.get(channel, post.postId);
+  if (rec && ['listed', 'expired', 'unclaimed', 'pulled'].includes(rec.outcome)) return null;
+  return insertClaimItemFor(post, outcome, channel, card);
+});
+
+/**
+ * The bill-writing part of writeClaim, without its record check. Only called inside a
+ * transaction (writeClaim, decideLateClaim). Returns the order id, or null when this post
+ * is already on a bill.
+ */
+function insertClaimItemFor(post, outcome, channel, card) {
+  if (claimItemFor.get({ post: post.postId, channel })) return null;
   const sale = saleDate(post.date);
   const key = buyerKeyOf(outcome);
-  let order = claimOrderFor.get(sale, key);
-  if (order && order.status !== 'awaiting payment') order = null;
+  let order = openClaimOrderFor.get(sale, key);
 
-  const card = await matchCard(post.parsed).catch(() => ({ matched: false }));
   const settings = getSettings();
   if (!order) {
     // A buyer whose earlier parcel hasn't shipped yet doesn't pay mailing twice: if
@@ -717,6 +894,7 @@ async function addClaimToOrder(post, outcome) {
     price: Math.round(Number(outcome.price ?? post.parsed.price) * 100) / 100,
     image: String((card.matched && card.image) || '').slice(0, 500),
     claim_post_id: post.postId,
+    claim_channel: channel,
     label: String(post.caption || '').slice(0, 200),
   });
   recalcOrder.run({ id: order.id });
@@ -774,6 +952,8 @@ async function unclaimItem(itemId) {
     if (item.claim_post_id && ref) {
       savePost.run({ channel: ref, post_id: item.claim_post_id, outcome: 'unclaimed', product_id: id, product_name: item.name, reply_count: 0 });
       setMatchVersion.run(MATCH_VERSION, ref, item.claim_post_id);
+      // Remembered after the listing expires too, so this buyer is never billed for it again.
+      setUnclaimOrigin.run(ref, item.claim_post_id);
     }
     deleteClaimItem.run(item.id);
     if (itemsLeft.get(order.id).n === 0) {
@@ -786,99 +966,262 @@ async function unclaimItem(itemId) {
   return { ...result, productId: id, name: item.name };
 }
 
+/* ------------------------------------------------------------ late claims --- */
+
+// Posts whose card went on the site and could still be claimed late on Telegram.
+const LATE_CLAIMABLE = ['listed', 'expired'];
+
+/**
+ * Did this post's card go on the site because nobody claimed it (rather than because a
+ * buyer backed out and the seller took it off their bill)? Only then is a claim in its
+ * comments a late claim to bill.
+ */
+function listedAsLeftover(rec, product, outcome) {
+  if (rec.origin === 'unclaim') return false;
+  if (rec.outcome === 'listed' || rec.origin === 'listing') return true;
+  // An 'expired' row from before origin was recorded: a claim made after the card was
+  // listed is a late claim; one made before it means it was taken off a bill by hand.
+  const listedAt = product ? sqliteTimeMs(product.created_at) : 0;
+  return Boolean(listedAt && outcome.claimedAt && outcome.claimedAt * 1000 > listedAt);
+}
+
+/**
+ * Decides a late claim in one transaction: takes the card off the site if it's still on
+ * sale, puts it on the buyer's bill and records the post 'pulled' + 'billed', or, when it
+ * sold or is reserved on the website, records 'pulled' + 'sold' and bills nobody. The bill
+ * and the record are written together, so there is never a "still to bill" state for a
+ * later run to retry. Returns { action, orderId }.
+ */
+const decideLateClaim = db.transaction((channel, post, outcome, card) => {
+  const rec = postRecord.get(channel, post.postId);
+  if (!rec || !LATE_CLAIMABLE.includes(rec.outcome)) return { action: 'none', orderId: null };
+  const product = rec.product_id ? productById.get(rec.product_id) : null;
+  if (!listedAsLeftover(rec, product, outcome)) return { action: 'none', orderId: null };
+
+  let action;
+  if (product && product.status === 'live' && product.qty > 0) {
+    // Still on sale: take it down, as an expired leftover is.
+    pullProduct.run(product.id);
+    action = 'pulled-billed';
+  } else if (product && ['hidden', 'draft'].includes(product.status) && product.qty > 0) {
+    // Already off the site (taken down after LISTING_DAYS, or hidden by the seller), but
+    // nobody bought it: the seller still has the card.
+    action = 'billed';
+  } else {
+    // Reserved or sold on the website, or deleted. A reservation that lapses (or a web
+    // order cancelled later) puts the card back on sale; reopenLapsedConflicts then hands
+    // the post back to this function.
+    action = 'conflict-sold';
+  }
+  setLateClaim.run({
+    channel,
+    post_id: post.postId,
+    late_claim: action === 'conflict-sold' ? 'sold' : 'billed',
+    reply_count: post.replyCount,
+  });
+  const orderId = action === 'conflict-sold' ? null : insertClaimItemFor(post, outcome, channel, card);
+  return { action, orderId };
+});
+
+/**
+ * A post whose card went on the site (rec 'listed' or 'expired') and whose comments now
+ * say it was claimed. Shared by the timer (autoRun) and "Load This Sale" (scanSale), which
+ * both run inside the one-at-a-time guard. Returns
+ * { action: 'pulled-billed' | 'billed' | 'conflict-sold' | 'none', name, buyer, link, orderId }.
+ */
+async function resolveLateClaim(conn, post, rec, outcome) {
+  const result = {
+    action: 'none',
+    name: (rec && rec.product_name) || post.parsed.name,
+    buyer: outcome.buyer,
+    link: post.link,
+    orderId: null,
+  };
+  if (outcome.status !== 'claimed' || !rec || !LATE_CLAIMABLE.includes(rec.outcome)) return result;
+  // The card lookup is the only slow part, so it runs before the transaction.
+  const card = await matchCard(post.parsed).catch(() => ({ matched: false }));
+  Object.assign(result, decideLateClaim(conn.ref, post, outcome, card));
+  return result;
+}
+
 /* ------------------------------------------------------------ manual scan --- */
 
-/** One sale day, every card and its outcome, for the admin Claim Leftovers tab. */
-async function scanSale({ date }) {
-  const settings = getSettings();
-  const conn = await openChannel(settings.claimTelegram);
-  const { start, end } = dayBounds(date);
-  const sellers = await sellerUserIds(conn.client, conn.channel);
-  const known = new Map(postsForChannel.all(conn.ref).map((r) => [r.post_id, r]));
+// One pass over the claim channel at a time. The timer (autoRun), "Load This Sale"
+// (scanSale) and "List now" (listNow) all decide outcomes and write bills and listings;
+// two of them working through the same posts at once could bill or list a card twice.
+let running = false;
+const BUSY_MESSAGE = 'A Telegram check is already running. Try again in a minute.';
 
-  const posts = await listCardPosts(conn, start, end);
-  const listings = [];
-  for (const post of posts) {
-    const outcome = await readOutcome(conn, post, sellers);
-    const rec = known.get(post.postId);
-    listings.push({
-      ...post,
-      ...outcome,
-      onSite: rec ? rec.outcome : '',
-    });
-    // A card removed from a bill by hand stays unclaimed, though its comments still say "claim".
-    if (outcome.status === 'claimed' && !(rec && ['listed', 'unclaimed'].includes(rec.outcome))) await addClaimToOrder(post, outcome);
+async function exclusive(fn) {
+  if (running) throw Object.assign(new Error(BUSY_MESSAGE), { status: 409 });
+  running = true;
+  try {
+    return await fn();
+  } finally {
+    running = false;
   }
-  return { channel: conn.ref, date, listings };
+}
+
+/** One sale day, every card and its outcome, for the admin Claim Leftovers tab. */
+function scanSale({ date }) {
+  return exclusive(async () => {
+    const settings = getSettings();
+    const conn = await openChannel(settings.claimTelegram);
+    const { start, end } = dayBounds(date);
+    const sellers = await sellerUserIds(conn.client, conn.channel);
+    reopenLapsedConflicts.run(conn.ref);
+    const known = new Map(postsForChannel.all(conn.ref).map((r) => [r.post_id, r]));
+
+    const posts = await listCardPosts(conn, start, end);
+    const listings = [];
+    const lateClaims = [];
+    for (const post of posts) {
+      const outcome = await readOutcome(conn, post, sellers);
+      const rec = known.get(post.postId);
+      let action = 'none';
+      if (outcome.status === 'claimed') {
+        if (rec && LATE_CLAIMABLE.includes(rec.outcome)) {
+          // Claimed after it went on the site: same handling as the timer.
+          const late = await resolveLateClaim(conn, post, rec, outcome);
+          action = late.action;
+          if (action !== 'none') lateClaims.push({ name: late.name, buyer: late.buyer, action, link: late.link });
+          else markChecked.run(post.replyCount, conn.ref, post.postId);
+        } else if (!rec || rec.outcome === 'claimed') {
+          // A claim. Recording it stops the timer listing a card that's on a bill if the
+          // claim comment is deleted later.
+          if (!rec) recordClaimed.run(conn.ref, post.postId, post.parsed.name, post.replyCount);
+          if (await addClaimToOrder(post, outcome, conn.ref)) action = 'billed';
+        }
+        // 'unclaimed' (taken off the bill by hand) stays off it, though its comments still
+        // say "claim"; 'pulled' was decided once already (billed then, or sold on the website).
+      } else if (rec && LATE_CLAIMABLE.includes(rec.outcome)) {
+        markChecked.run(post.replyCount, conn.ref, post.postId);
+      }
+      const now = postRecord.get(conn.ref, post.postId);
+      listings.push({
+        ...post,
+        ...outcome,
+        onSite: now ? now.outcome : '',
+        // 'billed' | 'sold' on a 'pulled' post (see claim_posts above).
+        lateClaim: now ? now.late_claim || '' : '',
+        // 'listing' | 'unclaim' (the seller took it off a bill by hand) | '' (claimed / unknown).
+        origin: now ? now.origin || '' : '',
+        // This post's card is on a buyer's bill.
+        billed: Boolean(claimItemFor.get({ post: post.postId, channel: conn.ref })),
+        action,
+      });
+    }
+    // Whether unclaimed cards are listed automatically (Settings → Claim Sale Leftovers).
+    return { channel: conn.ref, date, listings, lateClaims, listing: settings.autoLeftovers !== 'off' };
+  });
 }
 
 /** Lists chosen posts now, from the admin tab, without waiting for the timer. */
-async function listNow({ postIds }) {
-  const settings = getSettings();
-  const conn = await openChannel(settings.claimTelegram);
-  const wanted = new Set(postIds.map(Number));
-  const known = new Map(postsForChannel.all(conn.ref).map((r) => [r.post_id, r]));
-  const now = Math.floor(Date.now() / 1000);
-  const posts = await listCardPosts(conn, now - 60 * 86400, now);
+function listNow({ postIds }) {
+  return exclusive(async () => {
+    const settings = getSettings();
+    const conn = await openChannel(settings.claimTelegram);
+    const wanted = new Set(postIds.map(Number));
+    const known = new Map(postsForChannel.all(conn.ref).map((r) => [r.post_id, r]));
+    const now = Math.floor(Date.now() / 1000);
+    const posts = await listCardPosts(conn, now - 60 * 86400, now);
 
-  let listed = 0;
-  for (const post of posts) {
-    if (!wanted.has(post.postId) || known.has(post.postId)) continue;
-    const product = await listLeftover(conn, post, settings.leftoverCondition);
-    savePost.run({
-      channel: conn.ref,
-      post_id: post.postId,
-      outcome: 'listed',
-      product_id: product.id,
-      product_name: product.name,
-      reply_count: post.replyCount,
-    });
-    setMatchVersion.run(MATCH_VERSION, conn.ref, post.postId);
-    listed++;
-  }
-  return { listed };
+    let listed = 0;
+    for (const post of posts) {
+      if (!wanted.has(post.postId) || known.has(post.postId)) continue;
+      // listLeftover records the post itself, and skips it if it was handled meanwhile.
+      if (await listLeftover(conn, post, settings.leftoverCondition)) listed++;
+    }
+    return { listed };
+  });
 }
 
 /* ---------------------------------------------------------- automatic job --- */
 
-let running = false;
 // What the last automatic run did, for the admin tab. Errors used to go only to the
 // server log, which made a logged-out userbot look like "nothing to list".
 let lastRun = null;
-const getStatus = () => ({
-  lastRun,
-  userbotConfigured: telegramUserbot.isConfigured(),
-  enabled: getSettings().autoLeftovers !== 'off',
-});
+const getStatus = () => {
+  const listing = getSettings().autoLeftovers !== 'off';
+  return {
+    lastRun,
+    userbotConfigured: telegramUserbot.isConfigured(),
+    // Whether unclaimed cards are listed on /leftovers. Claims are billed either way.
+    enabled: listing,
+    listingEnabled: listing,
+  };
+};
+
+// A listed card's comments are read again when their count changes, and at least this
+// often regardless (an edited comment, or one deleted and another posted, keeps the count).
+const RECHECK_HOURS = 3;
+// At most this many of those re-reads per run; the rest wait for the next run, longest
+// unchecked first, so a big backlog never floods Telegram with requests.
+const MAX_RECHECKS_PER_RUN = 30;
+// While listing is off, unclaimed posts stay unrecorded. This remembers when each was last
+// read (and its comment count) so the timer doesn't re-read them all every run.
+const unlistedSeen = new Map(); // `${channel}:${postId}` -> { replyCount, at (ms) }
 
 /**
- * Lists every card post that is over two hours old and still unclaimed, and pulls any
- * listed card that has since been claimed on Telegram. Safe to call repeatedly.
+ * Bills claims on posts over two hours old, lists the unclaimed ones (unless switched off
+ * in Settings), and handles cards claimed on Telegram after they went on the site
+ * (resolveLateClaim). Safe to call repeatedly.
  */
 async function autoRun() {
   const settings = getSettings();
   const expired = expireOldLeftovers();
+  // Settings 'off' only stops listing leftovers; claims are still billed.
+  const listing = settings.autoLeftovers !== 'off';
   const skip = running
-    ? 'Already running'
-    : settings.autoLeftovers === 'off'
-      ? 'Automatic listing is switched off in Settings'
-      : !telegramUserbot.isConfigured()
-        ? 'The Telegram userbot is not set up on the server (TELEGRAM_USERBOT_* variables)'
-        : !channelRef(settings.claimTelegram)
-          ? 'No Claim Sale Channel is set in Settings'
-          : '';
+    ? BUSY_MESSAGE
+    : !telegramUserbot.isConfigured()
+      ? 'The Telegram userbot is not set up on the server (TELEGRAM_USERBOT_* variables)'
+      : !channelRef(settings.claimTelegram)
+        ? 'No Claim Sale Channel is set in Settings'
+        : '';
   if (skip) {
-    if (!running) lastRun = { at: new Date().toISOString(), ok: false, error: skip, expired: expired.length };
-    return { listed: [], pulled: [], claimed: 0, expired, error: skip };
+    // 'busy' is a deliberate skip, not a failure; the admin shows it as info.
+    const skipped = running ? 'busy' : '';
+    if (!running) lastRun = { at: new Date().toISOString(), ok: false, error: skip, skipped, listing, expired: expired.length };
+    return { listed: [], pulled: [], claimed: 0, expired, deferred: 0, listing, error: skip, skipped };
   }
   running = true;
-  const summary = { listed: [], pulled: [], claimed: 0, expired, corrected: [] };
+  const summary = { listed: [], pulled: [], claimed: 0, expired, corrected: [], deferred: 0, listing };
   try {
     const conn = await openChannel(settings.claimTelegram);
     const now = Math.floor(Date.now() / 1000);
+    const nowMs = Date.now();
     const posts = await listCardPosts(conn, now - LOOKBACK_DAYS * 86400, now);
+    reopenLapsedConflicts.run(conn.ref);
     const known = new Map(postsForChannel.all(conn.ref).map((r) => [r.post_id, r]));
     let sellers = null;
+    const recheckMs = RECHECK_HOURS * 3600 * 1000;
+    const rereads = []; // { post, rec, changed, checkedMs }
+    for (const [key, seen] of unlistedSeen) {
+      if (nowMs - seen.at > (LOOKBACK_DAYS + 1) * 86400 * 1000) unlistedSeen.delete(key);
+    }
+
+    // An unrecorded post past its claim window: bill a claim, list a leftover (or, with
+    // listing off, remember it was read so it isn't read again every run).
+    const handleNewPost = async (post) => {
+      sellers = sellers || (await sellerUserIds(conn.client, conn.channel));
+      const outcome = await readOutcome(conn, post, sellers);
+      const seenKey = `${conn.ref}:${post.postId}`;
+      if (outcome.status === 'claimed') {
+        unlistedSeen.delete(seenKey);
+        // Insert-only: a row written meanwhile (e.g. the seller unclaimed it) wins.
+        recordClaimed.run(conn.ref, post.postId, post.parsed.name, post.replyCount);
+        await addClaimToOrder(post, outcome, conn.ref);
+        summary.claimed++;
+      } else if (listing) {
+        unlistedSeen.delete(seenKey);
+        // Records the post as listed too (null if it was handled meanwhile).
+        const product = await listLeftover(conn, post, settings.leftoverCondition);
+        if (product) summary.listed.push(product.name);
+      } else {
+        unlistedSeen.set(seenKey, { replyCount: post.replyCount, at: Date.now() });
+      }
+    };
 
     for (const post of posts) {
       const rec = known.get(post.postId);
@@ -886,17 +1229,22 @@ async function autoRun() {
 
       if (!rec) {
         if (!old) continue; // still open for claims
-        sellers = sellers || (await sellerUserIds(conn.client, conn.channel));
-        const outcome = await readOutcome(conn, post, sellers);
-        if (outcome.status === 'claimed') {
-          savePost.run({ channel: conn.ref, post_id: post.postId, outcome: 'claimed', product_id: '', product_name: post.parsed.name, reply_count: post.replyCount });
-          await addClaimToOrder(post, outcome);
-          summary.claimed++;
-        } else {
-          const product = await listLeftover(conn, post, settings.leftoverCondition);
-          savePost.run({ channel: conn.ref, post_id: post.postId, outcome: 'listed', product_id: product.id, product_name: product.name, reply_count: post.replyCount });
-          setMatchVersion.run(MATCH_VERSION, conn.ref, post.postId);
-          summary.listed.push(product.name);
+        if (listing) {
+          await handleNewPost(post);
+          continue;
+        }
+        // Listing off: nothing to list, only a claim to find, so these reads share the
+        // per-run cap with the listings below (after a restart every such post is unseen).
+        const seenKey = `${conn.ref}:${post.postId}`;
+        const seen = unlistedSeen.get(seenKey);
+        if (post.replyCount === 0) {
+          // No comments, no claim: nothing to ask Telegram for.
+          unlistedSeen.set(seenKey, { replyCount: 0, at: nowMs });
+          continue;
+        }
+        const changed = !seen || seen.replyCount !== post.replyCount;
+        if (changed || nowMs - seen.at >= recheckMs) {
+          rereads.push({ post, rec: null, changed, checkedMs: seen ? seen.at : 0 });
         }
         continue;
       }
@@ -930,35 +1278,68 @@ async function autoRun() {
         }
       }
 
-      // Already listed: only re-read the comments when new ones have appeared.
-      if (rec.outcome === 'listed' && post.replyCount > rec.reply_count) {
-        sellers = sellers || (await sellerUserIds(conn.client, conn.channel));
-        const outcome = await readOutcome(conn, post, sellers);
-        if (outcome.status === 'claimed') {
-          const product = productById.get(rec.product_id);
-          const stillOnSale = product && product.status === 'live' && product.qty > 0;
-          if (stillOnSale) pullProduct.run(rec.product_id);
-          savePost.run({ ...rec, outcome: 'pulled', reply_count: post.replyCount });
-          if (stillOnSale) await addClaimToOrder(post, outcome);
-          summary.pulled.push({ name: rec.product_name, buyer: outcome.buyer, wasOnSale: stillOnSale, link: post.link });
-        } else {
-          savePost.run({ ...rec, reply_count: post.replyCount });
+      // On the site (or taken down unsold): watch for a late claim. Re-read the comments
+      // when their count changed either way, and every RECHECK_HOURS regardless. A card a
+      // buyer backed out of is never billed again, so its comments aren't read.
+      if (LATE_CLAIMABLE.includes(rec.outcome) && rec.origin !== 'unclaim') {
+        const checkedMs = sqliteTimeMs(rec.checked_at);
+        const changed = post.replyCount !== rec.reply_count;
+        if (changed || nowMs - checkedMs >= recheckMs) {
+          // No comments, no claim: nothing to ask Telegram for.
+          if (post.replyCount === 0) markChecked.run(0, conn.ref, post.postId);
+          else rereads.push({ post, rec, changed, checkedMs });
         }
+      }
+      // 'pulled' posts were decided once (billed, or sold on the website) and aren't read
+      // again; one whose web order fell through was reopened as 'listed' above.
+    }
+
+    // Changed threads first, then the longest unchecked; the rest wait for the next run.
+    rereads.sort((a, b) => Number(b.changed) - Number(a.changed) || a.checkedMs - b.checkedMs);
+    const batch = rereads.slice(0, MAX_RECHECKS_PER_RUN);
+    summary.deferred = rereads.length - batch.length;
+    if (summary.deferred) {
+      console.log(
+        `[claim-sale] re-read ${batch.length} posts' comments this run; ${summary.deferred} more deferred to the next run`
+      );
+    }
+    for (const { post, rec } of batch) {
+      if (!rec) {
+        await handleNewPost(post);
+        continue;
+      }
+      sellers = sellers || (await sellerUserIds(conn.client, conn.channel));
+      const outcome = await readOutcome(conn, post, sellers);
+      const late = outcome.status === 'claimed' ? await resolveLateClaim(conn, post, rec, outcome) : { action: 'none' };
+      if (late.action === 'none') {
+        markChecked.run(post.replyCount, conn.ref, post.postId);
+      } else {
+        summary.pulled.push({
+          name: late.name,
+          buyer: late.buyer,
+          action: late.action,
+          // Billed to the buyer ('pulled-billed' or 'billed'), versus sold on the site first.
+          wasOnSale: late.action !== 'conflict-sold',
+          link: late.link,
+        });
       }
     }
     lastRun = {
       at: new Date().toISOString(),
       ok: true,
+      listing,
       postsSeen: posts.length,
       listed: summary.listed.length,
       claimed: summary.claimed,
       pulled: summary.pulled.length,
+      conflicts: summary.pulled.filter((p) => !p.wasOnSale).length,
+      deferred: summary.deferred,
       expired: summary.expired.length,
     };
   } catch (err) {
     console.error('[claim-sale] automatic run failed:', err.message);
     summary.error = err.message;
-    lastRun = { at: new Date().toISOString(), ok: false, error: err.message, expired: summary.expired.length };
+    lastRun = { at: new Date().toISOString(), ok: false, error: err.message, listing, expired: summary.expired.length };
   } finally {
     running = false;
   }
@@ -978,9 +1359,11 @@ async function autoRun() {
     }
     for (const p of summary.pulled) {
       lines.push(
-        p.wasOnSale
-          ? `<b>Pulled from the site:</b> ${esc(p.name)} was claimed late on Telegram by ${esc(p.buyer)}.`
-          : `<b>Check this:</b> ${esc(p.name)} was claimed late on Telegram by ${esc(p.buyer)}, but it had already sold or been reserved on the site.`
+        p.action === 'pulled-billed'
+          ? `<b>Pulled from the site:</b> ${esc(p.name)} was claimed late on Telegram by ${esc(p.buyer)} and added to their bill.`
+          : p.action === 'billed'
+            ? `<b>Pulled from the site:</b> ${esc(p.name)} was claimed late on Telegram by ${esc(p.buyer)}. It was already off the site, so it was just added to their bill.`
+            : `<b>Check this:</b> ${esc(p.name)} was claimed late on Telegram by ${esc(p.buyer)}, but it had already sold or been reserved on the site, so they weren't billed. Sort it out with them. (If that web order is cancelled, the card comes off the site again and goes on their bill.)`
       );
     }
     telegram.notifyAdmin(lines.join('\n')).catch(() => {});
@@ -998,6 +1381,7 @@ function startAutoRun({ everyHours = 0.5, firstDelayMinutes = 2 } = {}) {
 
 module.exports = {
   scanSale,
+  resolveLateClaim,
   listNow,
   unclaimItem,
   autoRun,

@@ -1,7 +1,15 @@
 'use strict';
 
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const { db } = require('./db');
+
+// Real hashes use cost 12 (setPassword below). A lookup for a username that doesn't
+// exist is compared against this throwaway hash of the same cost, so a wrong username
+// and a wrong password take the same amount of time. It has to be a well-formed hash:
+// bcryptjs returns false instantly, without hashing, for anything that isn't 60 chars.
+const BCRYPT_COST = 12;
+const DUMMY_HASH = bcrypt.hashSync(crypto.randomBytes(18).toString('base64'), BCRYPT_COST);
 
 const findUser = db.prepare('SELECT * FROM admin_users WHERE username = ?');
 const countUsers = db.prepare('SELECT COUNT(*) AS n FROM admin_users');
@@ -19,16 +27,25 @@ function setPassword(username, plainPassword) {
   if (plainPassword.length < 10) {
     throw new Error('password must be at least 10 characters');
   }
-  const hash = bcrypt.hashSync(plainPassword, 12);
+  const hash = bcrypt.hashSync(plainPassword, BCRYPT_COST);
   upsertUser.run({ username, hash });
 }
 
+/** Synchronous check. Blocks the event loop for the whole bcrypt run, so request
+    handlers should prefer verifyAsync. */
 function verify(username, plainPassword) {
   const user = findUser.get(username);
   // Hash even when the user is missing so a wrong username and a wrong password
   // take the same amount of time.
-  const hash = user ? user.password_hash : '$2a$12$invalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidin';
-  const ok = bcrypt.compareSync(plainPassword, hash);
+  const ok = bcrypt.compareSync(plainPassword, user ? user.password_hash : DUMMY_HASH);
+  return ok && Boolean(user);
+}
+
+/** Same result as verify(), but bcryptjs yields between rounds so other requests keep
+    being served while a sign-in attempt is checked. Resolves to a boolean. */
+async function verifyAsync(username, plainPassword) {
+  const user = findUser.get(username);
+  const ok = await bcrypt.compare(plainPassword, user ? user.password_hash : DUMMY_HASH);
   return ok && Boolean(user);
 }
 
@@ -44,4 +61,4 @@ function requireAuthPage(req, res, next) {
   res.redirect('/admin/login');
 }
 
-module.exports = { hasAdmin, setPassword, verify, requireAuth, requireAuthPage };
+module.exports = { hasAdmin, setPassword, verify, verifyAsync, requireAuth, requireAuthPage };

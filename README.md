@@ -288,6 +288,21 @@ There is no payment gateway. Checkout reserves the cards and shows the buyer:
 You then confirm the transfer in your banking app and click **Advance** in
 Admin → Orders. Nothing marks itself paid.
 
+**Unpaid orders expire.** An online order still *awaiting payment* after
+**Reservation Minutes** (Settings, default 15) is cancelled automatically, its cards go
+back on sale, and the bot posts a "⏰ Unpaid order released" message to the sales topic.
+The clock runs until *you* mark the order paid, so mark payments promptly. If a buyer
+paid just after expiry, restore it (below). Set the value to 0 to turn expiry off. Claim
+sale bills never expire.
+
+**Restoring a cancelled order.** Cancelled orders (shop orders and claim sale bills)
+have a **Restore** button. It first checks every card is still on sale. Cards that sold
+since, or that you hid, drafted or deleted, are listed with the reason, and you can
+restore the order without them (the total, including any promo discount, is worked out
+again). Choose whether the buyer still needs to pay (they get a fresh payment window
+from now) or has already paid. The cards come off sale again exactly as at checkout, and
+a buyer who logged in with Telegram is told their order is back on.
+
 All of it is editable in Admin → Settings:
 
 | Setting | Effect |
@@ -302,6 +317,28 @@ The QR lives at `uploads/paynow-qr.jpg` and is covered by `deploy/backup.sh`.
 > **Verify the QR yourself.** Scan it with your own banking app and confirm the payee
 > name is yours before taking real orders. Nothing in this app can check that a QR
 > image points at your account — an incorrect one sends customer money elsewhere.
+
+## Claim sales (Telegram)
+
+Every 30 minutes the site reads the **Claim Sale Channel** through the userbot account.
+Once a post is 2 hours old, a claim in its comments is added to that buyer's bill on
+Admin → Claim Sales; a card nobody claimed is listed on `/leftovers` for a week.
+
+- **Claimed after it was listed.** The card comes off the site and is added to the
+  buyer's bill, including one already taken down after its week or hidden by you. If it
+  had already been bought or reserved on the website, nobody is billed and you're told to
+  sort it out with the buyer; if that web order is cancelled later, the card comes off the
+  site again and goes on the buyer's bill. A card you removed from a bill by hand, or a
+  late-claim bill you deleted, is never billed again.
+- **Comments are re-read** whenever their count changes, and every few hours anyway
+  (an edited comment keeps the count). Each run re-reads a limited number; the rest
+  wait for the next run.
+- **Settings → Claim Sale Leftovers: Off** only stops listing leftovers. Claims are
+  still billed and late claims still handled.
+- **Load This Sale** re-checks one sale day straight away and does the same: a card
+  showing "Claimed" but still "Listed" (for example from before this fix) is taken down
+  and billed the next time you load that sale, or on the next automatic run if the
+  sale was in the last week.
 
 ## Deploying to a VPS
 
@@ -371,7 +408,5 @@ Only products with status **live** *and* quantity above zero appear on the store
   the app that money arrived, and it cannot pre-fill the amount or reference in the
   buyer's banking app. You verify each transfer by hand. Automating this needs either
   a payment provider (Stripe, HitPay) or a dynamic SGQR generated per order.
-- **Automatic reservation expiry.** The `reservation` setting is displayed but nothing
-  releases a stale unpaid order yet. Cancel it manually to restock.
 - **Passwords and order-status emails.** Customers have no password accounts. Optional
   login is through Telegram only, and order updates go out over Telegram.

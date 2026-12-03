@@ -50,13 +50,13 @@ function slug(s) {
   return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-');
 }
 
-function toast(msg, isError) {
+function toast(msg, isError, ms) {
   const t = $('#toast');
   t.textContent = msg;
   t.classList.toggle('error', Boolean(isError));
   t.classList.add('show');
   clearTimeout(toast._timer);
-  toast._timer = setTimeout(() => t.classList.remove('show'), isError ? 4500 : 2000);
+  toast._timer = setTimeout(() => t.classList.remove('show'), ms || (isError ? 4500 : 2000));
 }
 
 async function api(url, options = {}) {
@@ -71,26 +71,34 @@ async function api(url, options = {}) {
   }
 
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  if (!res.ok) {
+    // status lets callers tell a deliberate refusal (409) from a real failure.
+    throw Object.assign(new Error(data.error || `Request failed (${res.status})`), { status: res.status, data });
+  }
   return data;
 }
 
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 let modalReturnFocus = null;
+// The open Mark as Mailed prompt's resolver (askMailed), so closing it any way answers it.
+let mailPrompt = null;
+// Settings: whether the bot messages buyers about their orders (shown in the order hints).
+let buyerUpdatesOn = true;
 
 /** Keeps Tab from leaving the open modal, so keyboard users can't land on the page behind it. */
 function trapFocus(modal) {
-  const focusable = modal.querySelectorAll(FOCUSABLE);
-  if (!focusable.length) return;
-  const first = focusable[0];
-  const last = focusable[focusable.length - 1];
-
   modal.onkeydown = (e) => {
     if (e.key !== 'Tab') return;
-    if (e.shiftKey && document.activeElement === first) {
+    // Looked up on every Tab, not once at open: buttons rendered later (Import N Cards,
+    // Add Cards once enabled) must be reachable too. Hidden elements are skipped.
+    const focusable = Array.from(modal.querySelectorAll(FOCUSABLE)).filter((el) => el.offsetParent !== null);
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (e.shiftKey && (document.activeElement === first || !modal.contains(document.activeElement))) {
       e.preventDefault();
       last.focus();
-    } else if (!e.shiftKey && document.activeElement === last) {
+    } else if (!e.shiftKey && (document.activeElement === last || !modal.contains(document.activeElement))) {
       e.preventDefault();
       first.focus();
     }
@@ -106,6 +114,11 @@ function openModal(sel) {
   if (target) target.focus();
 }
 function closeModals() {
+  if (mailPrompt) {
+    const answer = mailPrompt;
+    mailPrompt = null;
+    answer(null);
+  }
   $$('.modal-bg').forEach((m) => {
     m.classList.remove('show');
     m.onkeydown = null;
@@ -128,9 +141,13 @@ async function loadStats() {
   }
 }
 
+// The dashboard's latest orders of any kind (shop and claim sale); orderCache holds
+// only shop orders.
+let recentOrderCache = [];
+
 function renderRecentOrders() {
-  $('#recentOrders').innerHTML = orderCache.length
-    ? orderCache
+  $('#recentOrders').innerHTML = recentOrderCache.length
+    ? recentOrderCache
         .slice(0, 5)
         .map(
           (o) => `<tr>
@@ -554,6 +571,46 @@ function openProductModal(id) {
   openModal('#productModal');
 }
 
+/**
+ * The server refuses (409 'existing_listing') an add that would change the price of a
+ * card that's already listed, or take a live listing off sale, until it's confirmed.
+ * Returns true/false for the admin's answer, or null when err is some other error.
+ */
+function confirmListingOverwrite(err) {
+  if (!err || err.status !== 409 || !err.data || err.data.code !== 'existing_listing') return null;
+  const conflicts = err.data.conflicts || [];
+  const lines = conflicts.slice(0, 10).map((c) => {
+    const changes = [];
+    if (Math.abs(Number(c.oldPrice) - Number(c.newPrice)) >= 0.005) {
+      changes.push(`price ${money(c.oldPrice)} → ${money(c.newPrice)}`);
+    }
+    if (c.status === 'live' && c.newStatus !== 'live') changes.push(`live → ${c.newStatus}`);
+    const detail = [c.set, c.number ? `#${c.number}` : '', c.condition, c.variant !== 'Normal' ? c.variant : '']
+      .filter(Boolean)
+      .join(' · ');
+    return `• ${c.name} (${detail})\n   You have ${c.qty} listed. Change: ${changes.join(', ')}`;
+  });
+  if (conflicts.length > 10) lines.push(`…and ${conflicts.length - 10} more`);
+  return window.confirm(
+    `${conflicts.length === 1 ? 'This card is' : 'These cards are'} already listed:\n\n${lines.join('\n')}\n\n` +
+      'OK = add the new copies to the existing listing and use the new price/status.\n' +
+      'Cancel = go back without saving anything.'
+  );
+}
+
+/** POSTs new cards, asking first if that would overwrite an existing listing's price.
+    Resolves to the response, or null if the admin chose not to overwrite. */
+async function postNewCards(url, payload) {
+  try {
+    return await api(url, { method: 'POST', body: JSON.stringify(payload) });
+  } catch (err) {
+    const ok = confirmListingOverwrite(err);
+    if (ok === null) throw err;
+    if (!ok) return null;
+    return api(url, { method: 'POST', body: JSON.stringify({ ...payload, confirmOverwrite: true }) });
+  }
+}
+
 async function saveProduct() {
   const button = $('#saveProduct');
   const errorBox = $('#productError');
@@ -592,7 +649,17 @@ async function saveProduct() {
         body: JSON.stringify(payload),
       });
     } else {
-      await api('/api/admin/products', { method: 'POST', body: JSON.stringify(payload) });
+      const saved = await postNewCards('/api/admin/products', payload);
+      if (!saved) {
+        // Keep the uploaded photo so trying again doesn't upload it twice.
+        if (pendingUpload) {
+          $('#productImageUrl').value = image;
+          pendingUpload = null;
+        }
+        errorBox.textContent = 'Not saved. The existing listing was left as it was. Change the price, or save again to update it.';
+        errorBox.classList.remove('hidden');
+        return;
+      }
     }
 
     closeModals();
@@ -799,6 +866,16 @@ async function commitBulkImport() {
     button.textContent = 'Import';
   }
 }
+
+// The preview describes one file with one set of options. Changing either throws the
+// preview (and its Import button) away, so what gets imported is always what was shown.
+['#bulkFile', '#bulkSkipDuplicates', '#bulkFetchImages'].forEach((sel) => {
+  $(sel).addEventListener('change', () => {
+    if ($('#bulkResult').innerHTML.trim()) {
+      $('#bulkResult').innerHTML = '<div class="notice">Settings changed: press <b>Preview Import</b> again to check the import.</div>';
+    }
+  });
+});
 
 $('#openBulkImport').onclick = () => {
   $('#bulkResult').innerHTML = '';
@@ -1009,8 +1086,10 @@ function acScheduleSearch() {
 function acAdd(card, setName, setSymbol, variantIndex) {
   const variants = card.variants && card.variants.length ? card.variants : [{ variant: 'Normal', marketPrice: null }];
   const v = variants[variantIndex] || variants[0];
-  const key = acKey(setName, card.number, v.variant);
-  const existing = ac.tray.find((t) => t.key === key);
+  const variant = VARIANT_OPTIONS.includes(v.variant) ? v.variant : 'Normal';
+  const key = acKey(setName, card.number, variant);
+  // Matched on the line's current print, which the tray dropdown can change after adding.
+  const existing = ac.tray.find((t) => t.setName === setName && t.number === card.number && t.variant === variant);
   if (existing) existing.qty += 1;
   else {
     ac.tray.unshift({
@@ -1021,7 +1100,7 @@ function acAdd(card, setName, setSymbol, variantIndex) {
       number: card.number,
       image: card.image,
       artist: card.artist || '',
-      variant: VARIANT_OPTIONS.includes(v.variant) ? v.variant : 'Normal',
+      variant,
       marketPrice: v.marketPrice,
       condition: $('#acDefaultCondition').value,
       status: $('#acDefaultStatus').value,
@@ -1079,24 +1158,26 @@ async function acCommit() {
   button.disabled = true;
   button.textContent = 'Adding…';
   try {
-    const res = await api('/api/admin/products/bulk-cards', {
-      method: 'POST',
-      body: JSON.stringify({
-        cards: ac.tray.map((t) => ({
-          name: t.name,
-          setName: t.setName,
-          setSymbol: t.setSymbol,
-          number: t.number,
-          image: t.image,
-          artist: t.artist,
-          variant: t.variant,
-          condition: t.condition,
-          qty: t.qty,
-          price: Number(t.price),
-          status: t.status,
-        })),
-      }),
+    const res = await postNewCards('/api/admin/products/bulk-cards', {
+      cards: ac.tray.map((t) => ({
+        name: t.name,
+        setName: t.setName,
+        setSymbol: t.setSymbol,
+        number: t.number,
+        image: t.image,
+        artist: t.artist,
+        variant: t.variant,
+        condition: t.condition,
+        qty: t.qty,
+        price: Number(t.price),
+        status: t.status,
+      })),
     });
+    if (!res) {
+      errorBox.textContent = 'Nothing added. Existing listings were left as they were. Adjust the prices in the tray, or add again to update them.';
+      errorBox.classList.remove('hidden');
+      return;
+    }
     ac.tray = [];
     acRenderTray();
     closeModals();
@@ -1157,6 +1238,7 @@ $('#acTray').addEventListener('input', (e) => {
   const t = ac.tray[Number(item.dataset.acItem)];
   if (field === 'qty') t.qty = Math.max(1, Number.parseInt(e.target.value, 10) || 1);
   else t[field] = e.target.value;
+  if (field === 'variant') t.key = acKey(t.setName, t.number, t.variant);
   const n = ac.tray.reduce((sum, x) => sum + (x.qty || 0), 0);
   const value = ac.tray.reduce((sum, x) => sum + (Number(x.price) || 0) * (x.qty || 0), 0);
   $('#acCount').textContent = n;
@@ -1260,7 +1342,7 @@ const orderTest = (key) => (ORDER_FILTERS.find((f) => f[0] === key) || ORDER_FIL
 
 async function loadOrders() {
   try {
-    orderCache = await api('/api/admin/orders');
+    [orderCache, recentOrderCache] = await Promise.all([api('/api/admin/orders'), api('/api/admin/orders/recent')]);
     renderOrders();
     renderRecentOrders();
   } catch (err) {
@@ -1275,15 +1357,29 @@ function searchedOrders() {
   const to = $('#orderTo').value;
   return shopOrders().filter((o) => {
     if (q && !`${o.id} ${o.buyer} ${o.telegram} ${o.email} ${o.items.map((i) => i.name).join(' ')}`.toLowerCase().includes(q)) return false;
-    const day = (o.createdAt || '').slice(0, 10);
+    // The date pickers are in local time; created_at is UTC.
+    const day = localDay(o.createdAt);
     if (from && day < from) return false;
     if (to && day > to) return false;
     return true;
   });
 }
 
+/** created_at ("2026-11-29 01:15:00", UTC) as a Date. */
+function placedDate(createdAt) {
+  return new Date(String(createdAt || '').replace(' ', 'T') + 'Z');
+}
+
+/** created_at as a local "YYYY-MM-DD", to compare with <input type="date"> values. */
+function localDay(createdAt) {
+  const d = placedDate(createdAt);
+  if (isNaN(d)) return String(createdAt || '').slice(0, 10);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 function placedLabel(createdAt) {
-  const d = new Date(String(createdAt || '').replace(' ', 'T') + 'Z');
+  const d = placedDate(createdAt);
   if (isNaN(d)) return createdAt || '';
   return d.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 }
@@ -1296,8 +1392,9 @@ function orderRow(o) {
   const pickup = o.delivery === 'Self-Pickup';
   const user = String(o.telegram || '').replace(/^@/, '');
   const alertBad = o.notifyState === 'failed' || o.notifyState === 'pending';
+  // data-label shows the tick's name above it in the phone layout (admin.css).
   const tick = (field, on, label, disabled) =>
-    `<td class="c"><input type="checkbox" class="tick" data-otick="${field}"${on ? ' checked' : ''}${disabled ? ' disabled' : ''} aria-label="${label}"></td>`;
+    `<td class="c" data-label="${label}"><input type="checkbox" class="tick" data-otick="${field}"${on ? ' checked' : ''}${disabled ? ' disabled' : ''} aria-label="${label}"></td>`;
   const thumbs = o.items
     .slice(0, 3)
     .map((i) => `<img src="${esc(i.image || LOGO)}" alt="" onerror="this.onerror=null;this.src='${LOGO}'">`)
@@ -1316,7 +1413,7 @@ function orderRow(o) {
     <td><div class="ord-items"><span class="ord-thumbs">${thumbs}</span><span class="small">${esc(o.items.map((i) => i.name).join(', '))}</span></div>
       <div class="small muted">${o.items.length} card${o.items.length === 1 ? '' : 's'}${o.promoCode ? ` · code ${esc(o.promoCode)}` : ''}</div></td>
     <td class="r"><b>${money(o.total)}</b>${o.fee ? `<div class="small muted">incl. ${money(o.fee)} mailing</div>` : ''}</td>
-    <td><span class="ord-delivery">${pickup ? 'Pickup' : 'Mail'}</span>${
+    <td><span class="ord-delivery">${pickup ? 'Pickup' : 'Mail'}</span>${trackingLinkHtml(o)}${
       alertBad ? `<div class="small" style="color:var(--red-ink)">Telegram alert ${esc(o.notifyState)}</div>` : ''
     }</td>
     ${tick('paid', paid, 'Paid', cancelled || packed)}
@@ -1324,6 +1421,7 @@ function orderRow(o) {
     ${tick('shipped', shipped, pickup ? 'Collected' : 'Shipped', cancelled || !packed)}
     <td class="r"><div class="row-actions" style="justify-content:flex-end">
       ${alertBad ? `<button data-resend="${esc(o.id)}" title="Send the Telegram alert again">Resend</button>` : ''}
+      ${cancelled ? `<button data-restore-order="${esc(o.id)}" title="Reopen this order if its cards are still available">Restore</button>` : ''}
       <button data-view-order="${esc(o.id)}">View</button>
     </div></td>
   </tr>`;
@@ -1389,13 +1487,21 @@ $('#ordersBody').addEventListener('click', (e) => {
   if (view) return openOrder(view.dataset.viewOrder);
   const resend = e.target.closest('[data-resend]');
   if (resend) return resendNotification(resend.dataset.resend);
+  const restore = e.target.closest('[data-restore-order]');
+  if (restore) return openRestore(restore.dataset.restoreOrder);
 });
-$('#ordersBody').addEventListener('change', (e) => {
+$('#ordersBody').addEventListener('change', async (e) => {
   const tick = e.target.dataset.otick;
   const row = e.target.closest('[data-shop-order]');
   if (!tick || !row) return;
   const on = e.target.checked;
   const status = { paid: on ? 'paid' : 'awaiting payment', packed: on ? 'packed' : 'paid', shipped: on ? 'mailed' : 'packed' }[tick];
+  const o = orderCache.find((x) => x.id === row.dataset.shopOrder);
+  if (status === 'mailed' && o && o.delivery !== 'Self-Pickup') {
+    const trackingNumber = await askMailed(o);
+    if (trackingNumber === null) return renderOrders(); // closed: leave it unshipped
+    return advanceOrder(o.id, 'mailed', { quiet: true, trackingNumber });
+  }
   advanceOrder(row.dataset.shopOrder, status, { quiet: true });
 });
 $$('[data-goto]').forEach((a) => {
@@ -1425,11 +1531,14 @@ async function removeOrder(id) {
   }
 }
 
-async function advanceOrder(id, explicitStatus, { quiet = false } = {}) {
+async function advanceOrder(id, explicitStatus, { quiet = false, restockShipped = false, trackingNumber = '' } = {}) {
   try {
+    const body = explicitStatus ? { status: explicitStatus } : {};
+    if (restockShipped) body.restockShipped = true;
+    if (trackingNumber) body.trackingNumber = trackingNumber;
     await api(`/api/admin/orders/${encodeURIComponent(id)}/status`, {
       method: 'POST',
-      body: JSON.stringify(explicitStatus ? { status: explicitStatus } : {}),
+      body: JSON.stringify(body),
     });
     await Promise.all([loadOrders(), loadProducts(), loadStats()]);
     if (!quiet) {
@@ -1443,6 +1552,20 @@ async function advanceOrder(id, explicitStatus, { quiet = false } = {}) {
 }
 
 async function cancelOrder(id) {
+  const o = orderCache.find((x) => x.id === id);
+  if (o && orderDone(o)) {
+    // The cards have gone out. Putting them back on sale is only right if the parcel
+    // came back, so this needs more than a single click on OK.
+    const typed = prompt(
+      `Order ${o.id} has already been ${o.status === 'completed' ? 'completed' : 'shipped'}.\n\n` +
+        'Cancelling puts its cards back on sale on the storefront. Only do this if the cards came back to you ' +
+        '(e.g. a returned parcel), or they could be sold twice.\n\nType RESTOCK to cancel and restock anyway.'
+    );
+    if (typed === null) return;
+    if (typed.trim().toUpperCase() !== 'RESTOCK') return toast('Not cancelled: type RESTOCK to confirm.', true);
+    await advanceOrder(id, 'cancelled', { restockShipped: true });
+    return;
+  }
   if (!confirm('Cancel this order and return its cards to the storefront?')) return;
   await advanceOrder(id, 'cancelled');
 }
@@ -1457,11 +1580,117 @@ async function resendNotification(id) {
   }
 }
 
+/* ------------------------------------------------------- tracking numbers --- */
+
+/** A small tracking link for an order's row, or '' when it has no tracking number. */
+function trackingLinkHtml(o) {
+  if (!o.trackingNumber) return '';
+  return `<div class="small trk-tracking-link"><a href="${esc(o.trackingUrl)}" target="_blank" rel="noopener" title="Track on SingPost">${esc(o.trackingNumber)}</a></div>`;
+}
+
+/** What happens to the tracking number, for the hint under its field. */
+function trackingHint(o) {
+  if (o.telegramLinked && buyerUpdatesOn) {
+    return orderDone(o)
+      ? 'Saving a new number sends it to the buyer on Telegram.'
+      : 'The buyer gets it on Telegram when the order is marked mailed.';
+  }
+  return o.telegramLinked
+    ? 'Buyer messages are off in Settings, so send it to the buyer yourself.'
+    : "This buyer can't be messaged by the bot, so send it to them yourself.";
+}
+
+/** The tracking number field (with Save and Track) used on the order and tracker details. */
+function trackingFieldHtml(o, inputId) {
+  return `<label for="${esc(inputId)}">SingPost Tracking Number</label>
+    <div class="tracking-row">
+      <input id="${esc(inputId)}" data-tracking value="${esc(o.trackingNumber || '')}" placeholder="e.g. RR123456789SG" autocomplete="off" spellcheck="false">
+      <button class="btn" type="button" data-save-tracking>Save</button>
+      ${o.trackingUrl ? `<a class="btn" href="${esc(o.trackingUrl)}" target="_blank" rel="noopener">Track</a>` : ''}
+    </div>
+    <div class="field-hint">${esc(trackingHint(o))}</div>`;
+}
+
+/**
+ * Asks for the tracking number when an order is marked mailed. Leaving it empty is fine
+ * (it can be added on the order later). Resolves to the number ('' for none), or null
+ * when the box is closed without marking the order mailed.
+ */
+function askMailed(o) {
+  if (mailPrompt) closeModals();
+  $('#mailModalOrder').textContent = `${o.id} · ${o.buyer}`;
+  $('#mailTracking').value = o.trackingNumber || '';
+  $('#mailModalHint').textContent =
+    o.telegramLinked && buyerUpdatesOn
+      ? 'The buyer gets a Telegram message that their order is on its way, with this tracking link.'
+      : 'You can also add it to the order later.';
+  return new Promise((resolve) => {
+    openModal('#mailModal');
+    mailPrompt = resolve;
+    $('#mailTracking').focus();
+  });
+}
+
+$('#mailConfirm').onclick = () => {
+  const answer = mailPrompt;
+  const value = $('#mailTracking').value.trim();
+  mailPrompt = null;
+  closeModals();
+  if (answer) answer(value);
+};
+$('#mailTracking').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    $('#mailConfirm').click();
+  }
+});
+
+/** Saves the shop order's tracking number from the order details. */
+async function saveOrderTracking(o, button) {
+  const input = $('#orderTracking');
+  button.disabled = true;
+  try {
+    const updated = await api(`/api/admin/orders/${encodeURIComponent(o.id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ trackingNumber: input.value.trim() }),
+    });
+    orderCache = orderCache.map((x) => (x.id === updated.id ? updated : x));
+    renderOrders();
+    $('#orderTrackingBox').innerHTML = trackingFieldHtml(updated, 'orderTracking');
+    wireOrderTracking(updated);
+    toast(updated.trackingNumber ? 'Tracking number saved' : 'Tracking number removed');
+  } catch (err) {
+    toast(err.message, true);
+    button.disabled = false;
+  }
+}
+
+function wireOrderTracking(o) {
+  const box = $('#orderTrackingBox');
+  if (!box) return;
+  const save = box.querySelector('[data-save-tracking]');
+  save.onclick = () => saveOrderTracking(o, save);
+  box.querySelector('[data-tracking]').onkeydown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      save.click();
+    }
+  };
+}
+
 function openOrder(id) {
   const o = orderCache.find((x) => x.id === id);
   if (!o) return;
+  const pickup = o.delivery === 'Self-Pickup';
+  // A packed mail order's next step is mailing it, with the tracking number from below.
+  const mailNext = o.status === 'packed' && !pickup;
 
-  $('#orderModalId').textContent = `${o.id} · ${(o.createdAt || '').replace('T', ' ')}`;
+  const placed = placedDate(o.createdAt);
+  $('#orderModalId').textContent = `${o.id} · ${
+    isNaN(placed)
+      ? o.createdAt || ''
+      : placed.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+  }`;
   $('#orderDetail').innerHTML = `
     <div class="order-detail-grid">
       <div><label>Buyer</label><div>${esc(o.buyer)}</div></div>
@@ -1475,6 +1704,7 @@ function openOrder(id) {
         ${o.notifyError ? `<div class="small muted" style="margin-top:6px">${esc(o.notifyError)}</div>` : ''}
       </div></div>
       <div class="full"><label>Address / Note</label><div style="white-space:pre-wrap">${esc(o.address || '—')}</div></div>
+      ${pickup || o.status === 'cancelled' ? '' : `<div class="full" id="orderTrackingBox">${trackingFieldHtml(o, 'orderTracking')}</div>`}
       <div class="full order-items">
         ${o.items
           .map((i) => {
@@ -1501,21 +1731,169 @@ function openOrder(id) {
     </div>
     <div class="actions" style="margin-top:16px;flex-wrap:wrap">
       <button class="btn" id="orderResend" type="button">Resend Telegram</button>
-      <button class="btn danger" id="orderCancel" type="button">Cancel &amp; Restock</button>
-      <button class="btn primary" id="orderAdvance" type="button">Advance Status</button>
+      ${
+        o.status === 'cancelled'
+          ? '<button class="btn primary" id="orderRestore" type="button">Restore Order</button>'
+          : `<button class="btn danger" id="orderCancel" type="button">${orderDone(o) ? 'Cancel &amp; Restock (Returned)' : 'Cancel &amp; Restock'}</button>`
+      }
+      <button class="btn primary" id="orderAdvance" type="button">${mailNext ? 'Mark Mailed' : 'Advance Status'}</button>
       <button class="btn danger" id="orderDelete" type="button">Delete Order</button>
-    </div>`;
+    </div>
+    ${
+      orderDone(o)
+        ? '<div class="small muted" style="margin-top:8px">This order has gone out. Only cancel and restock it if the cards came back to you; you will be asked to type RESTOCK.</div>'
+        : ''
+    }`;
 
   $('#orderResend').onclick = () => resendNotification(o.id);
-  $('#orderCancel').onclick = () => cancelOrder(o.id);
-  $('#orderAdvance').onclick = () => advanceOrder(o.id);
+  if ($('#orderCancel')) $('#orderCancel').onclick = () => cancelOrder(o.id);
+  if ($('#orderRestore')) $('#orderRestore').onclick = () => openRestore(o.id);
+  $('#orderAdvance').onclick = () =>
+    mailNext
+      ? advanceOrder(o.id, 'mailed', { trackingNumber: (($('#orderTracking') || {}).value || '').trim() })
+      : advanceOrder(o.id);
+  wireOrderTracking(o);
   $('#orderDelete').onclick = () => removeOrder(o.id);
   $('#orderAdvance').disabled = o.status === 'completed' || o.status === 'cancelled';
-  $('#orderCancel').disabled = o.status === 'cancelled';
   $('#orderDelete').disabled = !isDeletableOrder(o);
   $('#orderDelete').title = isDeletableOrder(o) ? '' : 'Cancel the order first to release its stock, then delete.';
 
   openModal('#orderModal');
+}
+
+/* ------------------------------------------------------- restore an order --- */
+
+// Reopens a cancelled order (shop or claim sale). The server re-checks every card and
+// takes it off sale again; this window shows the seller what will come back first.
+let restoreBusy = false;
+
+async function openRestore(id) {
+  closeModals();
+  $('#restoreModalOrder').textContent = id;
+  $('#restoreBody').innerHTML = '<div class="small muted">Checking which cards are still available…</div>';
+  openModal('#restoreModal');
+  try {
+    const preview = await api(`/api/admin/orders/${encodeURIComponent(id)}/restore-preview`);
+    renderRestore(preview);
+  } catch (err) {
+    $('#restoreBody').innerHTML = `<div class="notice error">${esc(err.message)}</div>`;
+  }
+}
+
+function renderRestore(p, message = '') {
+  const claim = p.source === 'claim';
+  const total = p.items.length;
+  const gone = p.unavailableCount;
+  const after = p.withoutUnavailable;
+  const minutes = Number(p.reservationMinutes) || 0;
+  $('#restoreModalOrder').textContent = `${p.id} · ${total} card${total === 1 ? '' : 's'} · ${money(p.current.total)}`;
+
+  const lines = p.items
+    .map(
+      (i) => `<li class="restore-line${i.available ? '' : ' gone'}">
+        <span class="restore-mark" aria-hidden="true">${i.available ? '✓' : '✗'}</span>
+        <span class="restore-info"><b>${esc(i.name)}</b><span class="small muted">${
+          [i.set, i.number ? `#${i.number}` : '', i.condition, i.variant && i.variant !== 'Normal' ? i.variant : '']
+            .filter(Boolean)
+            .map(esc)
+            .join(' · ')
+        }</span>${i.available ? '' : `<span class="restore-why">${esc(i.reason)}</span>`}</span>
+        <b class="restore-price">${money(i.price)}</b>
+        <span class="sr-only">${i.available ? 'Available' : 'Not available'}</span>
+      </li>`
+    )
+    .join('');
+
+  const headline = !p.canRestore
+    ? `<div class="notice error">${esc(p.blocked)}</div>`
+    : gone
+      ? `<div class="notice warn"><b>${p.availableCount} of ${total} cards are still available.</b> ${gone === 1 ? 'One card has' : `${gone} cards have`} gone since this order was cancelled. You can restore the order without ${gone === 1 ? 'it' : 'them'}.</div>`
+      : `<div class="notice"><b>All ${total === 1 ? '' : `${total} `}card${total === 1 ? ' is' : 's are'} still available.</b> Restoring takes ${total === 1 ? 'it' : 'them'} off sale again for this buyer.</div>`;
+
+  const money2 = after
+    ? `<div class="restore-totals">
+        <div class="summary"><span>Was</span><span>${money(p.current.total)}</span></div>
+        <div class="summary total"><span>New total without ${gone === 1 ? 'that card' : `those ${gone} cards`}</span><span>${money(after.total)}</span></div>
+        ${after.discount ? `<div class="small muted">Includes ${money(after.discount)} off${p.current.promoCode ? ` (${esc(p.current.promoCode)})` : ''}, worked out again.</div>` : ''}
+        ${after.belowMinimum ? `<div class="small" style="color:var(--red-ink)">Below your ${money(after.minimum)} minimum order. You can still restore it.</div>` : ''}
+      </div>`
+    : '';
+
+  const holdNote = claim
+    ? 'It goes back on the Claim Sales page as unpaid.'
+    : minutes > 0
+      ? `The cards are held for a fresh ${minutes} minutes from now, then released if it isn't marked paid.`
+      : 'The cards stay held until you mark it paid or cancel it.';
+
+  const choice = p.canRestore
+    ? `<fieldset class="restore-choice">
+        <legend>Has the buyer paid?</legend>
+        <label class="restore-opt"><input type="radio" name="restoreStatus" value="awaiting payment" checked>
+          <span><b>Not yet</b><span class="small muted">${holdNote}</span></span></label>
+        <label class="restore-opt"><input type="radio" name="restoreStatus" value="paid">
+          <span><b>Yes, already paid</b><span class="small muted">Restored straight to Paid, ready to pack.</span></span></label>
+      </fieldset>
+      <div class="small muted" style="margin-top:8px">${
+        p.telegramLinked ? 'The buyer gets a Telegram message that their order is back on.' : "The buyer didn't log in with Telegram, so message them yourself."
+      }</div>`
+    : '';
+
+  $('#restoreBody').innerHTML = `
+    ${message ? `<div class="notice error" style="margin-bottom:12px">${esc(message)}</div>` : ''}
+    ${headline}
+    <ul class="restore-list">${lines}</ul>
+    ${money2}
+    ${choice}
+    <div class="actions" style="justify-content:flex-end;margin-top:16px;flex-wrap:wrap">
+      <button class="btn modal-close" type="button">${p.canRestore ? 'Cancel' : 'Close'}</button>
+      ${
+        p.canRestore
+          ? `<button class="btn primary" id="restoreConfirm" type="button">${
+              gone ? `Restore Without ${gone === 1 ? 'That Card' : `${gone} Cards`}` : 'Restore Order'
+            }</button>`
+          : ''
+      }
+    </div>`;
+
+  $$('#restoreBody .modal-close').forEach((b) => (b.onclick = closeModals));
+  const confirmBtn = $('#restoreConfirm');
+  if (confirmBtn) confirmBtn.onclick = () => submitRestore(p);
+  trapFocus($('#restoreModal'));
+}
+
+async function submitRestore(p) {
+  if (restoreBusy) return;
+  const picked = $('#restoreBody input[name="restoreStatus"]:checked');
+  const status = picked ? picked.value : 'awaiting payment';
+  const btn = $('#restoreConfirm');
+  restoreBusy = true;
+  btn.disabled = true;
+  btn.textContent = 'Restoring…';
+  try {
+    const res = await api(`/api/admin/orders/${encodeURIComponent(p.id)}/restore`, {
+      method: 'POST',
+      body: JSON.stringify({ status, dropUnavailable: p.unavailableCount > 0 }),
+    });
+    closeModals();
+    const dropped = (res.dropped || []).length;
+    toast(
+      `${p.id} restored as ${status === 'paid' ? 'paid' : 'awaiting payment'}` +
+        (dropped ? `, without ${dropped} unavailable card${dropped === 1 ? '' : 's'}` : '')
+    );
+    const reloads = [loadOrders(), loadStats()];
+    if (p.source === 'claim') reloads.push(loadClaimTracker());
+    await Promise.all(reloads);
+  } catch (err) {
+    // Something changed since the preview (e.g. a card sold just now): show the new state.
+    if (err.data && err.data.preview) renderRestore(err.data.preview, err.message);
+    else {
+      toast(err.message, true);
+      btn.disabled = false;
+      btn.textContent = 'Try Again';
+    }
+  } finally {
+    restoreBusy = false;
+  }
 }
 
 /* ----------------------------------------------------------- trade shows --- */
@@ -1649,12 +2027,25 @@ function formatDiscount(p) {
   return p.type === 'percent' ? `${p.value}% off` : `${money(p.value)} off`;
 }
 
+// Your own codes vs the referral/reward codes members' accounts make automatically.
+let promoScope = 'manual';
+const isManualPromo = (p) => (p.kind || 'manual') === 'manual';
+const PROMO_KIND_LABEL = { referral: 'Referral', reward: 'Reward' };
+
 function renderPromoCodeRows() {
-  $('#promoCodesBody').innerHTML = promoCodeCache.length
-    ? promoCodeCache
+  const manualCount = promoCodeCache.filter(isManualPromo).length;
+  $('#promoScopeManualCount').textContent = manualCount;
+  $('#promoScopeMemberCount').textContent = promoCodeCache.length - manualCount;
+  $$('#promoScope button').forEach((b) => b.classList.toggle('active', b.dataset.promoScope === promoScope));
+  const list = promoCodeCache.filter((p) => isManualPromo(p) === (promoScope === 'manual'));
+
+  $('#promoCodesBody').innerHTML = list.length
+    ? list
         .map(
           (p) => `<tr>
-            <td><b>${esc(p.code)}</b></td>
+            <td><b>${esc(p.code)}</b>${
+              isManualPromo(p) ? '' : ` <span class="tag">${esc(PROMO_KIND_LABEL[p.kind] || p.kind)}</span>`
+            }</td>
             <td>${esc(formatDiscount(p))}</td>
             <td>${p.usedCount}${p.maxUses ? ` / ${p.maxUses}` : ''}</td>
             <td>${esc(p.expiresAt) || '—'}</td>
@@ -1667,11 +2058,20 @@ function renderPromoCodeRows() {
           </tr>`
         )
         .join('')
-    : '<tr><td colspan="7" class="muted">No promo codes yet.</td></tr>';
+    : `<tr><td colspan="7" class="muted">${
+        promoScope === 'manual' ? 'No promo codes yet.' : 'No member referral or reward codes yet.'
+      }</td></tr>`;
 
   $$('[data-edit-promo]').forEach((b) => (b.onclick = () => openPromoModal(b.dataset.editPromo)));
   $$('[data-delete-promo]').forEach((b) => (b.onclick = () => removePromoCode(b.dataset.deletePromo)));
 }
+
+$$('#promoScope button').forEach((b) => {
+  b.onclick = () => {
+    promoScope = b.dataset.promoScope;
+    renderPromoCodeRows();
+  };
+});
 
 function openPromoModal(code) {
   $('#promoError').classList.add('hidden');
@@ -1729,6 +2129,7 @@ async function savePromo() {
       });
     } else {
       await api('/api/admin/promo-codes', { method: 'POST', body: JSON.stringify(payload) });
+      promoScope = 'manual'; // a new code is always one of yours; show it
     }
 
     closeModals();
@@ -1744,7 +2145,14 @@ async function savePromo() {
 }
 
 async function removePromoCode(code) {
-  if (!confirm(`Delete promo code "${code}"?`)) return;
+  const p = promoCodeCache.find((x) => x.code === code);
+  const warning =
+    p && p.kind === 'referral'
+      ? '\n\nThis is a member\'s referral code: deleting it breaks the link they share with friends. Deactivate it instead to keep it on record.'
+      : p && p.kind === 'reward'
+        ? '\n\nThis is a member\'s thank-you reward code; deleting it takes the reward away from them.'
+        : '';
+  if (!confirm(`Delete promo code "${code}"?${warning}`)) return;
   try {
     await api(`/api/admin/promo-codes/${encodeURIComponent(code)}`, { method: 'DELETE' });
     await loadPromoCodes();
@@ -1757,6 +2165,21 @@ async function removePromoCode(code) {
 /* -------------------------------------------------------------- settings --- */
 
 let currentPaynowQr = '';
+// True once a Settings field is edited and not yet saved. While it is, coming back to the
+// tab keeps the edits instead of reloading the saved values over them.
+let settingsDirty = false;
+
+$('#settings').addEventListener('input', (e) => {
+  if (e.target.id !== 'paynowQrFile') settingsDirty = true; // the QR saves by itself
+});
+$('#settings').addEventListener('change', (e) => {
+  if (e.target.id !== 'paynowQrFile') settingsDirty = true;
+});
+window.addEventListener('beforeunload', (e) => {
+  if (!settingsDirty) return;
+  e.preventDefault();
+  e.returnValue = '';
+});
 
 async function loadSettings() {
   try {
@@ -1765,6 +2188,9 @@ async function loadSettings() {
     $('#settingTelegram').value = s.telegram;
     $('#settingClaimTelegram').value = s.claimTelegram || '';
     $('#settingAutoLeftovers').value = s.autoLeftovers === 'off' ? 'off' : 'on';
+    buyerUpdatesOn = s.buyerUpdates !== 'off';
+    $('#settingBuyerUpdates').checked = buyerUpdatesOn;
+    $('#settingLeftoverCondition').value = ['NM', 'LP', 'MP', 'HP'].includes(s.leftoverCondition) ? s.leftoverCondition : 'NM';
     $('#settingMailing').value = s.mailing;
     $('#settingMinimum').value = s.minimum;
     $('#settingReservation').value = s.reservation;
@@ -1776,6 +2202,7 @@ async function loadSettings() {
 
     currentPaynowQr = s.paynowQr || '';
     $('#paynowQrPreview').src = currentPaynowQr || LOGO;
+    settingsDirty = false;
 
     $('#telegramStatus').innerHTML = s.telegramConfigured
       ? `<div class="notice">
@@ -1810,6 +2237,7 @@ async function loadSettings() {
 $('#saveSettings').onclick = async () => {
   const button = $('#saveSettings');
   button.disabled = true;
+  button.textContent = 'Saving…';
   try {
     await api('/api/admin/settings', {
       method: 'PUT',
@@ -1818,6 +2246,8 @@ $('#saveSettings').onclick = async () => {
         telegram: $('#settingTelegram').value,
         claimTelegram: $('#settingClaimTelegram').value,
         autoLeftovers: $('#settingAutoLeftovers').value,
+        buyerUpdates: $('#settingBuyerUpdates').checked ? 'on' : 'off',
+        leftoverCondition: $('#settingLeftoverCondition').value,
         mailing: $('#settingMailing').value,
         minimum: $('#settingMinimum').value,
         reservation: $('#settingReservation').value,
@@ -1829,47 +2259,55 @@ $('#saveSettings').onclick = async () => {
         paynowQr: currentPaynowQr,
       }),
     });
+    settingsDirty = false;
+    buyerUpdatesOn = $('#settingBuyerUpdates').checked;
     toast('Settings saved');
   } catch (err) {
     toast(err.message, true);
   } finally {
     button.disabled = false;
+    button.textContent = 'Save Changes';
   }
 };
 
-$('#paynowQrFile').onchange = (e) => {
-  const file = e.target.files[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = () => ($('#paynowQrPreview').src = reader.result);
-  reader.readAsDataURL(file);
-};
-
-$('#uploadPaynowQr').onclick = async () => {
-  const file = $('#paynowQrFile').files[0];
-  if (!file) return toast('Choose a QR image first.', true);
-
+/**
+ * Uploads a picked QR and saves it to settings straight away. The preview only ever
+ * shows a QR that is actually saved, so what the seller sees is what buyers get.
+ */
+async function savePaynowQr(file) {
   const button = $('#uploadPaynowQr');
   button.disabled = true;
+  button.textContent = 'Uploading…';
   try {
     const form = new FormData();
     form.append('image', file);
     const uploaded = await api('/api/admin/upload', { method: 'POST', body: form });
+    await api('/api/admin/settings', {
+      method: 'PUT',
+      body: JSON.stringify({ paynowQr: uploaded.url }),
+    });
     currentPaynowQr = uploaded.url;
     $('#paynowQrPreview').src = currentPaynowQr;
     $('#paynowQrFile').value = '';
-
-    // Persist straight away so a forgotten "Save Changes" cannot lose the QR.
-    await api('/api/admin/settings', {
-      method: 'PUT',
-      body: JSON.stringify({ paynowQr: currentPaynowQr }),
-    });
-    toast('PayNow QR updated — scan it yourself to confirm it is correct');
+    toast('PayNow QR saved — scan it yourself to confirm it is correct');
   } catch (err) {
-    toast(err.message, true);
+    toast(`PayNow QR not saved: ${err.message}`, true);
   } finally {
     button.disabled = false;
+    button.textContent = 'Upload QR';
   }
+}
+
+$('#paynowQrFile').onchange = (e) => {
+  const file = e.target.files[0];
+  if (file) savePaynowQr(file);
+};
+
+// Picking a file saves it by itself; the button retries a failed upload, or opens the picker.
+$('#uploadPaynowQr').onclick = () => {
+  const file = $('#paynowQrFile').files[0];
+  if (file) savePaynowQr(file);
+  else $('#paynowQrFile').click();
 };
 
 $('#removePaynowQr').onclick = async () => {
@@ -1893,6 +2331,27 @@ let trackerOrders = [];
 let trackerSettings = null;
 let trackerFilter = 'open';
 const trackerOpen = new Set();
+// Rows ticked for a bulk action (Mark Paid / Packed / Shipped on many at once).
+const trackerPicked = new Set();
+// The rows currently on screen (after filter, sale, search and sort).
+let trackerVisible = [];
+let trackerLoadedAt = 0;
+let trackerBusy = false;
+
+// The billing message asks for payment within 24 hours.
+const PAY_WITHIN_MS = 24 * 3600 * 1000;
+const billedFor = (o) => {
+  const t = Date.parse(o.billedAt || '');
+  return Number.isNaN(t) ? null : Date.now() - t;
+};
+const isOverdue = (o) => o.status === 'awaiting payment' && o.billed && (billedFor(o) || 0) > PAY_WITHIN_MS;
+function agoText(ms) {
+  const hours = Math.floor(ms / 3600000);
+  if (hours < 1) return 'just now';
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  return `${days} day${days === 1 ? '' : 's'} ago`;
+}
 
 const isHeld = (o) => o.delivery === 'Hold Mailing' || o.delivery === 'Hold Mailing (Paid)';
 // Mailing was paid on an earlier order, whether this one goes out now or is held.
@@ -1909,6 +2368,7 @@ const TRACKER_FILTERS = [
   ['open', 'Open', (o) => o.status !== 'cancelled' && !isDone(o)],
   ['bill', 'To Bill', (o) => o.status === 'awaiting payment' && !o.billed],
   ['pay', 'Awaiting Payment', (o) => o.status === 'awaiting payment' && o.billed],
+  ['overdue', 'Overdue', isOverdue],
   ['pack', 'To Pack', (o) => o.status === 'paid' && !isHeld(o)],
   ['ship', 'To Ship', (o) => o.status === 'packed' && !isHeld(o)],
   ['hold', 'On Hold', (o) => isHeld(o) && !isDone(o) && o.status !== 'cancelled'],
@@ -1917,6 +2377,86 @@ const TRACKER_FILTERS = [
   ['all', 'All', () => true],
 ];
 const trackerTest = (key) => (TRACKER_FILTERS.find((f) => f[0] === key) || TRACKER_FILTERS[0])[2];
+
+// The view (filter + sort) survives a reload. Storage can be blocked, so it's optional.
+(function restoreTrackerView() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('ctcg_tracker_view') || '{}');
+    if (TRACKER_FILTERS.some((f) => f[0] === saved.filter)) trackerFilter = saved.filter;
+    if (TRACKER_SORTS[saved.sort]) trackerSort = saved.sort;
+  } catch {
+    /* defaults */
+  }
+  $('#trackerSort').value = trackerSort;
+})();
+function saveTrackerView() {
+  try {
+    localStorage.setItem('ctcg_tracker_view', JSON.stringify({ filter: trackerFilter, sort: trackerSort }));
+  } catch {
+    /* not essential */
+  }
+}
+
+/** The one thing to do next for an order, shown as the row's main button. */
+function trackerNextStep(o) {
+  if (o.status === 'cancelled' || isDone(o)) return null;
+  if (o.status === 'awaiting payment') return o.billed ? { act: 'paid', label: 'Mark Paid' } : { act: 'copy', label: 'Copy Bill' };
+  if (isHeld(o)) return null; // waits to be combined into a later parcel
+  if (o.status === 'paid') return { act: 'packed', label: 'Mark Packed' };
+  if (o.status === 'packed') return { act: 'shipped', label: o.delivery === 'Self-Pickup' ? 'Mark Collected' : 'Mark Shipped' };
+  return null;
+}
+
+// Which current status each bulk/next-step action moves forward from, and to what.
+const TRACKER_ADVANCE = {
+  paid: { from: 'awaiting payment', patch: { status: 'paid', billed: true }, done: 'paid' },
+  packed: { from: 'paid', patch: { status: 'packed' }, done: 'packed' },
+  shipped: { from: 'packed', patch: { status: 'mailed' }, done: 'shipped' },
+};
+
+function trackerReminder(o) {
+  const s = trackerSettings || {};
+  const name = String(o.buyer || '').split(' ')[0] || 'there';
+  return (
+    `Hi ${name}, a gentle reminder about your claims from the ${saleLabel(o.sale)} sale ` +
+    `(${o.items.length} card${o.items.length === 1 ? '' : 's'}). ` +
+    `Please PayNow ${money(o.total)} to ${s.paynowNumber || '[add your PayNow number in Settings]'} ` +
+    'and send me the screenshot. Thank you!'
+  );
+}
+
+async function copyToClipboard(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const box = document.createElement('textarea');
+    box.value = text;
+    box.setAttribute('readonly', '');
+    box.style.position = 'fixed';
+    box.style.opacity = '0';
+    document.body.appendChild(box);
+    box.select();
+    let ok = false;
+    try {
+      ok = document.execCommand('copy');
+    } catch {
+      ok = false;
+    }
+    box.remove();
+    return ok;
+  }
+}
+
+/** Copies the buyer's bill and ticks Billed (the bill is now with the buyer). */
+async function copyTrackerBill(o) {
+  if (!(await copyToClipboard(trackerMessage(o)))) {
+    toast('Could not copy. Open the bill and copy it by hand.', true);
+    return;
+  }
+  toast(`Copied ${o.buyer}'s bill. Paste it in their Telegram chat.`);
+  if (!o.billed && o.status === 'awaiting payment') updateClaimOrder(o.id, { billed: true });
+}
 
 function saleLabel(date) {
   const d = new Date(String(date) + 'T00:00:00');
@@ -1953,12 +2493,22 @@ function trackerRow(o) {
     : 0;
   const delivery = isHeld(o) ? (isMailPaid(o) ? 'holdpaid' : 'hold') : o.delivery === 'Self-Pickup' ? 'pickup' : isMailPaid(o) ? 'mailpaid' : 'mail';
   const open = trackerOpen.has(o.id);
+  const next = trackerNextStep(o);
+  const sinceBilled = o.status === 'awaiting payment' && o.billed ? billedFor(o) : null;
+  const billNote =
+    sinceBilled == null
+      ? ''
+      : isOverdue(o)
+        ? `<div class="trk-overdue" title="Billed ${agoText(sinceBilled)}; the bill asks for payment within 24 hours">Overdue · ${agoText(sinceBilled).replace(' ago', '')}</div>`
+        : `<div class="small muted">Billed ${agoText(sinceBilled)}</div>`;
+  // data-label shows the tick's name above it in the phone layout (admin.css).
   const tick = (field, on, label, disabled) =>
-    `<td class="c"><input type="checkbox" class="tick" data-tick="${field}"${on ? ' checked' : ''}${disabled ? ' disabled' : ''} aria-label="${label}"></td>`;
+    `<td class="c" data-label="${label}"><input type="checkbox" class="tick" data-tick="${field}"${on ? ' checked' : ''}${disabled ? ' disabled' : ''} aria-label="${label}"></td>`;
   return `
-    <tr class="trk-row${cancelled ? ' cancelled' : ''}${open ? ' open' : ''}" data-order="${esc(o.id)}">
+    <tr class="trk-row${cancelled ? ' cancelled' : ''}${open ? ' open' : ''}${trackerPicked.has(o.id) ? ' picked' : ''}" data-order="${esc(o.id)}">
       <td>
         <div class="trk-buyer">
+          <input type="checkbox" class="trk-pick" data-pick${trackerPicked.has(o.id) ? ' checked' : ''}${cancelled ? ' disabled' : ''} aria-label="Select ${esc(o.buyer)}'s order">
           <span class="bill-avatar">${esc((o.buyer || '?').charAt(0))}</span>
           <div><b>${esc(o.buyer)}</b>
             <span class="small muted">${user ? `<a href="https://t.me/${esc(encodeURIComponent(user))}" target="_blank" rel="noopener">@${esc(user)}</a>` : 'No username'}${
@@ -1967,7 +2517,7 @@ function trackerRow(o) {
           </div>
         </div>
       </td>
-      <td><span class="trk-sale">${esc(saleLabel(o.sale))}</span><div class="small muted">${esc(o.id)}</div></td>
+      <td><span class="trk-sale">${esc(saleLabel(o.sale))}</span><div class="small muted">${esc(o.id)}</div>${billNote}</td>
       <td class="trk-cards"><span class="small">${esc(o.items.map((i) => i.label).join(', '))}</span><div class="small muted">${o.items.length} card${o.items.length === 1 ? '' : 's'}</div></td>
       <td class="r"><b>${money(o.total)}</b>${o.fee ? `<div class="small muted">incl. ${money(o.fee)} mailing</div>` : isMailPaid(o) ? '<div class="small muted">mailing already paid</div>' : isHeld(o) ? '<div class="small muted">mailing later</div>' : ''}</td>
       <td><select class="trk-delivery" data-delivery aria-label="Delivery"${cancelled ? ' disabled' : ''}>
@@ -1976,12 +2526,20 @@ function trackerRow(o) {
         <option value="hold"${delivery === 'hold' ? ' selected' : ''}>Hold</option>
         <option value="holdpaid"${delivery === 'holdpaid' ? ' selected' : ''} title="Held for a later parcel, mailing already paid">Hold – Paid</option>
         <option value="pickup"${delivery === 'pickup' ? ' selected' : ''}>Pickup</option>
-      </select></td>
+      </select>${trackingLinkHtml(o)}</td>
       ${tick('billed', o.billed || paid, 'Billed', cancelled || paid)}
       ${tick('paid', paid, 'Paid', cancelled || packed)}
       ${tick('packed', packed, 'Packed', cancelled || !paid || shipped)}
       ${tick('shipped', shipped, delivery === 'pickup' ? 'Collected' : 'Shipped', cancelled || !packed)}
-      <td class="r"><button class="row-toggle" type="button" data-expand aria-expanded="${open}" aria-label="Show bill">${open ? 'Hide' : 'Bill'}</button></td>
+      <td class="r"><div class="trk-actions">${
+        next
+          ? `<button class="btn primary trk-next" type="button" data-next="${next.act}">${next.label}</button>`
+          : cancelled
+            ? '<button class="btn trk-next" type="button" data-restore-claim>Restore</button>'
+            : isHeld(o) && !isDone(o)
+              ? '<span class="small muted">On hold</span>'
+              : ''
+      }<button class="row-toggle" type="button" data-expand aria-expanded="${open}" aria-label="${open ? 'Hide' : 'Show'} ${esc(o.buyer)}'s bill">${open ? 'Hide' : 'Bill'}</button></div></td>
     </tr>
     ${
       open
@@ -1990,7 +2548,7 @@ function trackerRow(o) {
               <ul class="bill-items">${o.items
                 .map(
                   (i) => `<li>${i.image ? `<img src="${esc(i.image)}" alt="">` : '<i class="trk-noimg"></i>'}<span>${
-                    i.postId ? `<a href="https://t.me/${esc(String(trackerSettings && trackerSettings.claimTelegram || '').replace(/^@/, ''))}/${i.postId}" target="_blank" rel="noopener">${esc(i.label)}</a>` : esc(i.label)
+                    i.link ? `<a href="${esc(i.link)}" target="_blank" rel="noopener">${esc(i.label)}</a>` : esc(i.label)
                   }</span><b>${money(i.price)}</b>${
                     shipped || cancelled ? '' : `<button class="trk-unclaim" type="button" data-unclaim="${i.id}" title="Remove from bill and list on /leftovers" aria-label="Unclaim ${esc(i.label)}">&times;</button>`
                   }</li>`
@@ -2000,9 +2558,15 @@ function trackerRow(o) {
                 <textarea class="bill-msg" readonly rows="10">${esc(trackerMessage(o))}</textarea>
                 <div class="bill-actions">
                   <button class="btn primary" type="button" data-copy>Copy Message</button>
+                  ${o.status === 'awaiting payment' && o.billed ? '<button class="btn" type="button" data-remind>Copy Reminder</button>' : ''}
                   ${user ? `<a class="btn" href="https://t.me/${esc(encodeURIComponent(user))}" target="_blank" rel="noopener">Open Chat</a>` : ''}
                   <span class="small muted">Copying ticks Billed. &times; on a card unclaims it.</span>
                 </div>
+                ${
+                  delivery === 'pickup' || cancelled
+                    ? ''
+                    : `<div class="trk-tracking">${trackingFieldHtml(o, `trkTracking-${o.id}`)}</div>`
+                }
               </div>
             </div>
           </td></tr>`
@@ -2022,11 +2586,17 @@ function renderTracker() {
   // Headline numbers across every sale, so nothing waiting is missed.
   const live = trackerOrders.filter((o) => o.status !== 'cancelled');
   const owing = live.filter(trackerTest('pay'));
+  const overdue = owing.filter(isOverdue).length;
   const stat = (key, label, value, note) =>
     `<button class="stat stat-btn${trackerFilter === key ? ' on' : ''}" type="button" data-filter="${key}"><span>${label}</span><strong>${value}</strong>${note ? `<em>${note}</em>` : ''}</button>`;
   $('#trackerStats').innerHTML = [
     stat('bill', 'To Bill', live.filter(trackerTest('bill')).length, 'buyers'),
-    stat('pay', 'Awaiting Payment', money(owing.reduce((s, o) => s + o.total, 0)), `${owing.length} buyer${owing.length === 1 ? '' : 's'}`),
+    stat(
+      overdue ? 'overdue' : 'pay',
+      'Awaiting Payment',
+      money(owing.reduce((s, o) => s + o.total, 0)),
+      `${owing.length} buyer${owing.length === 1 ? '' : 's'}${overdue ? ` · <b class="trk-overdue-note">${overdue} overdue</b>` : ''}`
+    ),
     stat('pack', 'To Pack', live.filter(trackerTest('pack')).length, 'orders'),
     stat('ship', 'To Ship', live.filter(trackerTest('ship')).length, 'orders'),
     stat('hold', 'On Hold', live.filter(trackerTest('hold')).length, 'orders'),
@@ -2042,6 +2612,12 @@ function renderTracker() {
   if (saleTh) saleTh.dataset.dir = trackerSort === 'oldest' ? 'up' : trackerSort === 'newest' ? 'down' : '';
   // Held orders sit together per buyer, so combining them for one parcel is easy.
   if (trackerFilter === 'hold') rows.sort((a, b) => String(a.telegram || a.buyer).localeCompare(String(b.telegram || b.buyer)));
+  trackerVisible = rows;
+  // A bulk action only ever touches orders you can see.
+  const shown = new Set(rows.filter((o) => o.status !== 'cancelled').map((o) => o.id));
+  for (const id of [...trackerPicked]) if (!shown.has(id)) trackerPicked.delete(id);
+  renderTrackerBulk(shown.size);
+  saveTrackerView();
   $('#trackerBody').innerHTML = rows.length
     ? rows.map(trackerRow).join('')
     : `<tr><td colspan="10"><div class="empty">${
@@ -2049,9 +2625,76 @@ function renderTracker() {
       }</div></td></tr>`;
 }
 
+function renderTrackerBulk(selectable) {
+  const n = trackerPicked.size;
+  $('#trackerBulk').classList.toggle('hidden', n === 0);
+  $('#trackerBulkCount').textContent = `${n} selected`;
+  const picked = trackerOrders.filter((o) => trackerPicked.has(o.id));
+  for (const [act, step] of Object.entries(TRACKER_ADVANCE)) {
+    const btn = $(`#trackerBulk [data-bulk="${act}"]`);
+    const count = picked.filter((o) => o.status === step.from).length;
+    btn.disabled = trackerBusy || count === 0;
+    btn.textContent = `${{ paid: 'Mark Paid', packed: 'Mark Packed', shipped: 'Mark Shipped' }[act]}${count ? ` (${count})` : ''}`;
+  }
+  const all = $('#trackerAll');
+  all.checked = selectable > 0 && n === selectable;
+  all.indeterminate = n > 0 && n < selectable;
+  all.disabled = selectable === 0;
+}
+
+/** Moves every selected order that's at the right step forward, one request each. */
+async function runTrackerBulk(act) {
+  const step = TRACKER_ADVANCE[act];
+  const targets = trackerOrders.filter((o) => trackerPicked.has(o.id) && o.status === step.from);
+  if (!targets.length) return;
+  const skipped = trackerPicked.size - targets.length;
+  if (
+    targets.length > 1 &&
+    !confirm(
+      `Mark ${targets.length} orders as ${step.done}?` +
+        (skipped ? `\n\n${skipped} selected order${skipped === 1 ? ' is' : 's are'} at a different step and will be left alone.` : '')
+    )
+  )
+    return;
+  trackerBusy = true;
+  renderTrackerBulk(trackerPicked.size);
+  let done = 0;
+  const failed = [];
+  for (const o of targets) {
+    try {
+      const updated = await api(`/api/admin/claim-orders/${encodeURIComponent(o.id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(step.patch),
+      });
+      trackerOrders = trackerOrders.map((x) => (x.id === o.id ? updated : x));
+      trackerPicked.delete(o.id);
+      done++;
+    } catch (err) {
+      failed.push(`${o.buyer}: ${err.message}`);
+    }
+  }
+  trackerBusy = false;
+  renderTracker();
+  if (failed.length) toast(`${done} marked ${step.done}. ${failed.length} failed: ${failed[0]}`, true);
+  else toast(`${done} order${done === 1 ? '' : 's'} marked ${step.done}`);
+}
+
+/** The orders on screen as plain text, e.g. a packing list for To Pack. */
+function trackerListText() {
+  const label = (TRACKER_FILTERS.find((f) => f[0] === trackerFilter) || TRACKER_FILTERS[0])[1];
+  const lines = trackerVisible.map((o) => {
+    const who = o.telegram ? `${o.buyer} (${o.telegram})` : o.buyer;
+    const delivery = isHeld(o) ? 'hold' : o.delivery === 'Self-Pickup' ? 'pickup' : 'mail';
+    return `• ${who} · ${saleLabel(o.sale)} · ${o.id} · ${delivery} · ${money(o.total)}\n   ${o.items.map((i) => i.label).join('\n   ')}`;
+  });
+  const cards = trackerVisible.reduce((n, o) => n + o.items.length, 0);
+  return `${label} · ${trackerVisible.length} order${trackerVisible.length === 1 ? '' : 's'}, ${cards} card${cards === 1 ? '' : 's'}\n\n${lines.join('\n\n')}`;
+}
+
 async function loadClaimTracker() {
   try {
     const [list, settings] = await Promise.all([api('/api/admin/claim-orders'), api('/api/admin/settings')]);
+    trackerLoadedAt = Date.now();
     trackerOrders = list;
     trackerSettings = settings;
     const current = $('#trackerSale').value;
@@ -2101,6 +2744,12 @@ $('#trackerBody').addEventListener('change', (e) => {
   const row = e.target.closest('[data-order]');
   if (!row) return;
   const id = row.dataset.order;
+  if (e.target.matches('[data-pick]')) {
+    e.target.checked ? trackerPicked.add(id) : trackerPicked.delete(id);
+    row.classList.toggle('picked', e.target.checked);
+    renderTrackerBulk(trackerVisible.filter((o) => o.status !== 'cancelled').length);
+    return;
+  }
   if (e.target.matches('[data-delivery]')) return updateClaimOrder(id, { delivery: e.target.value });
   const tick = e.target.dataset.tick;
   if (!tick) return;
@@ -2111,7 +2760,28 @@ $('#trackerBody').addEventListener('change', (e) => {
     shipped: on ? 'mailed' : 'packed',
   }[tick];
   if (tick === 'billed') return updateClaimOrder(id, { billed: on });
+  if (status === 'mailed') return markClaimMailed(id);
   updateClaimOrder(id, status === 'paid' && on ? { status, billed: true } : { status });
+});
+
+/** Marks a claim order shipped, asking for the tracking number first when it's mailed. */
+async function markClaimMailed(id) {
+  const o = trackerOrders.find((x) => x.id === id);
+  if (!o) return null;
+  if (o.delivery === 'Self-Pickup') return updateClaimOrder(id, { status: 'mailed' });
+  const trackingNumber = await askMailed(o);
+  if (trackingNumber === null) {
+    renderTracker(); // closed: leave it unshipped
+    return null;
+  }
+  return updateClaimOrder(id, trackingNumber ? { status: 'mailed', trackingNumber } : { status: 'mailed' });
+}
+
+$('#trackerBody').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || !e.target.matches('[data-tracking]')) return;
+  e.preventDefault();
+  const save = e.target.closest('.tracking-row').querySelector('[data-save-tracking]');
+  if (save) save.click();
 });
 
 $('#trackerBody').addEventListener('click', async (e) => {
@@ -2150,24 +2820,90 @@ $('#trackerBody').addEventListener('click', async (e) => {
     }
     return;
   }
-  if (e.target.closest('[data-copy]')) {
-    const box = e.target.closest('.trk-detail').querySelector('.bill-msg');
-    try {
-      await navigator.clipboard.writeText(box.value);
-    } catch {
-      box.select();
-      document.execCommand('copy');
-    }
-    const o = trackerOrders.find((x) => x.id === id);
-    toast(`Copied ${o ? o.buyer + "'s" : 'the'} bill`);
-    if (o && !o.billed && o.status === 'awaiting payment') updateClaimOrder(id, { billed: true });
+  const o = trackerOrders.find((x) => x.id === id);
+  if (!o) return;
+  const nextBtn = e.target.closest('[data-next]');
+  if (nextBtn) {
+    const act = nextBtn.dataset.next;
+    if (act === 'copy') return copyTrackerBill(o);
+    const step = TRACKER_ADVANCE[act];
+    if (!step || o.status !== step.from) return;
+    nextBtn.disabled = true;
+    const updated = act === 'shipped' ? await markClaimMailed(id) : await updateClaimOrder(id, step.patch);
+    if (updated) toast(`${o.buyer}'s order marked ${step.done}`);
+    return;
   }
+  const saveTracking = e.target.closest('[data-save-tracking]');
+  if (saveTracking) {
+    const input = saveTracking.closest('.tracking-row').querySelector('[data-tracking]');
+    saveTracking.disabled = true;
+    const updated = await updateClaimOrder(id, { trackingNumber: input.value.trim() });
+    if (updated) toast(updated.trackingNumber ? `Tracking number saved for ${o.buyer}` : 'Tracking number removed');
+    return;
+  }
+  if (e.target.closest('[data-restore-claim]')) return openRestore(o.id);
+  if (e.target.closest('[data-copy]')) return copyTrackerBill(o);
+  if (e.target.closest('[data-remind]')) {
+    if (await copyToClipboard(trackerReminder(o))) toast(`Copied a payment reminder for ${o.buyer}`);
+    else toast('Could not copy the reminder.', true);
+  }
+});
+
+$('#trackerAll').onchange = (e) => {
+  for (const o of trackerVisible) {
+    if (o.status === 'cancelled') continue;
+    e.target.checked ? trackerPicked.add(o.id) : trackerPicked.delete(o.id);
+  }
+  renderTracker();
+};
+
+$('#trackerBulk').onclick = (e) => {
+  const b = e.target.closest('[data-bulk]');
+  if (!b || b.disabled) return;
+  const act = b.dataset.bulk;
+  if (act === 'clear') {
+    trackerPicked.clear();
+    return renderTracker();
+  }
+  if (act === 'all') {
+    trackerVisible.filter((o) => o.status !== 'cancelled').forEach((o) => trackerPicked.add(o.id));
+    return renderTracker();
+  }
+  runTrackerBulk(act);
+};
+
+$('#trackerCopyList').onclick = async () => {
+  if (!trackerVisible.length) return toast('Nothing to copy in this view.', true);
+  if (await copyToClipboard(trackerListText())) toast(`Copied ${trackerVisible.length} order${trackerVisible.length === 1 ? '' : 's'} as a list`);
+  else toast('Could not copy the list.', true);
+};
+
+const claimTabActive = () => $('#claimLeftovers').classList.contains('active');
+
+// "/" jumps to the search box on the Claim Sales page; Escape clears it.
+document.addEventListener('keydown', (e) => {
+  if (!claimTabActive() || e.ctrlKey || e.metaKey || e.altKey) return;
+  const typing = e.target.closest && e.target.closest('input, textarea, select, [contenteditable="true"]');
+  if (e.key === '/' && !typing && !document.querySelector('.modal-bg.show')) {
+    e.preventDefault();
+    $('#trackerSearch').focus();
+  } else if (e.key === 'Escape' && e.target === $('#trackerSearch') && e.target.value) {
+    e.target.value = '';
+    renderTracker();
+  }
+});
+
+// Coming back to the tab (e.g. after sending bills in Telegram) picks up new claims and
+// payments, unless a bulk action is still running.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !claimTabActive() || trackerBusy) return;
+  if (Date.now() - trackerLoadedAt > 60 * 1000) loadClaimTracker();
 });
 
 /* -------------------------------------------------- claim sale leftovers --- */
 
 let claimListings = [];
-let claimMeta = { channel: '', date: '' };
+let claimMeta = { channel: '', date: '', listing: true };
 
 const ON_SITE = {
   listed: '<span class="status status-live">Listed</span>',
@@ -2177,22 +2913,66 @@ const ON_SITE = {
   unclaimed: '<span class="status status-live">Listed (unclaimed)</span>',
 };
 
+/** The "On the site" cell: where the card is, plus what a late claim did to it. */
+function claimOnSiteHtml(l) {
+  const buyer = esc(l.buyer || 'a buyer');
+  if (l.onSite === 'pulled' && l.lateClaim === 'sold') {
+    return `<span class="status status-sold">Sold on the site</span>
+      <div class="small claim-conflict">&#9888; Claimed by ${buyer} but already sold on the site — sort it out with them.</div>`;
+  }
+  if (l.onSite === 'pulled') {
+    const what =
+      l.action === 'pulled-billed'
+        ? `Pulled from the site · billed to ${buyer}`
+        : l.action === 'billed'
+          ? `Already off the site · billed to ${buyer}`
+          : l.billed
+            ? `Claimed late · on ${l.status === 'claimed' ? buyer + "'s" : 'a'} bill`
+            : // Billed when it was pulled; that bill has since been removed. Nothing re-bills it.
+              "Claimed late, but it's on nobody's bill now (the bill was removed). Re-list it from Products if it's still for sale.";
+    return `${ON_SITE.pulled}<div class="small muted claim-note">${what}</div>`;
+  }
+  const base = l.onSite
+    ? ON_SITE[l.onSite] || esc(l.onSite)
+    : l.status !== 'leftover'
+      ? '<span class="small muted">—</span>'
+      : claimMeta.listing === false
+        ? '<span class="small muted">Not listed: automatic listing is off in Settings. Tick it to list it now.</span>'
+        : '<span class="small muted">Lists automatically 2 hours after posting</span>';
+  if (l.action === 'billed') return `${base}<div class="small muted claim-note">Added to ${buyer}'s bill</div>`;
+  // Comments still say claimed, but the seller took the card off this buyer's bill by hand
+  // (or, for an old row, the claim came before it was listed): deliberately not re-billed.
+  if (l.status === 'claimed' && !l.billed && ['unclaimed', 'expired'].includes(l.onSite)) {
+    return `${base}<div class="small muted claim-note">Not billed: you took this card off ${buyer}'s bill.</div>`;
+  }
+  return base;
+}
+
+/** A conflict or other late claim worth keeping in view (the table scrolls sideways on a phone). */
+function claimLateLine(l) {
+  const buyer = esc(l.buyer || 'a buyer');
+  const name = `<b>${esc(l.parsed.name)}</b>`;
+  if (l.onSite === 'pulled' && l.lateClaim === 'sold') {
+    return `&#9888; ${name}: claimed by ${buyer} but already sold on the site. Sort it out with them.`;
+  }
+  if (l.action === 'pulled-billed') return `${name}: pulled from the site and billed to ${buyer}.`;
+  if (l.action === 'billed' && l.onSite === 'pulled') return `${name}: already off the site, billed to ${buyer}.`;
+  return '';
+}
+
 function claimRowHtml(l, i) {
   const canList = l.status === 'leftover' && !l.onSite;
   const outcome =
     l.status === 'claimed'
       ? `<span class="status status-sold">Claimed</span>${l.price != null ? ` <b>${money(l.price)}</b>` : ''}`
       : '<span class="status status-live">Leftover</span>';
-  const onSite = l.onSite
-    ? ON_SITE[l.onSite] || esc(l.onSite)
-    : l.status === 'leftover'
-      ? '<span class="small muted">Lists automatically 2 hours after posting</span>'
-      : '<span class="small muted">—</span>';
+  const onSite = claimOnSiteHtml(l);
   return `
     <tr>
       <td>${canList ? `<input type="checkbox" data-claim-pick="${i}" checked style="width:auto;min-height:0" aria-label="List ${esc(l.parsed.name)}">` : ''}</td>
-      <td><b>${esc(l.parsed.name)}</b><div class="small muted">${esc(l.parsed.set)}${l.parsed.number ? ' &middot; #' + esc(l.parsed.number) : ''}${l.parsed.variant !== 'Normal' ? ' &middot; ' + esc(l.parsed.variant) : ''}</div></td>
-      <td class="small muted">${esc(l.caption)}</td>
+      <td><b>${esc(l.parsed.name)}</b><div class="small muted">${esc(l.parsed.set)}${l.parsed.number ? ' &middot; #' + esc(l.parsed.number) : ''}${l.parsed.variant !== 'Normal' ? ' &middot; ' + esc(l.parsed.variant) : ''}</div>
+        <div class="claim-onsite-narrow">${l.status === 'claimed' ? `<span class="status status-sold">Claimed</span> ` : ''}${onSite}</div></td>
+      <td class="small muted claim-caption">${esc(l.caption)}</td>
       <td>${money(l.parsed.price)}</td>
       <td>${outcome}<div class="small muted" style="margin-top:4px">${esc(l.reason)}</div></td>
       <td>${onSite}</td>
@@ -2210,6 +2990,15 @@ function renderClaimResults() {
     ? `${claimListings.length} cards posted · ${claimed} claimed · ${leftover} leftover`
     : 'No card posts found that day';
   $('#claimSubtext').textContent = `${claimMeta.channel} on ${claimMeta.date}`;
+  // Late claims stay listed above the table until the next scan, so a conflict isn't only
+  // in a toast or a column that's off-screen on a phone.
+  const lateLines = claimListings.map(claimLateLine).filter(Boolean);
+  const lateBox = $('#claimLateNotice');
+  lateBox.classList.toggle('hidden', !lateLines.length);
+  lateBox.classList.toggle('error', claimListings.some((l) => l.onSite === 'pulled' && l.lateClaim === 'sold'));
+  lateBox.innerHTML = lateLines.length
+    ? `<b>Claimed on Telegram after going on the site</b><ul class="claim-late-list">${lateLines.map((x) => `<li>${x}</li>`).join('')}</ul>`
+    : '';
   $('#claimBody').innerHTML = claimListings.length
     ? claimListings.map(claimRowHtml).join('')
     : '<tr><td colspan="7" class="muted">Nothing to show. Check the date and the Claim Sale Channel in Settings.</td></tr>';
@@ -2226,9 +3015,21 @@ $('#claimScan').onclick = async () => {
   try {
     const res = await api('/api/admin/claim-sales/scan', { method: 'POST', body: JSON.stringify({ date }) });
     claimListings = res.listings;
-    claimMeta = { channel: res.channel, date: res.date };
+    claimMeta = { channel: res.channel, date: res.date, listing: res.listing !== false };
     renderClaimResults();
-    loadClaimTracker(); // the scan adds any missing claims to orders
+    loadClaimTracker(); // the scan adds any missing claims (and late claims) to orders
+    // Cards claimed on Telegram after they went on the site, handled by this scan.
+    const late = res.lateClaims || [];
+    if (late.length) {
+      const pulled = late.filter((x) => x.action === 'pulled-billed').length;
+      const billed = late.filter((x) => x.action === 'billed').length;
+      const conflicts = late.filter((x) => x.action === 'conflict-sold').length;
+      const parts = [];
+      if (pulled) parts.push(`${pulled} pulled from the site and billed`);
+      if (billed) parts.push(`${billed} already off the site, billed`);
+      if (conflicts) parts.push(`${conflicts} already sold on the site (not billed, see the list above the table)`);
+      toast(`Late claims: ${parts.join(' · ')}`, conflicts > 0, 7000);
+    }
   } catch (err) {
     toast(err.message, true);
   } finally {
@@ -2264,6 +3065,19 @@ $('#claimImport').onclick = async () => {
   }
 };
 
+/** What one Telegram check did, in words; only the things that happened. */
+function claimRunParts(r) {
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const parts = [];
+  if (r.claimed) parts.push(`added ${plural(r.claimed, 'new claim')} to bills`);
+  if (r.pulled) {
+    parts.push(`handled ${plural(r.pulled, 'late claim')}${r.conflicts ? ` (${r.conflicts} already sold on the site)` : ''}`);
+  }
+  if (r.listed) parts.push(`listed ${plural(r.listed, 'leftover')}`);
+  if (r.expired) parts.push(`took down ${plural(r.expired, 'leftover')} after a week`);
+  return parts.length ? parts.join(', ') : 'nothing new';
+}
+
 async function loadClaimStatus() {
   const box = $('#claimStatus');
   try {
@@ -2276,12 +3090,29 @@ async function loadClaimStatus() {
     } else if (!r) {
       box.className = 'notice';
       box.textContent = 'Waiting for the first automatic check (runs a couple of minutes after the server starts).';
+    } else if (!r.ok && r.skipped) {
+      box.className = 'notice';
+      box.innerHTML = `<b>Last check skipped</b> (${esc(when)}): ${esc(r.error)}`;
     } else if (!r.ok) {
       box.className = 'notice error';
       box.innerHTML = `<b>Last check failed</b> (${esc(when)}): ${esc(r.error)}${/session|auth|AUTH_KEY|invalidated/i.test(r.error) ? '<br>The userbot needs logging in again: run <code>npm run telegram-userbot-login-qr</code> and update <code>TELEGRAM_USERBOT_SESSION</code> on Railway.' : ''}`;
     } else {
       box.className = 'notice';
-      box.innerHTML = `<b>Working.</b> Last checked ${esc(when)}: read ${r.postsSeen} card posts from the last week, listed ${r.listed}, skipped ${r.claimed} claimed${r.pulled ? `, pulled ${r.pulled}` : ''}${r.expired ? `, took down ${r.expired}` : ''}.`;
+      box.innerHTML = `<b>Working.</b> Last checked ${esc(when)}: read ${r.postsSeen} card posts from the last week; ${claimRunParts(r)}.${r.deferred ? ` ${r.deferred} more post${r.deferred === 1 ? '' : 's'} will be re-checked on the next run.` : ''}`;
+    }
+    if (s.userbotConfigured && s.enabled === false) {
+      // Switched off on purpose in Settings: only listing stops, so say so plainly.
+      box.insertAdjacentHTML(
+        'beforeend',
+        '<div style="margin-top:6px"><b>Listing leftovers is off</b> in <a href="#" data-goto="settings">Settings</a>: unclaimed cards aren\'t put on /leftovers. Claimed cards are still added to bills, and cards claimed after they were listed are still taken down and billed.</div>'
+      );
+      const link = box.querySelector('[data-goto]');
+      if (link) {
+        link.onclick = (e) => {
+          e.preventDefault();
+          $('[data-admin-tab="settings"]').click();
+        };
+      }
     }
   } catch (err) {
     box.className = 'notice error';
@@ -2295,13 +3126,15 @@ $('#claimRunNow').onclick = async () => {
   button.textContent = 'Checking…';
   try {
     const res = await api('/api/admin/claim-sales/run', { method: 'POST', body: '{}' });
+    const did = claimRunParts(res);
     toast(
-      res.listed || res.pulled || res.expired
-        ? `Listed ${res.listed}, pulled ${res.pulled} (claimed late), expired ${res.expired}`
-        : 'Up to date: nothing new to list'
+      did === 'nothing new' ? 'Up to date: nothing new' : did.charAt(0).toUpperCase() + did.slice(1),
+      Boolean(res.conflicts),
+      res.pulled ? 7000 : 0
     );
   } catch (err) {
-    toast(err.message, true);
+    // 409: a check is already running. Not an error.
+    toast(err.message, err.status !== 409);
   } finally {
     loadClaimStatus();
     loadClaimTracker();
@@ -2332,7 +3165,8 @@ $$('[data-admin-tab]').forEach((b) => {
     if (b.dataset.adminTab === 'analytics') loadAnalytics();
     if (b.dataset.adminTab === 'tradeShows') loadTradeShows();
     if (b.dataset.adminTab === 'promoCodes') loadPromoCodes();
-    if (b.dataset.adminTab === 'settings') loadSettings();
+    // Unsaved edits survive a trip to another tab; only reload when there are none.
+    if (b.dataset.adminTab === 'settings' && !settingsDirty) loadSettings();
     if (b.dataset.adminTab === 'dashboard') loadStats();
   };
 });
