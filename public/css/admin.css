@@ -667,3 +667,26 @@ body.has-save-bar .admin-main{padding-bottom:110px}
 .stat strong,.todo-card strong,.login-card h1{font-family:var(--display);font-weight:600;letter-spacing:0}
 .admin-top h1{font-size:27px}
 .stat strong,.todo-card strong{font-weight:600}
+
+/* ---------- Claim Sales → Holding: one row per buyer ---------- */
+tr.trk-group>td{padding:0;background:var(--surface)}
+tr.trk-group.open>td,tr.trk-group.picked>td{background:var(--brand-soft)}
+tr.trk-group+tr.trk-row td{border-top:0}
+.hold-group{display:flex;align-items:center;gap:12px;padding:12px 16px}
+.hold-group>.trk-pick{flex-shrink:0}
+.hold-main{flex:1;min-width:0;display:grid;grid-template-columns:minmax(140px,1fr) minmax(0,1.5fr) minmax(0,250px) 84px 60px;align-items:center;gap:14px;padding:0;border:0;background:none;text-align:left;cursor:pointer}
+.hold-who,.hold-facts{display:flex;flex-direction:column;min-width:0}
+.hold-who b,.hold-who span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hold-facts span{white-space:normal}
+.hold-tags{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.hold-total{font-family:var(--display);font-weight:600;font-size:15px;font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+.hold-main .row-toggle{display:inline-flex;align-items:center}
+@media (max-width:860px){
+  .hold-group{align-items:flex-start;padding:12px}
+  .hold-main{grid-template-columns:minmax(0,1fr) auto;gap:6px 10px}
+  .hold-who{grid-column:1}
+  .hold-total{grid-column:2;grid-row:1;text-align:right}
+  .hold-facts{grid-column:1/-1}
+  .hold-tags{grid-column:1/-1;justify-content:flex-start}
+  .hold-main .row-toggle{grid-column:1/-1;justify-content:center;height:36px}
+}
