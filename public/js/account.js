@@ -35,6 +35,7 @@ const ICONS = {
   image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>',
   help: '<circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
   chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-5A8 8 0 1 1 21 12z"/>',
+  pin: '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/>',
   gift: '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"/>',
 };
 const icon = (name, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
@@ -382,39 +383,29 @@ function creditPanel() {
 function deliveryPanel() {
   const d = state.claimDelivery;
   const events = (d && d.events) || [];
-  // Nothing to choose: no unpaid bills and no show coming up.
-  if (!d || (!d.orderIds.length && !events.length)) return '';
-  const pickup = d.choice === 'pickup';
-  const n = d.orderIds.length;
-  const sub = n
-    ? `For your ${plural(n, 'unpaid claim bill')} and new claims. You can change this until you pay.`
-    : 'For your claims from our claim sales. Choose before you\'re billed, or any time until you pay.';
-  const opt = (value, on, title, price, note, disabled = false) => `
-    <label class="dlv-opt${on ? ' on' : ''}${disabled ? ' off' : ''}">
-      <input type="radio" name="claimDelivery" value="${value}"${on ? ' checked' : ''}${disabled ? ' disabled' : ''}>
-      <span><b>${title}</b><em>${price}</em><small>${note}</small></span>
-    </label>`;
-  const eventOptions = events
-    .map((e) => `<option value="${esc(e.id)}"${e.id === d.eventId ? ' selected' : ''}>${esc(e.label)}</option>`)
-    .join('');
-  const now = pickup && d.eventLabel
-    ? `<p class="dlv-now">${icon('checkCircle', 'i-sm')}<span>Collecting at <b>${esc(d.eventLabel)}</b></span></p>`
+  // Only while a show is coming up.
+  if (!d || !events.length) return '';
+  const collecting = d.choice === 'pickup' && d.eventId;
+  const options =
+    (collecting ? '' : '<option value="">Choose a show</option>') +
+    events.map((e) => `<option value="${esc(e.id)}"${e.id === d.eventId ? ' selected' : ''}>${esc(e.label)}</option>`).join('');
+  const now = collecting
+    ? `<p class="dlv-now">${icon('checkCircle', 'i-sm')}<span>You're collecting at <b>${esc(d.eventLabel)}</b></span></p>`
     : '';
   return `
     <section class="panel dlv-panel" id="deliveryPanel">
-      <div class="panel-head"><div><h3>Mail or Self-Collect?</h3><p>${sub}</p></div><span class="kpi-ico">${icon('truck')}</span></div>
+      <div class="panel-head"><div><h3>Self-Collect at a Show?</h3><p>Free. Pick the show and your claims will be waiting at our table. You can change this until you pay.</p></div><span class="kpi-ico">${icon('pin')}</span></div>
       <div class="panel-body">
         ${now}
-        <div class="dlv-opts" role="radiogroup" aria-label="Delivery">
-          ${opt('mail', !pickup, 'Mail to me', `${money(d.mailing)}`, 'SingPost tracked mail, one fee for all your claims')}
-          ${opt('pickup', pickup, 'Self-Collect', 'Free', events.length ? 'At one of our events' : 'No events coming up right now', !events.length)}
-        </div>
-        <div class="dlv-event${pickup ? '' : ' hidden'}" id="dlvEventWrap">
-          <label for="dlvEvent">Collect at</label>
-          <select id="dlvEvent">${events.length > 1 && !d.eventId ? '<option value="">Choose an event</option>' : ''}${eventOptions}</select>
+        <div class="dlv-event">
+          <label for="dlvEvent">${collecting ? 'Change show' : 'Collect at'}</label>
+          <select id="dlvEvent">${options}</select>
         </div>
         ${d.heldIds.length ? `<p class="dlv-note">${plural(d.heldIds.length, 'bill')} on hold stay${d.heldIds.length === 1 ? 's' : ''} as agreed. Message ${contactLink()} to change ${d.heldIds.length === 1 ? 'it' : 'them'}.</p>` : ''}
-        <div class="dlv-actions"><button type="button" class="btn btn-primary" id="dlvSave">Save Choice</button></div>
+        <div class="dlv-actions">
+          ${collecting ? '<button type="button" class="link dlv-cancel" id="dlvCancel">Cancel self-collect</button>' : ''}
+          <button type="button" class="btn btn-primary" id="dlvSave">${collecting ? 'Save' : 'Self-Collect'}</button>
+        </div>
       </div>
     </section>`;
 }
@@ -866,7 +857,11 @@ function bindShell() {
       return;
     }
     if (e.target.closest('#dlvSave')) {
-      saveClaimDelivery(e.target.closest('#dlvSave'));
+      saveClaimDelivery(e.target.closest('#dlvSave'), 'pickup');
+      return;
+    }
+    if (e.target.closest('#dlvCancel')) {
+      saveClaimDelivery(e.target.closest('#dlvCancel'), 'mail');
       return;
     }
     const jump = e.target.closest('[data-open-order]');
@@ -875,13 +870,6 @@ function bindShell() {
       await api('/api/customer/logout', { method: 'POST', body: '{}' }).catch(() => {});
       location.href = '/account';
     }
-  });
-
-  app.addEventListener('change', (e) => {
-    if (e.target.name !== 'claimDelivery') return;
-    const pickup = e.target.value === 'pickup';
-    $('#dlvEventWrap').classList.toggle('hidden', !pickup);
-    document.querySelectorAll('.dlv-opt').forEach((l) => l.classList.toggle('on', l.querySelector('input').checked));
   });
 
   // Search re-renders only the grid so the input keeps focus while typing.
@@ -895,11 +883,10 @@ function bindShell() {
   });
 }
 
-async function saveClaimDelivery(button) {
-  const choice = (document.querySelector('input[name="claimDelivery"]:checked') || {}).value;
+async function saveClaimDelivery(button, choice) {
   const eventId = choice === 'pickup' ? $('#dlvEvent').value : '';
   if (choice === 'pickup' && !eventId) {
-    toast('Choose the event you\'ll collect at.');
+    toast('Choose the show you\'ll collect at.');
     $('#dlvEvent').focus();
     return;
   }
@@ -909,7 +896,7 @@ async function saveClaimDelivery(button) {
     state.claimDelivery = res;
     state.orders = await api('/api/customer/orders').catch(() => state.orders);
     render();
-    toast(res.changed ? (choice === 'pickup' ? 'Saved. See you at the event!' : 'Saved. Your claims will be mailed.') : 'No change. That was already your choice.');
+    toast(res.changed ? (choice === 'pickup' ? 'Saved. See you at the show!' : 'Self-collect cancelled.') : 'No change. That was already your choice.');
   } catch (err) {
     toast(err.message);
     button.disabled = false;

@@ -492,20 +492,11 @@ img{display:block;max-width:100%}
 .dlv-panel{margin-bottom:20px}
 .dlv-panel .panel-head .kpi-ico{color:var(--brand-ink)}
 .dlv-now{display:flex;align-items:flex-start;gap:8px;margin:0 0 14px;padding:10px 12px;border-radius:var(--radius);background:var(--green-soft);color:var(--green-ink);font-size:13.5px}
-.dlv-opts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.dlv-opt{position:relative;display:block;padding:12px 14px;border:1.5px solid var(--border);border-radius:var(--radius-lg);background:var(--surface);cursor:pointer;transition:border-color .15s,background .15s}
-.dlv-opt input{position:absolute;opacity:0;pointer-events:none}
-.dlv-opt span{display:grid;grid-template-columns:1fr auto;gap:2px 8px}
-.dlv-opt b{font-size:14.5px;font-weight:700}
-.dlv-opt em{font-style:normal;font-weight:700;color:var(--brand-ink)}
-.dlv-opt small{grid-column:1/-1;color:var(--text-3);font-size:12.5px;line-height:1.35}
-.dlv-opt.on{border-color:var(--brand);background:var(--brand-soft)}
-.dlv-opt:has(input:focus-visible){outline:2px solid var(--brand);outline-offset:2px}
-.dlv-opt.off{opacity:.55;cursor:not-allowed}
-.dlv-event{margin-top:14px;display:grid;gap:6px;min-width:0}
+.dlv-event{display:grid;gap:6px;min-width:0}
 .dlv-event label{font-size:13px;font-weight:600;color:var(--text-2)}
 .dlv-event select{height:42px;padding:0 12px;border:1px solid var(--border-field);border-radius:var(--radius);background:var(--surface);font:inherit;color:var(--text);width:100%;min-width:0;text-overflow:ellipsis}
 .dlv-now svg{flex:none;margin-top:2px}
 .dlv-note{margin:12px 0 0;font-size:12.5px;color:var(--text-3)}
-.dlv-actions{margin-top:14px;display:flex;justify-content:flex-end}
-@media (max-width:520px){.dlv-opts{grid-template-columns:1fr}.dlv-actions .btn{width:100%}}
+.dlv-actions{margin-top:14px;display:flex;justify-content:flex-end;align-items:center;gap:16px}
+.dlv-cancel{background:none;border:0;padding:0;font:inherit;font-size:13.5px;color:var(--text-3);text-decoration:underline;cursor:pointer}
+@media (max-width:520px){.dlv-actions{flex-direction:column-reverse;align-items:stretch}.dlv-actions .btn{width:100%}}
