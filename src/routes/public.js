@@ -4,7 +4,11 @@ const express = require('express');
 const crypto = require('crypto');
 const rateLimit = require('express-rate-limit');
 
-const { db, getSettings } = require('../db');
+const fs = require('fs');
+const path = require('path');
+const { db, getSettings, DATA_DIR } = require('../db');
+const ptcg = require('../pokemontcg');
+const searchMisses = require('../searchMisses');
 const telegram = require('../telegram');
 const referrals = require('../referrals');
 const orders = require('../orders');
@@ -121,6 +125,89 @@ const lookupLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many lookups. Please try again shortly.' },
+});
+
+// Searches that found nothing: one shopper typing away stays far under this.
+const searchMissLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 40,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many requests.' },
+});
+
+router.post('/search-miss', searchMissLimiter, (req, res) => {
+  const q = req.body && typeof req.body.q === 'string' ? req.body.q : '';
+  searchMisses.record(q);
+  res.status(204).end();
+});
+
+/* ------------------------------------------------------- set checklist --- */
+
+// Every card in a set, for the storefront's set checklist, from the Pokémon TCG API
+// (the same lookup Admin → Add by Set uses). Only sets we have stock from can be asked
+// for, and each list is kept on disk for 30 days (printed sets don't change), so the
+// API's daily quota is never at risk.
+const SET_ID = /^[a-z0-9.-]{1,24}$/;
+const CHECKLIST_DIR = path.join(DATA_DIR, 'set-lists');
+const CHECKLIST_TTL = 30 * 24 * 60 * 60 * 1000;
+const listStockedSetRefs = db.prepare(
+  "SELECT DISTINCT set_symbol, image FROM products WHERE status = 'live' AND qty > 0"
+);
+let stockedAt = 0;
+let stockedSets = new Set();
+function stockedSetIds() {
+  if (Date.now() - stockedAt > 60 * 1000) {
+    stockedSets = new Set();
+    for (const r of listStockedSetRefs.all()) {
+      const m =
+        /^https:\/\/images\.pokemontcg\.io\/([a-z0-9.-]+)\/symbol\.png$/.exec(r.set_symbol || '') ||
+        /^https:\/\/images\.pokemontcg\.io\/([a-z0-9.-]+)\/[^/]+\.png$/.exec(r.image || '');
+      if (m) stockedSets.add(m[1]);
+    }
+    stockedAt = Date.now();
+  }
+  return stockedSets;
+}
+
+const checklistJobs = new Map();
+async function checklistFor(setId) {
+  const file = path.join(CHECKLIST_DIR, `${setId}.json`);
+  try {
+    const st = await fs.promises.stat(file);
+    if (Date.now() - st.mtimeMs < CHECKLIST_TTL) return JSON.parse(await fs.promises.readFile(file, 'utf8'));
+  } catch { /* not saved yet */ }
+  if (checklistJobs.has(setId)) return checklistJobs.get(setId);
+  const job = (async () => {
+    const cards = (await ptcg.listSetCards(setId)).map((c) => ({
+      number: c.number,
+      name: c.name,
+      rarity: c.rarity,
+      image: c.image,
+    }));
+    if (!cards.length) throw new Error('empty set');
+    try {
+      await fs.promises.mkdir(CHECKLIST_DIR, { recursive: true });
+      await fs.promises.writeFile(file, JSON.stringify(cards));
+    } catch (err) {
+      console.warn('  ! Could not save set checklist', setId, err.message);
+    }
+    return cards;
+  })().finally(() => checklistJobs.delete(setId));
+  checklistJobs.set(setId, job);
+  return job;
+}
+
+router.get('/sets/:id/checklist', async (req, res) => {
+  const id = String(req.params.id || '');
+  if (!SET_ID.test(id) || !stockedSetIds().has(id)) return res.status(404).json({ error: 'No checklist for that set.' });
+  try {
+    const cards = await checklistFor(id);
+    res.set('Cache-Control', 'public, max-age=3600').json({ setId: id, cards });
+  } catch (err) {
+    console.warn('Set checklist failed for', id, err.message);
+    res.status(502).json({ error: "We couldn't load this set's checklist right now." });
+  }
 });
 
 // Promo codes are short, readable words, and the validate endpoint says whether a code

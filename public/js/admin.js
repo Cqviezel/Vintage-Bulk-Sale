@@ -269,10 +269,32 @@ function renderAnalytics(data) {
     : '<div class="empty">No orders in this range.</div>';
 }
 
+/** "Searched But Not Found": storefront searches that matched no card, most common first. */
+async function loadSearchMisses() {
+  const body = $('#anSearchMisses');
+  try {
+    const { misses } = await api(`/api/admin/search-misses?days=${analyticsDays}`);
+    body.innerHTML = misses.length
+      ? misses
+          .map(
+            (m) => `<tr>
+      <td><b>${esc(m.query)}</b></td>
+      <td>${m.searches}</td>
+      <td class="small muted">${esc(m.lastDay)}</td>
+    </tr>`
+          )
+          .join('')
+      : '<tr><td colspan="3" class="muted">No empty searches in this range. Shoppers are finding what they look for.</td></tr>';
+  } catch (err) {
+    body.innerHTML = `<tr><td colspan="3" class="muted">${esc(err.message)}</td></tr>`;
+  }
+}
+
 async function loadAnalytics() {
   try {
     const data = await api(`/api/admin/analytics?days=${analyticsDays}`);
     renderAnalytics(data);
+    loadSearchMisses();
   } catch (err) {
     toast(err.message, true);
   }

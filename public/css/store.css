@@ -1042,3 +1042,73 @@ body[data-store="leftovers"] #newSection,body[data-store="leftovers"] #leftovers
 .sk-rail{pointer-events:none}
 .sk-rail .new-card-img{border:0;box-shadow:none}
 .sk-rail .tag{width:34px;visibility:hidden}
+
+/* ---------- search suggestions: matches on the other page ---------- */
+a.sg-other{text-decoration:none;background:linear-gradient(120deg,#fff6ec,#fff1f7)}
+a.sg-other:hover,a.sg-other[aria-selected="true"]{background:linear-gradient(120deg,#ffeeda,#ffe3f0)}
+.sg-empty+.sg-other{margin-top:2px}
+
+/* ---------- set checklist ---------- */
+.checklist-cta{display:flex;align-items:center;gap:14px;width:100%;margin:0 0 16px;padding:12px 18px;border:0;border-radius:20px;background:linear-gradient(120deg,#e8faf2,#f2eeff 60%,#fff1f7);box-shadow:0 3px 0 rgba(43,35,80,.08);text-align:left;color:#2b2350;cursor:pointer;transition:transform .2s var(--ease)}
+.checklist-cta:hover{transform:translateY(-2px)}
+.cc-ico{font-size:28px;transform:rotate(-8deg)}
+.cc-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.cc-text b{font:600 17px/1.2 var(--display)}
+.cc-text span{font-size:13px;color:var(--text-2)}
+.cc-go{font:600 20px/1 var(--display);color:#7b5cff}
+.cl-loading{padding:40px 10px;text-align:center;color:var(--text-2)}
+.cl-head{position:sticky;top:-1px;z-index:2;margin:-4px -4px 14px;padding:4px 4px 12px;background:var(--surface)}
+.cl-head p{margin:0 0 8px;font-size:14.5px;color:var(--text-2)}
+.cl-head p b{font:600 18px/1 var(--display);color:#2b2350}
+.cl-bar{display:block;height:10px;border-radius:99px;background:var(--hover);overflow:hidden}
+.cl-bar i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#5fd3a8,#7b5cff)}
+.cl-tabs{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.cl-tabs button{padding:7px 14px;border:1.5px solid var(--border-strong);border-radius:99px;background:#fff;font:600 13.5px/1 var(--display);color:#4b4470;cursor:pointer}
+.cl-tabs button.on{background:#2b2350;border-color:#2b2350;color:#fff}
+.cl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:14px}
+.cl-card{position:relative;display:flex;flex-direction:column;gap:3px;padding:8px 8px 10px;border-radius:16px;background:var(--subtle);color:var(--text-3)}
+.cl-card.have{background:#fff;box-shadow:0 3px 0 rgba(43,35,80,.07),0 10px 22px -16px rgba(43,35,80,.35);color:#2b2350;cursor:pointer;transition:transform .2s var(--ease)}
+.cl-card.have:hover{transform:translateY(-3px) rotate(-.6deg)}
+.cl-num{position:absolute;top:6px;left:6px;z-index:1;padding:2px 7px;border-radius:99px;background:rgba(255,255,255,.92);font:600 11px/1.4 var(--display);color:#4b4470;box-shadow:0 1px 0 rgba(43,35,80,.12)}
+.cl-img{display:grid;place-items:center;aspect-ratio:63/88;margin-bottom:4px}
+.cl-img img{max-width:100%;max-height:100%;border-radius:6px}
+.cl-card:not(.have) .cl-img img{filter:grayscale(1);opacity:.38}
+.cl-name{font:600 13.5px/1.2 var(--display);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cl-price{font:600 15px/1.2 var(--display);color:#2b2350}
+.cl-miss,.cl-opts,.cl-incart{font-size:12px}
+.cl-incart{color:#2f8f6b;font-weight:600}
+.cl-opts{color:var(--brand-ink)}
+.cl-add{align-self:flex-start;margin-top:3px;padding:6px 12px;border:0;border-radius:99px;background:#7b5cff;color:#fff;font:600 13px/1 var(--display);cursor:pointer}
+.cl-add:hover{background:var(--brand-hover)}
+@media (max-width:600px){
+  .cl-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .cl-card{padding:6px 6px 8px}
+  .cl-name{font-size:12px}
+  .cl-price{font-size:13.5px}
+  .cl-add{padding:5px 9px;font-size:12px}
+  .checklist-cta{padding:11px 14px;gap:10px}
+  .cc-text b{font-size:15.5px}
+}
+@media (prefers-reduced-motion:reduce){.cl-card.have:hover,.checklist-cta:hover{transform:none}}
+a.sg-other .sg-text b,a.sg-other .sg-text span{white-space:normal}
+
+/* ---------- readability: deeper pinks where text sits on them (WCAG AA) ---------- */
+.pi-badge.low{background:#d6337d}
+.proof .proof-stars{color:#c92f78}
+
+/* ---------- quick view: swipe between cards ---------- */
+.qv-nav{display:none;align-items:center;justify-content:center;gap:8px;margin-top:2px;font-size:12px;color:var(--text-3)}
+.qv-nav b{font-weight:600;color:var(--text-2)}
+.qv-nav button{display:grid;place-items:center;width:30px;height:30px;border:1.5px solid var(--border-strong);border-radius:50%;background:#fff;color:#2b2350;cursor:pointer}
+.qv-nav button:disabled{opacity:.35;cursor:default}
+.qv-nav button .i{width:15px;height:15px}
+.has-qv-nav .qv-nav{display:flex}
+#quickViewBody.qv-in-next{animation:qv-in-next .26s var(--ease)}
+#quickViewBody.qv-in-prev{animation:qv-in-prev .26s var(--ease)}
+@keyframes qv-in-next{from{opacity:.2;transform:translateX(36px)}to{opacity:1;transform:none}}
+@keyframes qv-in-prev{from{opacity:.2;transform:translateX(-36px)}to{opacity:1;transform:none}}
+#quickViewModal .modal.qv-dragging{transition:none}
+#quickViewModal .modal.qv-closing{transition:transform .2s ease,opacity .2s ease;opacity:0}
+@media (prefers-reduced-motion:reduce){#quickViewBody.qv-in-next,#quickViewBody.qv-in-prev{animation:none}}
+
+/* ---------- stock refreshed note ---------- */

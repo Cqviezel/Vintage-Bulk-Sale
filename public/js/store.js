@@ -493,12 +493,15 @@ function applyFiltersFromUrl() {
 // Things only the first successful load does: filters from the URL or a "#card=" link.
 let firstLoad = true;
 
-async function load() {
+/** `prefetched`: [products, settings] already fetched (a background stock refresh). */
+async function load(prefetched) {
   try {
-    const [productData, settingData] = await Promise.all([
+    const [productData, settingData] = prefetched || await Promise.all([
       api('/api/products'),
       api('/api/settings'),
     ]);
+    lastStockSig = stockSignature(productData);
+    lastStockAt = Date.now();
     products = productData;
     catalog = products.filter((p) => (p.channel === 'claim') === (STORE_MODE === 'leftovers'));
     settings = settingData;
@@ -750,6 +753,20 @@ function renderSuggest() {
     .slice(0, 2);
 
   const hits = catalog.filter((p) => tokens.every((t) => searchHay(p).includes(t)));
+  // Matches on the other page (the leftovers from the shop, or the shop from the leftovers).
+  const elsewhere = products.filter(
+    (p) => (p.channel === 'claim') !== (STORE_MODE === 'leftovers') && tokens.every((t) => searchHay(p).includes(t))
+  ).length;
+  const elsewhereHref = `${STORE_MODE === 'leftovers' ? '/' : '/leftovers'}?q=${encodeURIComponent(raw)}`;
+  const elsewhereName = STORE_MODE === 'leftovers' ? 'the main shop' : 'Claim Sale Leftovers';
+  const elsewhereRow = (id) =>
+    elsewhere
+      ? `<a class="sg-item sg-other" role="option" id="sg${id}" aria-selected="false" data-sg-href="${esc(elsewhereHref)}" href="${esc(elsewhereHref)}">
+          <span class="sg-ico">${STORE_MODE === 'leftovers' ? '🃏' : '🎁'}</span>
+          <span class="sg-text"><b>${elsewhere.toLocaleString()} match${elsewhere === 1 ? '' : 'es'} in ${elsewhereName}</b><span>${STORE_MODE === 'leftovers' ? 'Our regular stock' : 'Unclaimed cards from our Telegram sales'}</span></span>
+          <span class="sg-go" aria-hidden="true">&rarr;</span>
+        </a>`
+      : '';
   const rank = (p) => (foldText(p.name).startsWith(q) ? 0 : foldText(p.name).includes(tokens[0]) ? 1 : 2);
   const cards = hits
     .slice()
@@ -757,7 +774,10 @@ function renderSuggest() {
     .slice(0, 6);
 
   if (!sets.length && !cards.length) {
-    suggestBox.innerHTML = `<div class="sg-empty">No cards match “${esc(raw)}” yet. Try a set name or a shorter word.</div>`;
+    suggestBox.innerHTML = elsewhere
+      ? `<div class="sg-empty">Nothing here for “${esc(raw)}”, but we found some elsewhere:</div>${elsewhereRow(0)}`
+      : `<div class="sg-empty">No cards match “${esc(raw)}” yet. Try a set name or a shorter word.</div>`;
+    if (!elsewhere) noteSearchMiss(raw);
   } else {
     let n = 0;
     suggestBox.innerHTML =
@@ -781,6 +801,7 @@ function renderSuggest() {
           </div>`
         )
         .join('') +
+      elsewhereRow(n++) +
       `<div class="sg-item sg-all" role="option" id="sg${n++}" aria-selected="false" data-sg-all>
         See all ${hits.length.toLocaleString()} result${hits.length === 1 ? '' : 's'} for “${esc(raw)}” &rarr;
       </div>`;
@@ -793,7 +814,9 @@ function renderSuggest() {
 
 function pickSuggest(el) {
   if (!el) return;
-  if (el.hasAttribute('data-sg-card')) {
+  if (el.hasAttribute('data-sg-href')) {
+    location.href = el.dataset.sgHref;
+  } else if (el.hasAttribute('data-sg-card')) {
     const id = el.dataset.sgCard;
     closeSuggest();
     heroInput.blur();
@@ -846,7 +869,11 @@ heroInput.addEventListener('keydown', (e) => {
 });
 // Tapping a suggestion mustn't blur the box first (that would close the list under the finger).
 suggestBox.addEventListener('pointerdown', (e) => e.preventDefault());
-suggestBox.addEventListener('click', (e) => pickSuggest(e.target.closest('[role="option"]')));
+suggestBox.addEventListener('click', (e) => {
+  const el = e.target.closest('[role="option"]');
+  if (el && el.hasAttribute('data-sg-href')) return; // a real link: let it navigate
+  pickSuggest(el);
+});
 heroInput.addEventListener('blur', () => setTimeout(closeSuggest, 120));
 window.addEventListener('resize', () => {
   if (!suggestBox.classList.contains('hidden')) placeSuggest();
@@ -1197,6 +1224,9 @@ function renderProducts(replaceUrl) {
   if (sort === 'set') list.sort(compareSetNumber);
 
   $('#resultCount').textContent = `${list.length.toLocaleString()} card${list.length === 1 ? '' : 's'}`;
+  browseOrder = list.map((p) => p.id);
+  if (!list.length && filters.tokens.length) noteSearchMiss($('#storeSearch').value.trim());
+  updateChecklistCta(filters);
 
   const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
   if (currentPage > totalPages) currentPage = totalPages;
@@ -3691,6 +3721,314 @@ $('#mobileAccount').onclick = (e) => {
   // The menu button, not the hidden menu item, gets focus back when the modal closes.
   modalReturnFocus = $('#mobileNav');
 };
+
+
+/* ------------------------------------------------ searches that missed --- */
+
+// A search that finds nothing in the shop or the leftovers is sent (just the words) so
+// Admin → Analytics can list what people want that isn't in stock. Sent once the shopper
+// stops typing, once per search per visit.
+const missesSent = new Set();
+let missTimer = 0;
+function noteSearchMiss(raw) {
+  const q = foldText(raw).replace(/\s+/g, ' ').trim();
+  if (q.length < 2 || missesSent.has(q)) return;
+  clearTimeout(missTimer);
+  missTimer = setTimeout(() => {
+    const tokens = q.split(' ');
+    if (products.some((p) => tokens.every((t) => searchHay(p).includes(t)))) return;
+    const now = foldText($('#storeSearch').value + ' ' + heroInput.value);
+    if (!tokens.every((t) => now.includes(t))) return; // already typed something else
+    missesSent.add(q);
+    fetch('/api/search-miss', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ q }),
+      keepalive: true,
+    }).catch(() => {});
+  }, 1800);
+}
+
+/* ------------------------------------------------------- set checklist --- */
+
+// With a set picked, "See the checklist" lists every card in it in number order, lit up
+// where we have it and greyed out where we don't: handy for filling a binder.
+
+/** The Pokémon TCG API's id for a set name ("Base" → "base1"), from its symbol or a scan. */
+function setIdFor(setName) {
+  const sym = /^https:\/\/images\.pokemontcg\.io\/([a-z0-9.-]+)\/symbol\.png$/.exec(setSymbolByName.get(setName) || '');
+  if (sym) return sym[1];
+  for (const p of catalog) {
+    if (p.set !== setName) continue;
+    const m = TCG_SCAN.exec(p.image || '');
+    if (m) return m[1].split('/')[0];
+  }
+  return '';
+}
+
+/** "004", "4/102" and "4" are the same card; "TG10" stays itself. */
+function cardNumKey(n) {
+  return String(n || '').split('/')[0].trim().toLowerCase().replace(/^0+(?=[0-9a-z])/, '');
+}
+
+function updateChecklistCta(filters) {
+  const btn = $('#checklistCta');
+  const set = filters.set;
+  const id = set ? setIdFor(set) : '';
+  btn.classList.toggle('hidden', !id);
+  if (!id) return;
+  const n = catalog.filter((p) => p.set === set).length;
+  btn.innerHTML = `<span class="cc-ico" aria-hidden="true">📋</span><span class="cc-text"><b>${esc(set)} checklist</b><span>See every card in the set, and which ${n === 1 ? 'one we have' : `${n.toLocaleString()} we have`}</span></span><span class="cc-go" aria-hidden="true">&rarr;</span>`;
+  btn.dataset.set = set;
+  btn.dataset.setId = id;
+}
+
+let checklistFilter = 'all';
+let checklistState = null; // { set, cards: [...], bySet: Map(numKey → [products]) }
+
+async function openChecklist(set, setId) {
+  $('#checklistTitle').textContent = `${set} Checklist`;
+  $('#checklistBody').innerHTML = '<div class="cl-loading">Loading the checklist…</div>';
+  checklistFilter = 'all';
+  openModal('#checklistModal');
+  try {
+    const data = await api(`/api/sets/${encodeURIComponent(setId)}/checklist`);
+    const have = new Map();
+    for (const p of catalog) {
+      if (p.set !== set) continue;
+      const k = cardNumKey(p.number);
+      if (!have.has(k)) have.set(k, []);
+      have.get(k).push(p);
+    }
+    for (const list of have.values()) list.sort((a, b) => a.price - b.price);
+    checklistState = { set, cards: data.cards, have };
+    renderChecklist();
+  } catch (err) {
+    $('#checklistBody').innerHTML = `<div class="cl-loading">${esc(err.message || "We couldn't load the checklist.")}</div>`;
+  }
+}
+
+function renderChecklist() {
+  if (!checklistState) return;
+  const { cards, have, set } = checklistState;
+  const owned = cards.filter((c) => have.has(cardNumKey(c.number))).length;
+  const shown = cards.filter((c) => {
+    const got = have.has(cardNumKey(c.number));
+    return checklistFilter === 'all' || (checklistFilter === 'have') === got;
+  });
+  const pct = cards.length ? Math.round((owned / cards.length) * 100) : 0;
+  const tab = (key, label) =>
+    `<button type="button" data-cl-filter="${key}" aria-pressed="${checklistFilter === key}"${checklistFilter === key ? ' class="on"' : ''}>${label}</button>`;
+  $('#checklistBody').innerHTML = `
+    <div class="cl-head">
+      <p><b>${owned.toLocaleString()}</b> of ${cards.length.toLocaleString()} cards in ${esc(set)} are in stock right now.</p>
+      <span class="cl-bar" aria-hidden="true"><i style="width:${pct}%"></i></span>
+      <div class="cl-tabs" role="group" aria-label="Show">${tab('all', 'All cards')}${tab('have', `In stock (${owned})`)}${tab('miss', `Not in stock (${cards.length - owned})`)}</div>
+    </div>
+    <div class="cl-grid">${shown
+      .map((c) => {
+        const list = have.get(cardNumKey(c.number));
+        const p = list && list[0];
+        const inCart = p && list.some((x) => cart.has(x.id));
+        return `<div class="cl-card${p ? ' have' : ''}"${p ? ` data-cl-view="${esc(p.id)}" role="button" tabindex="0" aria-label="${esc(c.name)}, ${money(p.price)}"` : ''}>
+          <span class="cl-num">#${esc(c.number)}</span>
+          <span class="cl-img"><img ${thumbAttrs(p ? p.image : c.image)} alt="" loading="lazy" decoding="async"></span>
+          <b class="cl-name">${esc(c.name)}</b>
+          ${p
+            ? `<span class="cl-price">${list.length > 1 ? 'from ' : ''}${money(p.price)}</span>
+               ${list.length > 1
+                 ? `<span class="cl-opts">${list.length} copies to pick from</span>`
+                 : inCart
+                   ? '<span class="cl-incart">✓ In cart</span>'
+                   : `<button type="button" class="cl-add" data-cl-add="${esc(p.id)}">+ Add</button>`}`
+            : '<span class="cl-miss">Not in stock</span>'}
+        </div>`;
+      })
+      .join('') || '<div class="cl-loading">Nothing to show here.</div>'}</div>`;
+}
+
+$('#checklistCta').onclick = () => {
+  const b = $('#checklistCta');
+  openChecklist(b.dataset.set, b.dataset.setId);
+};
+
+$('#checklistBody').addEventListener('click', (e) => {
+  const f = e.target.closest('[data-cl-filter]');
+  if (f) {
+    checklistFilter = f.dataset.clFilter;
+    renderChecklist();
+    return;
+  }
+  const add = e.target.closest('[data-cl-add]');
+  if (add) {
+    addToCart(add.dataset.clAdd);
+    renderChecklist();
+    return;
+  }
+  const card = e.target.closest('[data-cl-view]');
+  if (card) {
+    closeModals();
+    openQuickView(card.dataset.clView);
+  }
+});
+$('#checklistBody').addEventListener('keydown', (e) => {
+  const card = e.target.closest('[data-cl-view]');
+  if (card && (e.key === 'Enter' || e.key === ' ') && e.target === card) {
+    e.preventDefault();
+    closeModals();
+    openQuickView(card.dataset.clView);
+  }
+});
+
+
+/* --------------------------------------------------- keeping stock fresh --- */
+
+// Cards sell on Telegram and in other tabs while this one sits open. When the shopper
+// comes back to the tab, and every few minutes while they browse, the stock is checked
+// quietly; if anything changed, the page and the cart catch up (load() says what left
+// the cart). Nothing redraws while a popup or the checkout is open.
+const STOCK_REFRESH_MS = 3 * 60 * 1000;
+let lastStockSig = '';
+let lastStockAt = 0;
+let stockRefreshing = false;
+
+function stockSignature(list) {
+  return list.map((p) => `${p.id}:${p.qty}:${p.price}`).join('|');
+}
+
+async function refreshStock() {
+  if (stockRefreshing || firstLoad || document.hidden) return;
+  if ($('.modal-bg.show') || $('#cartDrawer').classList.contains('show')) return; // try next time
+  stockRefreshing = true;
+  try {
+    const [productData, settingData] = await Promise.all([api('/api/products'), api('/api/settings')]);
+    lastStockAt = Date.now();
+    if (stockSignature(productData) === lastStockSig) return;
+    if ($('.modal-bg.show')) return; // opened one while we were fetching
+    const scrollY = window.scrollY;
+    await load([productData, settingData]);
+    window.scrollTo(0, scrollY);
+  } catch { /* offline for a moment: the next check will catch up */ } finally {
+    stockRefreshing = false;
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && Date.now() - lastStockAt > 45 * 1000) refreshStock();
+});
+setInterval(() => {
+  if (Date.now() - lastStockAt >= STOCK_REFRESH_MS) refreshStock();
+}, 30 * 1000);
+
+/* -------------------------------------------- quick view: next / previous --- */
+
+// The cards the catalogue is showing, in order (all pages), so the quick view can step
+// through them: swipe left/right on a phone, ←/→ or the little arrows elsewhere. Swiping
+// down from the top closes it.
+let browseOrder = [];
+
+function quickViewNeighbours() {
+  const i = browseOrder.indexOf(quickViewId);
+  if (i < 0 || browseOrder.length < 2) return null;
+  return { i, prev: browseOrder[i - 1] || '', next: browseOrder[i + 1] || '' };
+}
+
+function stepQuickView(dir) {
+  const n = quickViewNeighbours();
+  const id = n && (dir > 0 ? n.next : n.prev);
+  if (!id) return false;
+  openQuickView(id);
+  const body = $('#quickViewBody');
+  body.classList.remove('qv-in-next', 'qv-in-prev');
+  void body.offsetWidth; // restart the animation
+  body.classList.add(dir > 0 ? 'qv-in-next' : 'qv-in-prev');
+  $('#quickViewModal .modal').scrollTop = 0;
+  body.scrollTop = 0;
+  return true;
+}
+
+/** The "‹ 3 of 48 ›" line under the picture, when the card is in the current results. */
+function renderQuickViewNav() {
+  const n = quickViewNeighbours();
+  const modal = $('#quickViewModal');
+  modal.classList.toggle('has-qv-nav', Boolean(n));
+  const old = $('#quickViewBody .qv-nav');
+  if (old) old.remove();
+  if (!n) return;
+  const coarse = window.matchMedia('(pointer:coarse)').matches;
+  const nav = document.createElement('div');
+  nav.className = 'qv-nav';
+  nav.innerHTML = `<button type="button" data-qv-step="-1" aria-label="Previous card"${n.prev ? '' : ' disabled'}><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+    <span><b>${(n.i + 1).toLocaleString()}</b> of ${browseOrder.length.toLocaleString()}${coarse ? ' · swipe for more' : ''}</span>
+    <button type="button" data-qv-step="1" aria-label="Next card"${n.next ? '' : ' disabled'}><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>`;
+  const hint = $('#quickViewBody .qv-zoom-hint') || $('#quickViewBody .qv-caption');
+  const pic = $('#quickViewBody .quick-view-image');
+  if (hint) hint.after(nav);
+  else if (pic) pic.after(nav);
+  else return;
+  nav.querySelectorAll('[data-qv-step]').forEach((b) => (b.onclick = () => stepQuickView(Number(b.dataset.qvStep))));
+}
+
+new MutationObserver(() => {
+  if ($('#quickViewModal').classList.contains('show') && !$('#quickViewBody .qv-nav')) renderQuickViewNav();
+}).observe($('#quickViewBody'), { childList: true });
+
+document.addEventListener('keydown', (e) => {
+  if (!$('#quickViewModal').classList.contains('show') || $('#infoModal').classList.contains('show')) return;
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  if (e.target.closest('input, textarea, select, .related-row')) return;
+  if (stepQuickView(e.key === 'ArrowRight' ? 1 : -1)) e.preventDefault();
+});
+
+(() => {
+  const sheet = $('#quickViewModal .modal');
+  let start = null;
+  sheet.addEventListener(
+    'touchstart',
+    (e) => {
+      if (e.touches.length !== 1) return (start = null);
+      const t = e.touches[0];
+      // Leave pinch/zoomed pictures and the sideways "More from this set" row alone.
+      if (e.target.closest('.related-row, .quick-view-image.zoomed, input, textarea, select')) return (start = null);
+      start = { x: t.clientX, y: t.clientY, top: sheet.scrollTop <= 0 && $('#quickViewBody').scrollTop <= 0, at: Date.now() };
+    },
+    { passive: true }
+  );
+  sheet.addEventListener(
+    'touchmove',
+    (e) => {
+      if (!start || !start.top) return;
+      const dy = e.touches[0].clientY - start.y;
+      const dx = e.touches[0].clientX - start.x;
+      if (dy > 0 && dy > Math.abs(dx) * 1.4) {
+        sheet.classList.add('qv-dragging');
+        sheet.style.transform = `translateY(${Math.min(dy, 260) * 0.6}px)`;
+      }
+    },
+    { passive: true }
+  );
+  sheet.addEventListener('touchend', (e) => {
+    if (!start) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    const quick = Date.now() - start.at < 700;
+    sheet.classList.remove('qv-dragging');
+    if (start.top && dy > 110 && dy > Math.abs(dx) * 1.4) {
+      sheet.classList.add('qv-closing');
+      sheet.style.transform = 'translateY(40%)';
+      setTimeout(() => {
+        dismissModal();
+        sheet.classList.remove('qv-closing');
+        sheet.style.transform = '';
+      }, 190);
+    } else {
+      sheet.style.transform = '';
+      if (quick && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.6) stepQuickView(dx < 0 ? 1 : -1);
+    }
+    start = null;
+  });
+})();
 
 load();
 loadCustomer();

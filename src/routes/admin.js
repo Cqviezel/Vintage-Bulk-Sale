@@ -6,6 +6,7 @@ const fs = require('fs');
 const crypto = require('crypto');
 const multer = require('multer');
 const sharp = require('sharp');
+const searchMisses = require('../searchMisses');
 const rateLimit = require('express-rate-limit');
 
 const { db, getSettings, saveSettings } = require('../db');
@@ -1603,6 +1604,19 @@ const SALE_STATUSES = ORDER_FLOW.slice(1); // paid, packed, mailed, completed
 // 1am belongs to that day, not the one before.
 const STORE_TZ_OFFSET_HOURS = 8;
 const LOCAL_DAY = `'+${STORE_TZ_OFFSET_HOURS} hours'`;
+
+// Storefront searches that found nothing (src/searchMisses.js), most common first.
+router.get('/search-misses', (req, res) => {
+  const rawDays = String(req.query.days || '30');
+  const days = rawDays === 'all' ? null : Math.max(1, Math.min(3650, Number(rawDays) || 30));
+  let from = null;
+  if (days) {
+    const d = new Date();
+    d.setUTCDate(d.getUTCDate() - (days - 1));
+    from = d.toISOString().slice(0, 10);
+  }
+  res.json({ misses: searchMisses.top(from, 30) });
+});
 
 router.get('/analytics', (req, res) => {
   const rawDays = String(req.query.days || '30');
