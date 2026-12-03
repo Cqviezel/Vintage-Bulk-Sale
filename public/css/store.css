@@ -1122,3 +1122,13 @@ a.sg-other .sg-text b,a.sg-other .sg-text span{white-space:normal}
 .credit-note{margin:4px 0 10px;padding:9px 14px;border-radius:12px;background:linear-gradient(120deg,#fff1f7,#f2eeff);font-size:13px;line-height:1.45;color:#4b4470}
 .credit-note b{color:#2b2350;font-weight:650}
 .credit-note .link-btn{font-size:inherit}
+
+/* invite to the main Telegram channel (order confirmation, empty search) */
+.tg-join{display:flex;align-items:center;gap:12px;margin:14px 0;padding:12px 14px;border-radius:14px;border:1px solid #cfe6f7;background:linear-gradient(120deg,#eef7ff,#f2eeff);color:var(--text);text-decoration:none;text-align:left;transition:border-color .15s,transform .15s}
+.tg-join:hover{border-color:#8cc7f0;transform:translateY(-1px)}
+.tg-join-ico{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;flex-shrink:0;background:#2aabee;color:#fff}
+.tg-join-ico .i{stroke:#fff}
+.tg-join-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;font-size:12.5px;line-height:1.4;color:var(--text-2)}
+.tg-join-text b{font-size:14px;font-weight:650;color:var(--text)}
+.tg-join-cta{flex-shrink:0;padding:7px 14px;border-radius:999px;background:#2aabee;color:#fff;font-size:13px;font-weight:650}
+.no-results .tg-join{max-width:460px;margin:18px auto 0}

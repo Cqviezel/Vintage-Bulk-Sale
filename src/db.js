@@ -312,6 +312,9 @@ const DEFAULT_SETTINGS = {
   creditMaxShare: '50',
   creditExpiryMonths: '6',
   creditStart: '',
+  // A line of your own under the shop's name in the pinned Telegram hub post
+  // (src/channelHub.js). Empty = a standard line.
+  hubIntro: '',
 };
 
 const insertSetting = db.prepare(

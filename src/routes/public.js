@@ -13,6 +13,7 @@ const telegram = require('../telegram');
 const referrals = require('../referrals');
 const orders = require('../orders');
 const storeCredit = require('../storeCredit');
+const channelHub = require('../channelHub');
 
 const router = express.Router();
 
@@ -109,7 +110,21 @@ router.get('/settings', (req, res) => {
     reservation: s.reservation,
     // Store credit rules ({ enabled, every, amount, expiryMonths, maxShare }).
     credit: storeCredit.publicRules(),
+    // Members of the main Telegram channel (0 = unknown), for "Join 1,240 collectors".
+    channelMembers: channelHub.publicMemberCount(),
   });
+});
+
+// A visit that arrived from a Telegram link (?src=tg), counted for Admin → Analytics.
+// The visitor is the same salted IP hash the page view counter uses.
+const arrivalLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false });
+router.post('/arrival', arrivalLimiter, (req, res) => {
+  const src = String((req.body && req.body.src) || '');
+  if (src === 'tg' && !(req.session && req.session.user)) {
+    const visitor = crypto.createHash('sha256').update(`${req.ip}${process.env.SESSION_SECRET}`).digest('hex').slice(0, 16);
+    channelHub.recordArrival(visitor, 'telegram');
+  }
+  res.status(204).end();
 });
 
 const orderLimiter = rateLimit({
@@ -515,6 +530,8 @@ router.post('/orders', orderLimiter, async (req, res, next) => {
     const delivery = String(body.delivery || '').trim();
     const promoCode = String(body.promoCode || '').trim().toUpperCase().slice(0, 24);
     const useCredit = body.useCredit === true;
+    // Set when the buyer came in from a Telegram link in the last week (store.js).
+    const refSource = body.source === 'telegram' ? 'telegram' : '';
     const rawItems = Array.isArray(body.items) ? body.items : [];
     const telegramUserId = customerTelegramId(req);
     if (!telegramHandle && telegramUserId && req.session.customer.username) {
@@ -578,6 +595,8 @@ router.post('/orders', orderLimiter, async (req, res, next) => {
         ? { id: telegramUserId, handle: req.session.customer.username ? '@' + req.session.customer.username : '' }
         : null,
     });
+
+    if (refSource) db.prepare('UPDATE orders SET ref_source = ? WHERE id = ?').run(refSource, order.id);
 
     // Respond immediately; the customer should not wait on Telegram's API.
     const saved = findOrderById.get(order.id) || { ...order, status: 'awaiting payment' };

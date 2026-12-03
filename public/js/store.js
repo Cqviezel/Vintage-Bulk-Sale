@@ -373,6 +373,53 @@ function writeStored(key, value) {
   } catch { /* private browsing, ignore */ }
 }
 
+/* ----------------------------------------------------- telegram arrival --- */
+
+// Links from our Telegram channel and bot carry ?src=tg. The visit is counted once
+// (Admin → Analytics), remembered for a week so an order placed later still counts as
+// coming from Telegram, and the tag is taken out of the address bar so shared links
+// stay clean.
+const SOURCE_KEY = 'ctcg_source';
+const SOURCE_DAYS = 7;
+(function noteTelegramArrival() {
+  const params = new URLSearchParams(location.search);
+  if (params.get('src') !== 'tg') return;
+  params.delete('src');
+  const rest = params.toString();
+  history.replaceState(history.state, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
+  writeStored(SOURCE_KEY, { source: 'telegram', at: Date.now() });
+  fetch('/api/arrival', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ src: 'tg' }),
+    keepalive: true,
+  }).catch(() => {});
+})();
+
+/** 'telegram' when this shopper came from a Telegram link in the last week, else ''. */
+function orderSource() {
+  const v = readStored(SOURCE_KEY);
+  return v && v.source === 'telegram' && Date.now() - Number(v.at) < SOURCE_DAYS * 864e5 ? 'telegram' : '';
+}
+
+/** "Join 1,240 collectors" when the channel's size is known, else a plain invite. */
+function channelJoinLabel() {
+  const n = Number(settings.channelMembers) || 0;
+  return n >= 50 ? `Join ${n.toLocaleString('en-US')} collectors on Telegram` : 'Join us on Telegram';
+}
+
+/** A one-tap invite to the main channel, or '' when none is set. `where` tunes the pitch. */
+function channelJoinHtml(where) {
+  const url = telegramUrl(settings.telegram);
+  if (!url || STORE_MODE === 'leftovers') return '';
+  const pitch = where === 'empty' ? "New cards land on Telegram first. We'll post it there when it comes in." : 'New cards drop on our Telegram channel first.';
+  return `<a class="tg-join" href="${esc(url)}" target="_blank" rel="noopener">
+      <span class="tg-join-ico" aria-hidden="true"><svg class="i i-sm" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg></span>
+      <span class="tg-join-text"><b>${esc(channelJoinLabel())}</b><span>${esc(pitch)}</span></span>
+      <span class="tg-join-cta">Join</span>
+    </a>`;
+}
+
 /** The card id in a shared "#card=<id>" link, or ''. */
 function cardIdFromHash() {
   const match = /^#card=([^&]+)/.exec(location.hash);
@@ -1382,6 +1429,7 @@ function noResultsHtml(f) {
         <button class="btn-outline" id="emptyClearFilters" type="button">${clearLabel}</button>
       </div>
       ${elsewhereLink}
+      ${channelJoinHtml('empty')}
     </div>`;
 }
 
@@ -2485,6 +2533,7 @@ async function submitOrder() {
     delivery: $('#buyerDelivery').value,
     promoCode: appliedPromo ? appliedPromo.code : '',
     useCredit: !appliedPromo && $('#useCredit').checked && usableCredit() > 0,
+    source: orderSource(),
     items: items.map((p) => ({ id: p.id, qty: p.cartQty })),
   };
 
@@ -2845,6 +2894,8 @@ function showConfirmation(order) {
     </div>
 
     ${paymentBlock(order)}
+
+    ${channelJoinHtml('order')}
 
     <button class="checkout" id="confirmationDone">Continue Shopping</button>`;
 
@@ -3254,6 +3305,11 @@ function wireTelegramLinks() {
   const main = telegramUrl(settings.telegram);
   const claim = telegramUrl(settings.claimTelegram) || main;
   bind($('#joinTelegram'), STORE_MODE === 'leftovers' ? claim : main, 'No Telegram channel is configured yet.');
+  // The real member count, once Telegram has told us ("Join 1,240 on Telegram").
+  const members = Number(settings.channelMembers) || 0;
+  if (STORE_MODE !== 'leftovers' && members >= 50) {
+    $('#joinTelegram').textContent = `Join ${members.toLocaleString('en-US')} on Telegram`;
+  }
   $$('[data-main-link]').forEach((a) => bind(a, main, 'No Telegram channel is configured yet.'));
   $$('[data-claim-link]').forEach((a) => bind(a, claim, 'No claim sale channel is configured yet.'));
 

@@ -271,6 +271,7 @@ app.get('/admin', auth.requireAuthPage, (req, res) => {
 });
 
 const insertPageView = db.prepare('INSERT INTO page_views (visitor) VALUES (?)');
+const channelHub = require('./src/channelHub');
 
 // Counts storefront loads for the admin Analytics tab. The seller's own visits while
 // logged in are excluded so testing the storefront doesn't inflate the numbers.
@@ -464,6 +465,9 @@ const server = app.listen(PORT, HOST, () => {
   // Fire-and-forget: this is a long-running poll loop, not a one-off request. Also covers
   // channel-post auto-forwarding, which can be configured independently of order alerts.
   telegram.startPolling();
+  // The main channel as the hub: SOLD marks on restock posts, the pinned hub post's
+  // numbers, and the member count the shop shows (src/channelHub.js).
+  channelHub.start();
 
   if (telegramUserbot.isConfigured()) {
     telegramUserbot.start().catch((err) => console.error('[telegram] userbot login failed:', err.message));
