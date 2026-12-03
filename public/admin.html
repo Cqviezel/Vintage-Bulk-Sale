@@ -6,9 +6,6 @@
 <title>Seller Admin — Crazed TCG</title>
 <meta name="robots" content="noindex">
 <link rel="icon" href="/img/favicon.png" sizes="64x64">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/css/admin.css">
 </head>
 <body>
@@ -19,20 +16,23 @@
       <img src="/img/logo-460.jpg" alt="" width="32" height="32">
       <span><b>Crazed TCG</b><small>Seller admin</small></span>
     </a>
+    <button class="quick-search-btn" id="quickSearchOpen" type="button" aria-label="Search orders, buyers and cards (Ctrl+K)">
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+      <span>Find order, buyer or card</span><kbd>Ctrl K</kbd>
+    </button>
     <nav class="admin-nav" aria-label="Admin">
-      <div class="nav-label">Overview</div>
-      <button class="active" data-admin-tab="dashboard"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Dashboard</button>
-      <button data-admin-tab="analytics"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/></svg>Analytics</button>
-      <div class="nav-label">Sales</div>
-      <button data-admin-tab="orders"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18l-3.5-2-3.5 2-3.5-2L5 21z"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>Orders</button>
-      <button data-admin-tab="claimLeftovers"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg>Claim Sales</button>
-      <button data-admin-tab="promoCodes"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>Promo Codes</button>
-      <div class="nav-label">Catalogue</div>
-      <button data-admin-tab="products"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5-9 5-9-5 9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg>Products</button>
-      <button data-admin-tab="tradeShows"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>Trade Shows</button>
-      <button data-admin-tab="reviews"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/></svg>Reviews</button>
+      <button class="active" data-admin-tab="today" data-nav-group="today"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>Today<span class="nav-badge" id="navBadgeToday" hidden></span></button>
+      <div class="nav-label">Sell</div>
+      <button data-admin-tab="orders" data-nav-group="orders"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18l-3.5-2-3.5 2-3.5-2L5 21z"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>Orders<span class="nav-badge" id="navBadgeOrders" hidden></span></button>
+      <button data-admin-tab="products" data-nav-group="products"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5-9 5-9-5 9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg>Products</button>
+      <div class="nav-label">People</div>
+      <button data-admin-tab="credit" data-nav-group="customers"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0"/><path d="M16 3.5a4 4 0 0 1 0 7.5M22 21a7 7 0 0 0-4-6.3"/></svg>Customers</button>
+      <div class="nav-label">Grow</div>
+      <button data-admin-tab="telegram" data-nav-group="telegram"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg>Telegram</button>
+      <button data-admin-tab="tradeShows" data-nav-group="shows"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>Shows</button>
+      <button data-admin-tab="analytics" data-nav-group="analytics"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/></svg>Analytics</button>
       <div class="nav-label">Store</div>
-      <button data-admin-tab="settings"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</button>
+      <button data-admin-tab="settings" data-nav-group="settings"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</button>
     </nav>
     <div class="sidebar-foot">
       <a href="/" target="_blank" rel="noopener" title="View storefront"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg><span>View Storefront</span></a>
@@ -41,23 +41,34 @@
   </aside>
 
   <main class="admin-main">
-    <section class="admin-tab active" id="dashboard">
+    <section class="admin-tab active" id="today">
       <div class="admin-top">
         <div>
-          <h1>Dashboard</h1>
-          <p>Today's stock and the latest orders at a glance.</p>
+          <h1>Today</h1>
+          <p id="todayDate">What needs doing, in one place.</p>
         </div>
-        <div class="actions"><button class="btn primary open-product-modal"><svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add Product</button></div>
+        <div class="actions">
+          <button class="btn" type="button" id="todayRefresh">Refresh</button>
+          <button class="btn" type="button" data-today-action="addCards">Add Cards</button>
+          <button class="btn primary open-product-modal"><svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add Product</button>
+        </div>
       </div>
+
+      <h2 class="today-h">To do</h2>
+      <div class="todo-grid" id="todoList" aria-live="polite"><div class="small muted">Loading…</div></div>
+
+      <div id="todayAlerts" class="today-alerts"></div>
+
+      <h2 class="today-h">Shop at a glance</h2>
       <div class="stats">
         <div class="stat"><span>Live Products</span><strong id="statLive">—</strong></div>
         <div class="stat"><span>Reserved</span><strong id="statReserved">—</strong></div>
-        <div class="stat"><span>Pending Orders</span><strong id="statOrders">—</strong></div>
-        <div class="stat"><span>Sales Value</span><strong id="statSales">—</strong></div>
+        <div class="stat"><span>Awaiting Payment</span><strong id="statOrders">—</strong></div>
+        <div class="stat"><span>Paid Sales (All Time)</span><strong id="statSales">—</strong></div>
       </div>
       <div class="panel">
         <div class="panel-head">
-          <div><h2>Recent Orders</h2><div class="small muted">Latest checkout submissions.</div></div>
+          <div><h2>Recent Orders</h2><div class="small muted">The latest shop orders and claim sale bills.</div></div>
         </div>
         <div class="table-wrap">
           <table>
@@ -114,8 +125,9 @@
     </section>
 
     <section class="admin-tab" id="orders">
+      <div class="subnav" role="tablist" aria-label="Orders"><button type="button" data-admin-tab="orders">Shop Orders<span class="sub-badge" data-badge="shop" hidden></span></button><button type="button" data-admin-tab="claimLeftovers">Claim Sales<span class="sub-badge" data-badge="claim" hidden></span></button><button type="button" data-admin-tab="scan">Telegram Scan<span class="sub-badge warn" data-badge="scan" hidden></span></button></div>
       <div class="admin-top">
-        <div><h1>Orders</h1><p>Online shop orders, from payment through to delivery. Claim sale orders are on <a href="#" data-goto="claimLeftovers">Claim Sales</a>.</p></div>
+        <div><h1>Shop Orders</h1><p>Orders from the website, from payment through to delivery.</p></div>
         <div class="actions">
           <button class="btn" id="refreshOrders">Refresh</button>
           <a class="btn" href="/api/admin/orders/export.csv?source=store">Export CSV</a>
@@ -234,6 +246,7 @@
     </section>
 
     <section class="admin-tab" id="claimLeftovers">
+      <div class="subnav" role="tablist" aria-label="Orders"><button type="button" data-admin-tab="orders">Shop Orders<span class="sub-badge" data-badge="shop" hidden></span></button><button type="button" data-admin-tab="claimLeftovers">Claim Sales<span class="sub-badge" data-badge="claim" hidden></span></button><button type="button" data-admin-tab="scan">Telegram Scan<span class="sub-badge warn" data-badge="scan" hidden></span></button></div>
       <div class="admin-top">
         <div><h1>Claim Sales</h1><p>Every buyer from your Telegram claim sales, from billing through to shipping.</p></div>
         <div class="actions"><button class="btn" id="claimRunNow" type="button">Check Telegram Now</button></div>
@@ -274,10 +287,18 @@
           </table>
         </div>
       </div>
+    </section>
+
+    <section class="admin-tab" id="scan">
+      <div class="subnav" role="tablist" aria-label="Orders"><button type="button" data-admin-tab="orders">Shop Orders<span class="sub-badge" data-badge="shop" hidden></span></button><button type="button" data-admin-tab="claimLeftovers">Claim Sales<span class="sub-badge" data-badge="claim" hidden></span></button><button type="button" data-admin-tab="scan">Telegram Scan<span class="sub-badge warn" data-badge="scan" hidden></span></button></div>
+      <div class="admin-top">
+        <div><h1>Telegram Scan</h1><p>How the site reads your Claim Sale Channel, and leftovers on <a href="/leftovers" target="_blank" rel="noopener">/leftovers</a>.</p></div>
+        <div class="actions"><button class="btn" type="button" data-admin-tab="telegram">Scan Settings</button></div>
+      </div>
 
       <div class="panel">
         <div class="panel-head">
-          <div><h2>Telegram Scan &amp; Leftovers</h2><div class="small muted">Every 30 minutes the site reads your Claim Sale Channel. Claimed cards are added to the buyer's order above; cards nobody claims after 2 hours go on <a href="/leftovers" target="_blank" rel="noopener">/leftovers</a> for a week. A card claimed after it was listed comes off the site and is added to the buyer's bill, unless it already sold on the site.</div></div>
+          <div><h2>Automatic Scan</h2><div class="small muted">Every 30 minutes the site reads your Claim Sale Channel. Claimed cards go on the buyer's bill in Claim Sales; cards nobody claims after 2 hours go on /leftovers for a week. A card claimed after it was listed comes off the site and is added to the buyer's bill, unless it already sold on the site.</div></div>
         </div>
         <div class="panel-body">
           <div class="notice" id="claimStatus">Checking status…</div>
@@ -307,7 +328,7 @@
 
     <section class="admin-tab" id="tradeShows">
       <div class="admin-top">
-        <div><h1>Trade Shows</h1><p>Venues and dates shown to shoppers on the storefront.</p></div>
+        <div><h1>Shows</h1><p>Trade shows and card events shown on the storefront, and the self-collect link for claim buyers.</p></div>
         <div class="actions"><button class="btn primary" id="openTradeShowModal">Add Show</button></div>
       </div>
       <div class="panel">
@@ -330,6 +351,7 @@
     </section>
 
     <section class="admin-tab" id="reviews">
+      <div class="subnav" role="tablist" aria-label="Customers"><button type="button" data-admin-tab="credit">Store Credit</button><button type="button" data-admin-tab="promoCodes">Promo Codes</button><button type="button" data-admin-tab="reviews">Reviews</button></div>
       <div class="admin-top">
         <div><h1>Reviews</h1><p>Kind words from buyers, shown under &ldquo;What Buyers Say&rdquo; on the storefront.</p></div>
         <div class="actions"><button class="btn primary" id="openReviewModal">Add Review</button></div>
@@ -348,6 +370,7 @@
     </section>
 
     <section class="admin-tab" id="promoCodes">
+      <div class="subnav" role="tablist" aria-label="Customers"><button type="button" data-admin-tab="credit">Store Credit</button><button type="button" data-admin-tab="promoCodes">Promo Codes</button><button type="button" data-admin-tab="reviews">Reviews</button></div>
       <div class="admin-top">
         <div><h1>Promo Codes</h1><p>Discount codes shoppers can enter at checkout.</p></div>
         <div class="actions"><button class="btn primary" id="openPromoModal">Add Code</button></div>
@@ -369,30 +392,65 @@
       </div>
     </section>
 
-    <section class="admin-tab" id="settings">
+    <section class="admin-tab settings-form" id="credit">
+      <div class="subnav" role="tablist" aria-label="Customers"><button type="button" data-admin-tab="credit">Store Credit</button><button type="button" data-admin-tab="promoCodes">Promo Codes</button><button type="button" data-admin-tab="reviews">Reviews</button></div>
       <div class="admin-top">
-        <div><h1>Settings</h1><p>Store details, Telegram, delivery and payment.</p></div>
-        <button class="btn primary" id="saveSettings">Save Changes</button>
+        <div><h1>Store Credit</h1><p>Who has credit, adding or taking it off, and how buyers earn it.</p></div>
+      </div>
+
+      <div class="panel credit-admin" data-no-dirty>
+        <div class="panel-head">
+          <div><h2>Buyers' Credit</h2><div class="small muted">Look up a buyer, or add or take off credit with a note (e.g. sorry for the late parcel).</div></div>
+        </div>
+        <div class="panel-body">
+          <div class="credit-adjust">
+            <input id="creditAdjustHandle" placeholder="@buyer" aria-label="Buyer's Telegram handle" autocomplete="off" spellcheck="false">
+            <input id="creditAdjustAmount" type="number" step="0.01" placeholder="5 or -5" aria-label="Amount in dollars">
+            <input id="creditAdjustNote" placeholder="Note (optional)" aria-label="Note">
+            <button class="btn primary" type="button" id="creditAdjustBtn">Save</button>
+            <button class="btn" type="button" id="creditLookupBtn">Check Balance</button>
+          </div>
+          <p class="small muted" id="creditAdjustResult" style="margin:6px 0 0"></p>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Buyer</th><th>Credit</th><th>Use by</th></tr></thead>
+            <tbody id="creditBalances"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="settings-grid" style="margin-top:20px">
+        <section class="settings-section">
+          <div class="section-intro"><h3>How Credit Works</h3><p>Buyers earn credit on online-store cards once an order is paid (not claim sales, leftovers or postage) and spend it on store cards. Balances are worked out from orders, so a cancelled order gives its credit back by itself.</p></div>
+          <div class="form-grid">
+            <div class="full"><label class="check-label" for="settingCreditEnabled"><input type="checkbox" id="settingCreditEnabled"> Store credit is on</label>
+              <div class="field-hint">Off hides it everywhere and stops buyers using it. Balances are kept for when it's back on.</div></div>
+            <div><label for="settingCreditAmount">Credit Earned ($)</label><input id="settingCreditAmount" type="number" step="0.01" min="0.01"></div>
+            <div><label for="settingCreditEvery">For Every ($ Spent)</label><input id="settingCreditEvery" type="number" step="1" min="1"></div>
+            <div><label for="settingCreditMaxShare">Most Of An Order's Cards It Can Pay (%)</label><input id="settingCreditMaxShare" type="number" step="1" min="1" max="100"></div>
+            <div><label for="settingCreditExpiryMonths">Expires After (Months Without An Order)</label><input id="settingCreditExpiryMonths" type="number" step="1" min="1" max="120"></div>
+            <p class="full small muted" id="creditSummary" style="margin:0"></p>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <section class="admin-tab settings-form" id="telegram">
+      <div class="admin-top">
+        <div><h1>Telegram</h1><p>Your channels, the bot, the pinned hub post and the claim sale scan.</p></div>
+        <div class="actions"><button class="btn" type="button" data-admin-tab="scan">Scan Status</button></div>
       </div>
 
       <div class="settings-grid">
         <section class="settings-section">
-          <div class="section-intro"><h3>Store</h3><p>The name shown across your storefront.</p></div>
+          <div class="section-intro"><h3>Channels &amp; Bot</h3><p>Where the store's Telegram links go, who buyers message about orders, and what the bot sends.</p></div>
           <div class="form-grid">
-            <div class="full"><label for="settingStoreName">Store Name</label><input id="settingStoreName"></div>
-          </div>
-        </section>
-
-        <section class="settings-section">
-          <div class="section-intro"><h3>Telegram</h3><p>Where the store's Telegram links go, and who buyers message about orders.</p></div>
-          <div class="form-grid">
+            <div class="full" id="telegramStatus"></div>
             <div><label for="settingTelegram">Main Channel</label><input id="settingTelegram" placeholder="@crazedtcg"></div>
             <div><label for="settingClaimTelegram">Claim Sale Channel</label><input id="settingClaimTelegram" placeholder="@crazedsale"></div>
-            <div><label for="settingContactTelegram">Order Contact</label><input id="settingContactTelegram" placeholder="@Cqvie"></div>
-            <div><label for="settingAutoLeftovers">Claim Sale Leftovers</label><select id="settingAutoLeftovers" aria-describedby="settingAutoLeftoversHelp"><option value="on">List unclaimed cards automatically</option><option value="off">Off (don't list leftovers)</option></select>
-              <div class="field-hint" id="settingAutoLeftoversHelp">Off only stops unclaimed cards going on /leftovers. Claimed cards are still added to bills, and a card claimed after it was listed still comes off the site.</div></div>
-            <div><label for="settingLeftoverCondition">Leftover Condition</label><select id="settingLeftoverCondition"><option value="NM">NM</option><option value="LP">LP</option><option value="MP">MP</option><option value="HP">HP</option></select>
-              <div class="field-hint">Captions don't state a condition, so leftovers are listed as this.</div></div>
+            <div><label for="settingContactTelegram">Order Contact</label><input id="settingContactTelegram" placeholder="@Cqvie">
+              <div class="field-hint">The handle buyers are told to message with payment screenshots.</div></div>
             <div class="full">
               <label class="check-label" for="settingBuyerUpdates"><input type="checkbox" id="settingBuyerUpdates" aria-describedby="settingBuyerUpdatesHelp"> Message buyers on Telegram about their order</label>
               <div class="field-hint" id="settingBuyerUpdatesHelp">Buyers who log in with Telegram get a short message from the bot when their order is paid, mailed (with the tracking link) or cancelled. Claim sale buyers get the paid and mailed messages. Buyers who have never started the bot can't be messaged.</div>
@@ -401,22 +459,21 @@
               <label class="check-label" for="settingRestockAlerts"><input type="checkbox" id="settingRestockAlerts" aria-describedby="settingRestockAlertsHelp"> Restock alerts on the Telegram bot</label>
               <div class="field-hint" id="settingRestockAlertsHelp">Buyers list cards with /wishlist and the bot messages them when one is back. Off hides the links to it (hub post, restock posts, empty searches) and the bot stops sending alerts.</div>
             </div>
-            <div class="full" id="telegramStatus"></div>
           </div>
         </section>
 
         <section class="settings-section">
-          <div class="section-intro"><h3>Telegram Hub</h3><p>Your main group, where the bot posts restocks. The bot strikes cards out as SOLD in its own restock posts, and can post and pin a hub post with live stock numbers and an Open Shop button in a topic of its own.</p></div>
+          <div class="section-intro"><h3>Hub Post</h3><p>Your main group, where the bot posts restocks. The bot strikes cards out as SOLD in its own restock posts, and can post and pin a hub post with live stock numbers and an Open Shop button in a topic of its own.</p></div>
           <div class="form-grid">
             <div class="full" id="hubStatus"><p class="small muted" style="margin:0">Checking the channel…</p></div>
             <div class="full"><label for="settingHubTopic">Hub Topic Link</label><input id="settingHubTopic" maxlength="200" inputmode="url" placeholder="https://t.me/crazedtcg/123" aria-describedby="settingHubTopicHelp">
               <div class="field-hint" id="settingHubTopicHelp">The topic the hub post goes in, so it stays out of General. In Telegram, make a topic such as <b>🛒 Start Here</b>, long-press it → <b>Copy Link</b>, paste it here and press Post.</div></div>
+            <div class="full"><label for="settingHubIntro">Hub Post Intro Line</label><input id="settingHubIntro" maxlength="300" placeholder="Vintage Pokémon singles. Pay by PayNow, tracked mail across Singapore.">
+              <div class="field-hint">Shown under your shop's name in the pinned hub post. Save, then Update Numbers Now to put it on the post.</div></div>
             <div class="full">
               <label class="check-label" for="settingMiniApp"><input type="checkbox" id="settingMiniApp" aria-describedby="settingMiniAppHelp"> Open the shop inside Telegram (Mini App)</label>
-              <div class="field-hint" id="settingMiniAppHelp">The hub post's Open Shop button and the links in restock posts open the shop inside Telegram, with the buyer already logged in, and the bot gets a <b>Shop</b> button. Set it up in <b>@BotFather</b> first: /mybots → your bot → <b>Bot Settings</b> → <b>Configure Mini App</b> → <b>Enable Mini App</b> → send <code>https://crazedtcg.com/</code>. Then tick this and Save Changes.</div>
+              <div class="field-hint" id="settingMiniAppHelp">The hub post's Open Shop button and the links in restock posts open the shop inside Telegram, with the buyer already logged in, and the bot gets a <b>Shop</b> button. Set it up in <b>@BotFather</b> first: /mybots → your bot → <b>Bot Settings</b> → <b>Configure Mini App</b> → <b>Enable Mini App</b> → send <code>https://crazedtcg.com/</code>. Then tick this and save.</div>
             </div>
-            <div class="full"><label for="settingHubIntro">Hub Post Intro Line</label><input id="settingHubIntro" maxlength="300" placeholder="Vintage Pokémon singles. Pay by PayNow, tracked mail across Singapore.">
-              <div class="field-hint">Shown under your shop's name in the pinned hub post. Save Changes, then Update Numbers Now to put it on the post.</div></div>
             <div class="full hub-actions" data-no-dirty>
               <button class="btn" type="button" id="hubPostBtn">Post &amp; Pin Hub Message</button>
               <button class="btn" type="button" id="hubRefreshBtn">Update Numbers Now</button>
@@ -426,63 +483,35 @@
         </section>
 
         <section class="settings-section">
-          <div class="section-intro"><h3>Claim Sale Billing</h3><p>The message the Claim Sales page writes for each buyer. Fill-ins: <code>{name}</code> <code>{items}</code> <code>{subtotal}</code> <code>{mailing}</code> <code>{total}</code> <code>{paynow}</code>.</p></div>
+          <div class="section-intro"><h3>Claim Sale Scan</h3><p>What happens to cards nobody claims. The scan's live status and the Load This Sale tool are under <a href="#" data-goto="scan">Orders → Telegram Scan</a>.</p></div>
           <div class="form-grid">
-            <div class="full"><label for="settingBillingTemplate">Billing Message</label><textarea id="settingBillingTemplate" style="min-height:260px"></textarea>
-              <div class="field-hint"><code>{items}</code> becomes one line per card (plus mailing), e.g. <i>• Mew 29 Fates Collide Holo – $20.00</i>. <code>{paynow}</code> is the PayNow number above.</div></div>
+            <div><label for="settingAutoLeftovers">Claim Sale Leftovers</label><select id="settingAutoLeftovers" aria-describedby="settingAutoLeftoversHelp"><option value="on">List unclaimed cards automatically</option><option value="off">Off (don't list leftovers)</option></select>
+              <div class="field-hint" id="settingAutoLeftoversHelp">Off only stops unclaimed cards going on /leftovers. Claimed cards are still added to bills, and a card claimed after it was listed still comes off the site.</div></div>
+            <div><label for="settingLeftoverCondition">Leftover Condition</label><select id="settingLeftoverCondition"><option value="NM">NM</option><option value="LP">LP</option><option value="MP">MP</option><option value="HP">HP</option></select>
+              <div class="field-hint">Captions don't state a condition, so leftovers are listed as this.</div></div>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <section class="admin-tab settings-form" id="settings">
+      <div class="admin-top">
+        <div><h1>Settings</h1><p>Your store's name, payment, checkout and billing message. Telegram and store credit have their own pages.</p></div>
+      </div>
+      <nav class="settings-jump" aria-label="Jump to">
+        <a href="#setStore">Store</a><a href="#setPaynow">PayNow</a><a href="#setCheckout">Checkout &amp; Delivery</a><a href="#setBilling">Claim Sale Billing</a><a href="#setEarlier">Earlier Sales</a>
+        <a href="#" data-goto="telegram">Telegram →</a><a href="#" data-goto="credit">Store Credit →</a>
+      </nav>
+
+      <div class="settings-grid">
+        <section class="settings-section" id="setStore">
+          <div class="section-intro"><h3>Store</h3><p>The name shown across your storefront.</p></div>
+          <div class="form-grid">
+            <div class="full"><label for="settingStoreName">Store Name</label><input id="settingStoreName"></div>
           </div>
         </section>
 
-        <section class="settings-section">
-          <div class="section-intro"><h3>Checkout &amp; Delivery</h3><p>Fees and limits applied at checkout.</p></div>
-          <div class="form-grid">
-            <div><label for="settingMailing">Tracked Mailing Fee ($)</label><input id="settingMailing" type="number" step="0.01" min="0"></div>
-            <div><label for="settingMinimum">Minimum Card Subtotal ($)</label><input id="settingMinimum" type="number" step="0.01" min="0"></div>
-            <div><label for="settingReservation">Reservation Minutes</label><input id="settingReservation" type="number" min="0" step="1" aria-describedby="settingReservationHelp">
-              <p id="settingReservationHelp" class="small muted" style="margin:4px 0 0">Unpaid online orders are cancelled after this many minutes and the cards go back on sale. You get a Telegram message when it happens. 0 = never. Claim sale bills are not affected.</p></div>
-          </div>
-        </section>
-
-        <section class="settings-section">
-          <div class="section-intro"><h3>Store Credit</h3><p>Buyers earn credit on online-store cards once an order is paid (not claim sales, leftovers or postage) and spend it on store cards. Balances are worked out from orders, so a cancelled order gives its credit back by itself.</p></div>
-          <div class="form-grid">
-            <div class="full"><label class="check-label" for="settingCreditEnabled"><input type="checkbox" id="settingCreditEnabled"> Store credit is on</label>
-              <div class="field-hint">Off hides it everywhere and stops buyers using it. Balances are kept for when it's back on.</div></div>
-            <div><label for="settingCreditAmount">Credit Earned ($)</label><input id="settingCreditAmount" type="number" step="0.01" min="0.01"></div>
-            <div><label for="settingCreditEvery">For Every ($ Spent)</label><input id="settingCreditEvery" type="number" step="1" min="1"></div>
-            <div><label for="settingCreditMaxShare">Most Of An Order's Cards It Can Pay (%)</label><input id="settingCreditMaxShare" type="number" step="1" min="1" max="100"></div>
-            <div><label for="settingCreditExpiryMonths">Expires After (Months Without An Order)</label><input id="settingCreditExpiryMonths" type="number" step="1" min="1" max="120"></div>
-            <p class="full small muted" id="creditSummary" style="margin:0"></p>
-          <div class="full credit-admin" data-no-dirty>
-            <h4>Add Or Take Off Credit</h4>
-            <div class="credit-adjust">
-              <input id="creditAdjustHandle" placeholder="@buyer" aria-label="Buyer's Telegram handle" autocomplete="off" spellcheck="false">
-              <input id="creditAdjustAmount" type="number" step="0.01" placeholder="5 or -5" aria-label="Amount in dollars">
-              <input id="creditAdjustNote" placeholder="Note (optional), e.g. sorry for the late parcel" aria-label="Note">
-              <button class="btn" type="button" id="creditAdjustBtn">Save</button>
-              <button class="btn" type="button" id="creditLookupBtn">Check Balance</button>
-            </div>
-            <p class="small muted" id="creditAdjustResult" style="margin:6px 0 0"></p>
-            <div class="table-wrap" style="margin-top:12px">
-              <table>
-                <thead><tr><th>Buyer</th><th>Credit</th><th>Use by</th></tr></thead>
-                <tbody id="creditBalances"></tbody>
-              </table>
-            </div>
-          </div>
-          </div>
-        </section>
-
-        <section class="settings-section">
-          <div class="section-intro"><h3>Earlier Sales</h3><p>The shop page shows "orders shipped" and "cards sold", counted from orders in this system. Add sales from before it (or outside it, like trade shows) here and they're added on top.</p></div>
-          <div class="form-grid">
-            <div><label for="settingPriorCardsSold">Earlier Cards Sold</label><input id="settingPriorCardsSold" type="number" min="0" step="1" placeholder="0"></div>
-            <div><label for="settingPriorOrdersShipped">Earlier Orders Shipped</label><input id="settingPriorOrdersShipped" type="number" min="0" step="1" placeholder="0"></div>
-            <p class="full small muted" id="priorSalesTotals" style="margin:0"></p>
-          </div>
-        </section>
-
-        <section class="settings-section">
+        <section class="settings-section" id="setPaynow">
           <div class="section-intro"><h3>PayNow</h3><p>Shown to buyers on the order confirmation screen.</p></div>
           <div class="form-grid">
             <div><label for="settingPaynowNumber">PayNow Number</label><input id="settingPaynowNumber" placeholder="e.g. 9123 4567"></div>
@@ -504,9 +533,54 @@
             </div>
           </div>
         </section>
+
+        <section class="settings-section" id="setCheckout">
+          <div class="section-intro"><h3>Checkout &amp; Delivery</h3><p>Fees and limits applied at checkout.</p></div>
+          <div class="form-grid">
+            <div><label for="settingMailing">Tracked Mailing Fee ($)</label><input id="settingMailing" type="number" step="0.01" min="0"></div>
+            <div><label for="settingMinimum">Minimum Card Subtotal ($)</label><input id="settingMinimum" type="number" step="0.01" min="0"></div>
+            <div><label for="settingReservation">Reservation Minutes</label><input id="settingReservation" type="number" min="0" step="1" aria-describedby="settingReservationHelp">
+              <p id="settingReservationHelp" class="small muted" style="margin:4px 0 0">Unpaid online orders are cancelled after this many minutes and the cards go back on sale. You get a Telegram message when it happens. 0 = never. Claim sale bills are not affected.</p></div>
+          </div>
+        </section>
+
+        <section class="settings-section" id="setBilling">
+          <div class="section-intro"><h3>Claim Sale Billing</h3><p>The message the Claim Sales page writes for each buyer. Fill-ins: <code>{name}</code> <code>{items}</code> <code>{subtotal}</code> <code>{mailing}</code> <code>{total}</code> <code>{paynow}</code>.</p></div>
+          <div class="form-grid">
+            <div class="full"><label for="settingBillingTemplate">Billing Message</label><textarea id="settingBillingTemplate" style="min-height:260px"></textarea>
+              <div class="field-hint"><code>{items}</code> becomes one line per card (plus mailing), e.g. <i>• Mew 29 Fates Collide Holo – $20.00</i>. <code>{paynow}</code> is the PayNow number above.</div></div>
+          </div>
+        </section>
+
+        <section class="settings-section" id="setEarlier">
+          <div class="section-intro"><h3>Earlier Sales</h3><p>The shop page shows "orders shipped" and "cards sold", counted from orders in this system. Add sales from before it (or outside it, like trade shows) here and they're added on top.</p></div>
+          <div class="form-grid">
+            <div><label for="settingPriorCardsSold">Earlier Cards Sold</label><input id="settingPriorCardsSold" type="number" min="0" step="1" placeholder="0"></div>
+            <div><label for="settingPriorOrdersShipped">Earlier Orders Shipped</label><input id="settingPriorOrdersShipped" type="number" min="0" step="1" placeholder="0"></div>
+            <p class="full small muted" id="priorSalesTotals" style="margin:0"></p>
+          </div>
+        </section>
       </div>
     </section>
   </main>
+</div>
+
+<div class="save-bar" id="saveBar" role="region" aria-label="Unsaved settings" hidden>
+  <span><b>Unsaved changes</b> <span class="small muted" id="saveBarWhere"></span></span>
+  <button class="btn" type="button" id="discardSettings">Discard</button>
+  <button class="btn primary" type="button" id="saveSettings">Save Changes</button>
+</div>
+
+<div class="modal-bg" id="quickSearch">
+  <div class="modal qs-modal" role="dialog" aria-modal="true" aria-label="Find order, buyer or card">
+    <div class="qs-head">
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+      <input id="quickSearchInput" type="search" placeholder="Order ID, buyer, @handle or card name" autocomplete="off" spellcheck="false" aria-controls="quickSearchResults">
+      <button class="close modal-close" aria-label="Close">&times;</button>
+    </div>
+    <div class="qs-results" id="quickSearchResults" role="listbox" aria-label="Results"></div>
+    <div class="qs-foot small muted"><kbd>↑</kbd><kbd>↓</kbd> to move · <kbd>Enter</kbd> to open · <kbd>Esc</kbd> to close</div>
+  </div>
 </div>
 
 <div class="modal-bg" id="productModal">

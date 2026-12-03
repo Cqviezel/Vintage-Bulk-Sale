@@ -127,6 +127,333 @@ function closeModals() {
   modalReturnFocus = null;
 }
 
+/* ---------------------------------------------------------------- today --- */
+
+// Everything waiting on the seller, from the same lists the Orders and Claim Sales pages
+// use, so a count here always matches what the filter it links to shows.
+async function fetchWork() {
+  const results = await Promise.allSettled([
+    api('/api/admin/orders'),
+    api('/api/admin/claim-orders'),
+    api('/api/admin/stats'),
+    api('/api/admin/claim-sales/status'),
+  ]);
+  const [shop, claim, stats, scan] = results.map((r) => (r.status === 'fulfilled' ? r.value : null));
+  const errors = results.filter((r) => r.status === 'rejected').map((r) => r.reason && r.reason.message);
+  return { shop, claim, stats, scan, errors };
+}
+
+function workCounts({ shop, claim }) {
+  const s = (shop || []).filter((o) => o.source !== 'claim');
+  const c = claim || [];
+  return {
+    shopPay: s.filter(orderTest('pay')).length,
+    shopPack: s.filter(orderTest('pack')).length,
+    shopShip: s.filter(orderTest('ship')).length,
+    shopPickup: s.filter(orderTest('pickup')).length,
+    claimBill: c.filter(trackerTest('bill')).length,
+    claimOverdue: c.filter(isOverdue).length,
+    claimPay: c.filter((o) => trackerTest('pay')(o) && !isOverdue(o)).length,
+    claimPack: c.filter(trackerTest('pack')).length,
+    claimShip: c.filter(trackerTest('ship')).length,
+    claimHold: new Set(c.filter(trackerTest('hold')).map(holdKey)).size,
+  };
+}
+
+function goOrders(filter) {
+  orderFilter = filter;
+  ordersPage = 1;
+  showTab('orders');
+}
+function goTracker(filter) {
+  trackerFilter = filter;
+  saveTrackerView();
+  showTab('claimLeftovers');
+}
+
+const TODOS = [
+  { key: 'claimOverdue', tone: 'warn', title: 'Overdue claim payments', sub: 'Billed over 24 hours ago. Open one and Copy Reminder.', go: () => goTracker('overdue') },
+  { key: 'claimBill', title: 'Claim bills to send', sub: 'Copy each bill and send it to the buyer on Telegram.', go: () => goTracker('bill') },
+  { key: 'shopPay', title: 'Shop payments to check', sub: 'Check PayNow, then mark each one paid.', go: () => goOrders('pay') },
+  { key: 'claimPay', title: 'Claim payments to check', sub: 'Billed and waiting. Mark paid when the money is in.', go: () => goTracker('pay') },
+  { key: 'shopPack', title: 'Shop orders to pack', sub: 'Paid and ready to pack.', go: () => goOrders('pack') },
+  { key: 'claimPack', title: 'Claim orders to pack', sub: 'Paid and ready to pack.', go: () => goTracker('pack') },
+  { key: 'shopShip', title: 'Shop orders to mail', sub: 'Packed. Add the tracking number when you mail them.', go: () => goOrders('ship') },
+  { key: 'claimShip', title: 'Claim orders to mail', sub: 'Packed and ready to go out.', go: () => goTracker('ship') },
+];
+// Worth knowing, not urgent.
+const TODO_NOTES = [
+  { key: 'shopPickup', label: (n) => `${n} pickup${n === 1 ? '' : 's'} to hand over`, go: () => goOrders('pickup') },
+  { key: 'claimHold', label: (n) => `${n} buyer${n === 1 ? '' : 's'} holding cards for a combined parcel`, go: () => goTracker('hold') },
+];
+
+function scanAlerts(scan) {
+  if (!scan) return [];
+  const out = [];
+  const r = scan.lastRun;
+  if (!scan.userbotConfigured) {
+    out.push({ tone: 'warn', text: 'The Telegram scan isn\'t set up on the server, so claims aren\'t picked up automatically.', go: 'scan' });
+  } else if (r && !r.ok && !r.skipped) {
+    out.push({ tone: 'error', text: `The last Telegram check failed: ${r.error || 'unknown error'}`, go: 'scan' });
+  }
+  if (r && r.conflicts) {
+    out.push({
+      tone: 'error',
+      text: `${r.conflicts} card${r.conflicts === 1 ? ' was' : 's were'} claimed on Telegram after selling on the site. Sort ${r.conflicts === 1 ? 'it' : 'them'} out with the buyer.`,
+      go: 'scan',
+    });
+  }
+  return out;
+}
+
+function updateBadges(counts, alerts) {
+  const shop = counts.shopPay + counts.shopPack + counts.shopShip;
+  const claim = counts.claimBill + counts.claimOverdue + counts.claimPay + counts.claimPack + counts.claimShip;
+  const setBadge = (el, n) => {
+    if (!el) return;
+    el.hidden = !n;
+    el.textContent = n > 99 ? '99+' : String(n);
+  };
+  setBadge($('#navBadgeOrders'), shop + claim);
+  setBadge($('#navBadgeToday'), alerts.length);
+  $$('[data-badge="shop"]').forEach((el) => setBadge(el, shop));
+  $$('[data-badge="claim"]').forEach((el) => setBadge(el, claim));
+  $$('[data-badge="scan"]').forEach((el) => setBadge(el, alerts.filter((a) => a.go === 'scan').length));
+}
+
+function renderToday(work) {
+  const counts = workCounts(work);
+  const alerts = scanAlerts(work.scan);
+  for (const msg of work.errors) if (msg) alerts.push({ tone: 'error', text: `Couldn't load everything: ${msg}` });
+  updateBadges(counts, alerts);
+
+  const due = TODOS.filter((t) => counts[t.key] > 0);
+  const total = due.reduce((n, t) => n + counts[t.key], 0);
+  const when = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  $('#todayDate').textContent = `${when} · ${total ? `${total} thing${total === 1 ? '' : 's'} to do` : 'nothing waiting'}`;
+
+  $('#todoList').innerHTML = due.length
+    ? due
+        .map(
+          (t) => `<button class="todo-card${t.tone ? ' ' + t.tone : ''}" type="button" data-todo="${t.key}">
+            <strong>${counts[t.key]}</strong>
+            <span><b>${esc(t.title)}</b><span class="small muted">${esc(t.sub)}</span></span>
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+          </button>`
+        )
+        .join('')
+    : `<div class="todo-empty"><b>All caught up.</b> No bills to send, payments to check or parcels to pack right now.</div>`;
+
+  const notes = TODO_NOTES.filter((n) => counts[n.key] > 0);
+  if (notes.length) {
+    $('#todoList').insertAdjacentHTML(
+      'beforeend',
+      `<div class="todo-notes">${notes.map((n) => `<button type="button" class="todo-note" data-todo-note="${n.key}">${esc(n.label(counts[n.key]))} →</button>`).join('')}</div>`
+    );
+  }
+
+  $('#todayAlerts').innerHTML = alerts
+    .map(
+      (a) => `<div class="notice ${a.tone === 'warn' ? 'warn' : 'error'} today-alert">${esc(a.text)}${
+        a.go ? ` <a href="#" data-goto="${a.go}">Open →</a>` : ''
+      }</div>`
+    )
+    .join('');
+
+  if (work.stats) {
+    $('#statLive').textContent = work.stats.live;
+    $('#statReserved').textContent = work.stats.reserved;
+    $('#statOrders').textContent = work.stats.pending;
+    $('#statSales').textContent = money(work.stats.sales);
+  }
+}
+
+$('#todoList').addEventListener('click', (e) => {
+  const card = e.target.closest('[data-todo]');
+  if (card) return (TODOS.find((t) => t.key === card.dataset.todo) || {}).go?.();
+  const note = e.target.closest('[data-todo-note]');
+  if (note) (TODO_NOTES.find((n) => n.key === note.dataset.todoNote) || {}).go?.();
+});
+
+let workInFlight = null;
+/** Refreshes the Today page (when showing) and the menu badges. */
+function loadToday() {
+  if (workInFlight) return workInFlight;
+  workInFlight = (async () => {
+    try {
+      const work = await fetchWork();
+      // The same lists the Orders and Claim Sales pages show; keep them for quick search.
+      if (work.shop) orderCache = work.shop;
+      if (currentTab === 'today') renderToday(work);
+      else updateBadges(workCounts(work), scanAlerts(work.scan));
+      if (currentTab === 'today') {
+        recentOrderCache = await api('/api/admin/orders/recent').catch(() => recentOrderCache);
+        renderRecentOrders();
+      }
+    } finally {
+      workInFlight = null;
+    }
+  })();
+  return workInFlight;
+}
+
+$('#todayRefresh').onclick = () => loadToday();
+document.addEventListener('click', (e) => {
+  if (e.target.closest('[data-today-action="addCards"]')) openAddCards();
+});
+// Badges stay current while the admin is open; nothing runs while the tab is hidden.
+setInterval(() => {
+  if (document.visibilityState === 'visible') loadToday();
+}, 2 * 60 * 1000);
+
+/* --------------------------------------------------------- quick search --- */
+
+let qsData = { shop: [], claim: [], products: [] };
+let qsResults = [];
+let qsIndex = 0;
+
+async function openQuickSearch() {
+  closeModals();
+  openModal('#quickSearch');
+  const input = $('#quickSearchInput');
+  input.value = '';
+  qsIndex = 0;
+  renderQuickSearch('Loading…');
+  input.focus();
+  try {
+    const [shop, claim, products] = await Promise.all([
+      api('/api/admin/orders'),
+      api('/api/admin/claim-orders'),
+      productCache.length ? productCache : api('/api/admin/products'),
+    ]);
+    orderCache = shop;
+    if (!productCache.length) productCache = products;
+    qsData = { shop: shop.filter((o) => o.source !== 'claim'), claim, products };
+  } catch (err) {
+    renderQuickSearch(err.message);
+    return;
+  }
+  renderQuickSearch();
+}
+
+function quickMatches(q) {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const hit = (hay) => {
+    const h = hay.toLowerCase();
+    return words.every((w) => h.includes(w));
+  };
+  const out = [];
+  for (const o of qsData.shop) {
+    if (out.filter((r) => r.kind === 'shop').length >= 6) break;
+    if (hit(`${o.id} ${o.buyer} ${o.telegram} ${o.email} ${o.phone} ${(o.items || []).map((i) => i.name).join(' ')}`)) {
+      out.push({ kind: 'shop', id: o.id, label: `${o.id} · ${o.buyer}`, sub: `Shop order · ${o.status} · ${money(o.total)}` });
+    }
+  }
+  for (const o of qsData.claim) {
+    if (out.filter((r) => r.kind === 'claim').length >= 6) break;
+    if (hit(`${o.id} ${o.buyer} ${o.telegram} ${(o.items || []).map((i) => i.label).join(' ')}`)) {
+      out.push({ kind: 'claim', id: o.id, label: `${o.id} · ${o.buyer}`, sub: `Claim sale · ${saleLabel(o.sale)} · ${o.status} · ${money(o.total)}` });
+    }
+  }
+  for (const p of qsData.products) {
+    if (out.filter((r) => r.kind === 'product').length >= 8) break;
+    if (hit(`${p.name} ${p.set} ${p.number} ${p.variant} ${p.condition}`)) {
+      out.push({
+        kind: 'product',
+        id: p.id,
+        name: p.name,
+        channel: p.channel,
+        label: `${p.name}${p.number ? ` #${p.number}` : ''}`,
+        sub: `${p.channel === 'claim' ? 'Leftover' : 'Card'} · ${p.set || 'No set'} · ${p.condition} · ${money(p.price)} · ${p.qty} in stock · ${p.status}`,
+      });
+    }
+  }
+  return out;
+}
+
+function renderQuickSearch(message = '') {
+  const q = $('#quickSearchInput').value.trim();
+  const box = $('#quickSearchResults');
+  if (message) {
+    box.innerHTML = `<div class="qs-empty">${esc(message)}</div>`;
+    return;
+  }
+  qsResults = quickMatches(q);
+  if (qsIndex >= qsResults.length) qsIndex = 0;
+  if (!q) {
+    box.innerHTML = '<div class="qs-empty">Type an order ID like <b>CTCG-1234</b>, a buyer\'s name or @handle, or a card name.</div>';
+    return;
+  }
+  if (!qsResults.length) {
+    box.innerHTML = `<div class="qs-empty">Nothing matches "${esc(q)}".</div>`;
+    return;
+  }
+  const GROUP = { shop: 'Shop Orders', claim: 'Claim Sales', product: 'Cards' };
+  let last = '';
+  box.innerHTML = qsResults
+    .map((r, i) => {
+      const head = r.kind !== last ? `<div class="qs-group">${GROUP[r.kind]}</div>` : '';
+      last = r.kind;
+      return `${head}<button type="button" class="qs-item${i === qsIndex ? ' on' : ''}" role="option" aria-selected="${i === qsIndex}" data-qs="${i}">
+        <b>${esc(r.label)}</b><span class="small muted">${esc(r.sub)}</span></button>`;
+    })
+    .join('');
+  const on = box.querySelector('.qs-item.on');
+  if (on) on.scrollIntoView({ block: 'nearest' });
+}
+
+function runQuickResult(r) {
+  if (!r) return;
+  closeModals();
+  if (r.kind === 'shop') {
+    orderFilter = 'all';
+    showTab('orders');
+    openOrder(r.id);
+  } else if (r.kind === 'claim') {
+    trackerFilter = 'all';
+    $('#trackerSale').value = '';
+    $('#trackerSearch').value = r.id;
+    trackerOpen.add(r.id);
+    showTab('claimLeftovers');
+  } else if (r.kind === 'product') {
+    const scope = r.channel === 'claim' ? 'claim' : 'store';
+    const scopeBtn = $(`#inventoryScope [data-scope="${scope}"]`);
+    if (scopeBtn && inventoryScope !== scope) scopeBtn.click();
+    $('#adminProductSearch').value = r.name;
+    $('#adminSetFilter').value = '';
+    inventoryPage = 1;
+    showTab('products');
+  }
+}
+
+$('#quickSearchOpen').onclick = openQuickSearch;
+$('#quickSearchInput').addEventListener('input', () => {
+  qsIndex = 0;
+  renderQuickSearch();
+});
+$('#quickSearchInput').addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (!qsResults.length) return;
+    qsIndex = (qsIndex + (e.key === 'ArrowDown' ? 1 : -1) + qsResults.length) % qsResults.length;
+    renderQuickSearch();
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    runQuickResult(qsResults[qsIndex]);
+  }
+});
+$('#quickSearchResults').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-qs]');
+  if (b) runQuickResult(qsResults[Number(b.dataset.qs)]);
+});
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    openQuickSearch();
+  }
+});
+
 /* ------------------------------------------------------------ dashboard --- */
 
 async function loadStats() {
@@ -1533,12 +1860,12 @@ $('#ordersBody').addEventListener('change', async (e) => {
   }
   advanceOrder(row.dataset.shopOrder, status, { quiet: true });
 });
-$$('[data-goto]').forEach((a) => {
-  a.onclick = (e) => {
-    e.preventDefault();
-    const btn = $(`[data-admin-tab="${a.dataset.goto}"]`);
-    if (btn) btn.click();
-  };
+// Links that jump to another admin page, including ones rendered later (status boxes).
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('[data-goto]');
+  if (!a) return;
+  e.preventDefault();
+  showTab(a.dataset.goto);
 });
 
 /** Only cancelled/completed orders are safe to delete — stock is already settled either way. */
@@ -1946,7 +2273,7 @@ function renderReviewRows() {
         .map(
           (r) => `<tr>
             <td>${esc(r.name)}</td>
-            <td style="color:#b8913f;white-space:nowrap">${starsText(r.rating)}</td>
+            <td style="color:var(--gold);white-space:nowrap">${starsText(r.rating)}</td>
             <td>${esc(r.body)}</td>
             <td><div class="row-actions">
               <button data-edit-review="${esc(r.id)}">Edit</button>
@@ -2320,14 +2647,34 @@ let currentPaynowQr = '';
 // tab keeps the edits instead of reloading the saved values over them.
 let settingsDirty = false;
 
+// Settings fields now live on three pages (Settings, Telegram, Customers → Store Credit)
+// but are still one form saved by one request. A bar at the bottom appears as soon as any
+// of them is edited, and stays until it's saved or discarded, whichever page you're on.
+const SETTINGS_PAGES = { settings: 'Settings', telegram: 'Telegram', credit: 'Store Credit' };
+const dirtyPages = new Set();
+function setSettingsDirty(dirty, page) {
+  settingsDirty = dirty;
+  if (!dirty) dirtyPages.clear();
+  else if (page) dirtyPages.add(page);
+  $('#saveBar').hidden = !dirty;
+  document.body.classList.toggle('has-save-bar', dirty);
+  $('#saveBarWhere').textContent = dirtyPages.size ? `on ${[...dirtyPages].map((p) => SETTINGS_PAGES[p] || p).join(', ')}` : '';
+}
+
 // The QR and the store credit adjust box save by themselves.
 const savesItself = (el) => el.id === 'paynowQrFile' || Boolean(el.closest('[data-no-dirty]'));
-$('#settings').addEventListener('input', (e) => {
-  if (!savesItself(e.target)) settingsDirty = true;
+$$('.settings-form').forEach((page) => {
+  const mark = (e) => {
+    if (!savesItself(e.target)) setSettingsDirty(true, page.id);
+  };
+  page.addEventListener('input', mark);
+  page.addEventListener('change', mark);
 });
-$('#settings').addEventListener('change', (e) => {
-  if (!savesItself(e.target)) settingsDirty = true;
-});
+$('#discardSettings').onclick = () => {
+  setSettingsDirty(false);
+  loadSettings();
+  toast('Changes discarded');
+};
 window.addEventListener('beforeunload', (e) => {
   if (!settingsDirty) return;
   e.preventDefault();
@@ -2527,7 +2874,7 @@ async function loadSettings() {
 
     currentPaynowQr = s.paynowQr || '';
     $('#paynowQrPreview').src = currentPaynowQr || LOGO;
-    settingsDirty = false;
+    setSettingsDirty(false);
 
     $('#telegramStatus').innerHTML = s.telegramConfigured
       ? `<div class="notice">
@@ -2595,7 +2942,7 @@ $('#saveSettings').onclick = async () => {
         paynowQr: currentPaynowQr,
       }),
     });
-    settingsDirty = false;
+    setSettingsDirty(false);
     buyerUpdatesOn = $('#settingBuyerUpdates').checked;
     showSalesTotals();
     loadCredit();
@@ -2703,14 +3050,17 @@ const TRACKER_SORTS = {
   total: (a, b) => b.total - a.total,
 };
 const isDone = (o) => o.status === 'mailed' || o.status === 'completed';
+// Paid and held for a later combined parcel: nothing to do until the buyer asks for it,
+// so these live under Holding (grouped by buyer) instead of filling the Open list.
+const isParked = (o) => isHeld(o) && (o.status === 'paid' || o.status === 'packed');
 const TRACKER_FILTERS = [
-  ['open', 'Open', (o) => o.status !== 'cancelled' && !isDone(o)],
+  ['open', 'Open', (o) => o.status !== 'cancelled' && !isDone(o) && !isParked(o)],
   ['bill', 'To Bill', (o) => o.status === 'awaiting payment' && !o.billed],
   ['pay', 'Awaiting Payment', (o) => o.status === 'awaiting payment' && o.billed],
   ['overdue', 'Overdue', isOverdue],
   ['pack', 'To Pack', (o) => o.status === 'paid' && !isHeld(o)],
   ['ship', 'To Ship', (o) => o.status === 'packed' && !isHeld(o)],
-  ['hold', 'On Hold', (o) => isHeld(o) && !isDone(o) && o.status !== 'cancelled'],
+  ['hold', 'Holding', (o) => isHeld(o) && !isDone(o) && o.status !== 'cancelled'],
   // Shipped and collected orders leave the working views and live here.
   ['done', 'Archive', isDone],
   ['all', 'All', () => true],
@@ -2938,7 +3288,11 @@ function renderTracker() {
     ),
     stat('pack', 'To Pack', live.filter(trackerTest('pack')).length, 'orders'),
     stat('ship', 'To Ship', live.filter(trackerTest('ship')).length, 'orders'),
-    stat('hold', 'On Hold', live.filter(trackerTest('hold')).length, 'orders'),
+    (() => {
+      const held = live.filter(trackerTest('hold'));
+      const buyers = new Set(held.map(holdKey)).size;
+      return stat('hold', 'Holding', buyers, `buyer${buyers === 1 ? '' : 's'} · ${held.length} order${held.length === 1 ? '' : 's'}`);
+    })(),
   ].join('');
 
   $('#trackerFilter').innerHTML = TRACKER_FILTERS.map(
@@ -2949,20 +3303,157 @@ function renderTracker() {
   const rows = pool.filter(trackerTest(trackerFilter)).sort(TRACKER_SORTS[trackerSort] || TRACKER_SORTS.newest);
   const saleTh = $('#trackerSaleTh');
   if (saleTh) saleTh.dataset.dir = trackerSort === 'oldest' ? 'up' : trackerSort === 'newest' ? 'down' : '';
-  // Held orders sit together per buyer, so combining them for one parcel is easy.
-  if (trackerFilter === 'hold') rows.sort((a, b) => String(a.telegram || a.buyer).localeCompare(String(b.telegram || b.buyer)));
   trackerVisible = rows;
   // A bulk action only ever touches orders you can see.
   const shown = new Set(rows.filter((o) => o.status !== 'cancelled').map((o) => o.id));
   for (const id of [...trackerPicked]) if (!shown.has(id)) trackerPicked.delete(id);
   renderTrackerBulk(shown.size);
   saveTrackerView();
-  $('#trackerBody').innerHTML = rows.length
-    ? rows.map(trackerRow).join('')
-    : `<tr><td colspan="10"><div class="empty">${
-        trackerOrders.length ? (trackerFilter === 'done' ? 'Shipped orders are archived here.' : 'Nothing here. Try another filter, or look in Archive.') : 'No claim sale orders yet. They appear here by themselves after your next claim sale.'
-      }</div></td></tr>`;
+  const empty = `<tr><td colspan="10"><div class="empty">${
+    !trackerOrders.length
+      ? 'No claim sale orders yet. They appear here by themselves after your next claim sale.'
+      : trackerFilter === 'done'
+        ? 'Shipped orders are archived here.'
+        : trackerFilter === 'hold'
+          ? 'Nobody is holding cards right now.'
+          : 'Nothing here. Try another filter, or look in Holding or Archive.'
+  }</div></td></tr>`;
+  if (!rows.length) {
+    $('#trackerBody').innerHTML = empty;
+    return;
+  }
+  // Holding: one row per buyer (their held orders open underneath), longest-waiting first.
+  $('#trackerBody').innerHTML = trackerFilter === 'hold' ? holdHtml(rows) : rows.map(trackerRow).join('');
 }
+
+// Holding's own quick filter: every buyer, buyers with cards still to pack, or ready parcels.
+let holdPackFilter = 'all';
+const HOLD_PACK_FILTERS = [
+  ['all', 'All Buyers', () => true],
+  ['unpacked', 'Not Packed', (g) => g.unpacked > 0],
+  ['packed', 'All Packed', (g) => !g.unpacked && g.packed > 0],
+];
+
+function holdHtml(rows) {
+  const groups = holdGroups(rows);
+  const test = (HOLD_PACK_FILTERS.find((f) => f[0] === holdPackFilter) || HOLD_PACK_FILTERS[0])[2];
+  const shown = groups.filter(test);
+  // Select All Shown and the bulk buttons only reach the buyers in this view.
+  trackerVisible = shown.flatMap((g) => g.orders);
+  const keep = new Set(trackerVisible.map((o) => o.id));
+  for (const id of [...trackerPicked]) if (!keep.has(id)) trackerPicked.delete(id);
+  renderTrackerBulk(trackerVisible.filter((o) => o.status !== 'cancelled').length);
+  const bar = `<tr class="hold-filter-row"><td colspan="10"><div class="hold-filter" role="group" aria-label="Show">${HOLD_PACK_FILTERS.map(
+    ([key, label, t]) =>
+      `<button type="button" data-hold-pack="${key}" class="${holdPackFilter === key ? 'active' : ''}" aria-pressed="${holdPackFilter === key}">${label} <span>${groups.filter(t).length}</span></button>`
+  ).join('')}</div></td></tr>`;
+  return (
+    bar +
+    (shown.length
+      ? shown.map(holdGroupHtml).join('')
+      : `<tr><td colspan="10"><div class="empty">${holdPackFilter === 'unpacked' ? 'Every held order is packed.' : 'No buyer has a fully packed parcel yet.'}</div></td></tr>`)
+  );
+}
+
+$('#trackerBody').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-hold-pack]');
+  if (!b) return;
+  holdPackFilter = b.dataset.holdPack;
+  renderTracker();
+});
+
+/* ---------------------------------------------------- holding, by buyer --- */
+
+const holdKey = (o) => String(o.telegram || o.buyer || '').toLowerCase();
+const holdOpen = new Set();
+
+function holdGroups(rows) {
+  const map = new Map();
+  for (const o of rows) {
+    const k = holdKey(o);
+    if (!map.has(k)) map.set(k, []);
+    map.get(k).push(o);
+  }
+  return [...map.entries()]
+    .map(([key, orders]) => {
+      orders.sort(TRACKER_SORTS.oldest);
+      const since = orders[0].sale;
+      return {
+        key,
+        orders,
+        buyer: orders[0].buyer,
+        telegram: orders[0].telegram,
+        since,
+        cards: orders.reduce((n, o) => n + o.items.length, 0),
+        total: orders.reduce((n, o) => n + Number(o.total || 0), 0),
+        unpaid: orders.filter((o) => o.status === 'awaiting payment').length,
+        // Paid but not packed yet; a packed order is ready to go in the parcel.
+        unpacked: orders.filter((o) => o.status === 'paid').length,
+        packed: orders.filter((o) => o.status === 'packed').length,
+        postagePaid: orders.some(isMailPaid),
+        sales: [...new Set(orders.map((o) => o.sale))],
+      };
+    })
+    .sort((a, b) => String(a.since).localeCompare(String(b.since)) || a.buyer.localeCompare(b.buyer));
+}
+
+function holdGroupHtml(g) {
+  const open = holdOpen.has(g.key);
+  const live = g.orders.filter((o) => o.status !== 'cancelled');
+  const picked = live.length > 0 && live.every((o) => trackerPicked.has(o.id));
+  const user = String(g.telegram || '').replace(/^@/, '');
+  const sinceMs = Date.parse(String(g.since) + 'T00:00:00');
+  const weeks = Number.isNaN(sinceMs) ? 0 : Math.floor((Date.now() - sinceMs) / (7 * 86400000));
+  const waited = weeks >= 1 ? `${weeks} week${weeks === 1 ? '' : 's'}` : 'under a week';
+  return `
+    <tr class="trk-group${open ? ' open' : ''}${picked ? ' picked' : ''}" data-hold-group="${esc(g.key)}">
+      <td colspan="10">
+        <div class="hold-group">
+          <input type="checkbox" class="trk-pick" data-hold-pick${picked ? ' checked' : ''} aria-label="Select all of ${esc(g.buyer)}'s held orders">
+          <span class="bill-avatar">${esc((g.buyer || '?').charAt(0))}</span>
+          <button class="hold-main" type="button" data-hold-toggle aria-expanded="${open}">
+            <span class="hold-who"><b>${esc(g.buyer)}</b><span class="small muted">${user ? '@' + esc(user) : 'No username'}</span></span>
+            <span class="hold-facts">
+              <span><b>${g.orders.length}</b> order${g.orders.length === 1 ? '' : 's'} · <b>${g.cards}</b> card${g.cards === 1 ? '' : 's'} · ${g.sales.length} sale${g.sales.length === 1 ? '' : 's'}</span>
+              <span class="small muted">Holding since ${esc(saleLabel(g.since))} (${waited})</span>
+            </span>
+            <span class="hold-tags">
+              ${
+                g.unpacked
+                  ? `<span class="status hold-unpacked">${g.unpacked === g.orders.length ? (g.unpacked === 1 ? 'Not packed' : `None packed (${g.unpacked})`) : `${g.unpacked} not packed`}</span>`
+                  : g.packed
+                    ? '<span class="status hold-packed">All packed</span>'
+                    : ''
+              }
+              ${g.postagePaid ? '<span class="status status-live">Postage paid</span>' : '<span class="status order-awaiting-payment">Postage not paid</span>'}
+              ${g.unpaid ? `<span class="status order-cancelled">${g.unpaid} unpaid</span>` : ''}
+              ${weeks >= 4 ? '<span class="status order-awaiting-payment">Over 4 weeks</span>' : ''}
+            </span>
+            <b class="hold-total">${money(g.total)}</b>
+            <span class="row-toggle" aria-hidden="true">${open ? 'Hide' : 'Show'}</span>
+          </button>
+        </div>
+      </td>
+    </tr>
+    ${open ? g.orders.map(trackerRow).join('') : ''}`;
+}
+
+$('#trackerBody').addEventListener('click', (e) => {
+  const t = e.target.closest('[data-hold-toggle]');
+  if (!t) return;
+  const key = t.closest('[data-hold-group]').dataset.holdGroup;
+  holdOpen.has(key) ? holdOpen.delete(key) : holdOpen.add(key);
+  renderTracker();
+});
+$('#trackerBody').addEventListener('change', (e) => {
+  if (!e.target.matches('[data-hold-pick]')) return;
+  const key = e.target.closest('[data-hold-group]').dataset.holdGroup;
+  for (const o of trackerVisible) {
+    if (holdKey(o) !== key || o.status === 'cancelled') continue;
+    e.target.checked ? trackerPicked.add(o.id) : trackerPicked.delete(o.id);
+  }
+  renderTracker();
+});
 
 function renderTrackerBulk(selectable) {
   const n = trackerPicked.size;
@@ -3443,15 +3934,8 @@ async function loadClaimStatus() {
       // Switched off on purpose in Settings: only listing stops, so say so plainly.
       box.insertAdjacentHTML(
         'beforeend',
-        '<div style="margin-top:6px"><b>Listing leftovers is off</b> in <a href="#" data-goto="settings">Settings</a>: unclaimed cards aren\'t put on /leftovers. Claimed cards are still added to bills, and cards claimed after they were listed are still taken down and billed.</div>'
+        '<div style="margin-top:6px"><b>Listing leftovers is off</b> in <a href="#" data-goto="telegram">Telegram settings</a>: unclaimed cards aren\'t put on /leftovers. Claimed cards are still added to bills, and cards claimed after they were listed are still taken down and billed.</div>'
       );
-      const link = box.querySelector('[data-goto]');
-      if (link) {
-        link.onclick = (e) => {
-          e.preventDefault();
-          $('[data-admin-tab="settings"]').click();
-        };
-      }
     }
   } catch (err) {
     box.className = 'notice error';
@@ -3491,24 +3975,72 @@ document.addEventListener('click', (e) => {
   });
 });
 
-$$('[data-admin-tab]').forEach((b) => {
-  b.onclick = () => {
-    $$('.admin-tab').forEach((t) => t.classList.toggle('active', t.id === b.dataset.adminTab));
-    $$('[data-admin-tab]').forEach((x) => x.classList.toggle('active', x === b));
-    if (b.dataset.adminTab === 'products') loadProducts();
-    if (b.dataset.adminTab === 'claimLeftovers') {
-      loadClaimStatus();
-      loadClaimTracker();
-    }
-    if (b.dataset.adminTab === 'orders') loadOrders();
-    if (b.dataset.adminTab === 'analytics') loadAnalytics();
-    if (b.dataset.adminTab === 'tradeShows') loadTradeShows();
-    if (b.dataset.adminTab === 'reviews') loadReviews();
-    if (b.dataset.adminTab === 'promoCodes') loadPromoCodes();
-    // Unsaved edits survive a trip to another tab; only reload when there are none.
-    if (b.dataset.adminTab === 'settings' && !settingsDirty) loadSettings();
-    if (b.dataset.adminTab === 'dashboard') loadStats();
-  };
+/* ------------------------------------------------------------ navigation --- */
+
+// Each page belongs to one menu item; pages in the same group share a row of sub-tabs.
+const TAB_GROUP = {
+  today: 'today',
+  orders: 'orders',
+  claimLeftovers: 'orders',
+  scan: 'orders',
+  products: 'products',
+  credit: 'customers',
+  promoCodes: 'customers',
+  reviews: 'customers',
+  telegram: 'telegram',
+  tradeShows: 'shows',
+  analytics: 'analytics',
+  settings: 'settings',
+};
+// Old links (bookmarks, other code) to pages that were renamed.
+const TAB_ALIAS = { dashboard: 'today', claimScan: 'scan' };
+let currentTab = 'today';
+
+function showTab(name, { updateHash = true } = {}) {
+  const tab = TAB_ALIAS[name] || name;
+  if (!TAB_GROUP[tab] || !$(`#${tab}.admin-tab`)) return;
+  currentTab = tab;
+  $$('.admin-tab').forEach((t) => t.classList.toggle('active', t.id === tab));
+  $$('.admin-nav [data-nav-group]').forEach((b) => {
+    const on = b.dataset.navGroup === TAB_GROUP[tab];
+    b.classList.toggle('active', on);
+    if (on) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
+  $$('.subnav [data-admin-tab]').forEach((b) => {
+    const on = b.dataset.adminTab === tab;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', String(on));
+  });
+  if (updateHash) {
+    try {
+      history.replaceState(null, '', tab === 'today' ? location.pathname : `#${tab}`);
+    } catch { /* not important */ }
+  }
+  window.scrollTo(0, 0);
+
+  if (tab === 'today') loadToday();
+  if (tab === 'products') loadProducts();
+  if (tab === 'claimLeftovers') loadClaimTracker();
+  if (tab === 'scan') loadClaimStatus();
+  if (tab === 'orders') loadOrders();
+  if (tab === 'analytics') loadAnalytics();
+  if (tab === 'tradeShows') loadTradeShows();
+  if (tab === 'reviews') loadReviews();
+  if (tab === 'promoCodes') loadPromoCodes();
+  // Unsaved edits survive a trip to another page; only reload when there are none.
+  if (SETTINGS_PAGES[tab] && !settingsDirty) loadSettings();
+}
+
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-admin-tab]');
+  if (!b) return;
+  e.preventDefault();
+  showTab(b.dataset.adminTab);
+});
+window.addEventListener('hashchange', () => {
+  const name = location.hash.slice(1);
+  if (name && name !== currentTab) showTab(name, { updateHash: false });
 });
 
 $$('.open-product-modal').forEach((b) => (b.onclick = () => openProductModal()));
@@ -3552,10 +4084,22 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeModals();
 });
 
-loadStats();
 loadProducts();
 loadOrders();
 loadAnalytics();
 loadTradeShows();
 loadPromoCodes();
 loadSettings();
+// Open the page named in the address (e.g. /admin#orders), or Today. Today also fills
+// the menu badges, so load it even when another page opens first.
+{
+  const start = TAB_ALIAS[location.hash.slice(1)] || location.hash.slice(1);
+  if (start && TAB_GROUP[start] && start !== 'today') {
+    showTab(start, { updateHash: false });
+    loadToday();
+    // "#settings" is also a section's id, so the browser would scroll down to it on load.
+    window.addEventListener('load', () => window.scrollTo(0, 0));
+  } else {
+    showTab('today', { updateHash: false });
+  }
+}
