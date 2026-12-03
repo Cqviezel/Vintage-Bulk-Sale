@@ -381,10 +381,14 @@ function creditPanel() {
 /** Mail or self-collect, for every unpaid claim bill the buyer may still change. */
 function deliveryPanel() {
   const d = state.claimDelivery;
-  if (!d || !d.orderIds.length) return '';
-  const events = d.events || [];
+  const events = (d && d.events) || [];
+  // Nothing to choose: no unpaid bills and no show coming up.
+  if (!d || (!d.orderIds.length && !events.length)) return '';
   const pickup = d.choice === 'pickup';
   const n = d.orderIds.length;
+  const sub = n
+    ? `For your ${plural(n, 'unpaid claim bill')} and new claims. You can change this until you pay.`
+    : 'For your claims from our claim sales. Choose before you\'re billed, or any time until you pay.';
   const opt = (value, on, title, price, note, disabled = false) => `
     <label class="dlv-opt${on ? ' on' : ''}${disabled ? ' off' : ''}">
       <input type="radio" name="claimDelivery" value="${value}"${on ? ' checked' : ''}${disabled ? ' disabled' : ''}>
@@ -398,7 +402,7 @@ function deliveryPanel() {
     : '';
   return `
     <section class="panel dlv-panel" id="deliveryPanel">
-      <div class="panel-head"><div><h3>Mail or Self-Collect?</h3><p>For your ${plural(n, 'unpaid claim bill')}. You can change this until you pay.</p></div><span class="kpi-ico">${icon('truck')}</span></div>
+      <div class="panel-head"><div><h3>Mail or Self-Collect?</h3><p>${sub}</p></div><span class="kpi-ico">${icon('truck')}</span></div>
       <div class="panel-body">
         ${now}
         <div class="dlv-opts" role="radiogroup" aria-label="Delivery">

@@ -92,20 +92,39 @@ const setClaimDelivery = db.prepare(
    WHERE id = @id AND source = 'claim' AND status = 'awaiting payment'`
 );
 
+const getChoice = db.prepare('SELECT * FROM collect_choices WHERE telegram_user_id = ?');
+const getChoiceByName = db.prepare("SELECT * FROM collect_choices WHERE username <> '' AND lower(username) = lower(?)");
+const saveChoice = db.prepare(
+  `INSERT INTO collect_choices (telegram_user_id, username, show_id) VALUES (@id, @username, @show)
+   ON CONFLICT(telegram_user_id) DO UPDATE SET username = @username, show_id = @show, updated_at = datetime('now')`
+);
+const dropChoice = db.prepare('DELETE FROM collect_choices WHERE telegram_user_id = ?');
+
+/**
+ * The show a claim buyer chose to collect at, as { id, label }, while it's still to come
+ * (null otherwise). By Telegram user id, else by @username.
+ */
+function standingChoice(userId, username) {
+  const row = (Number(userId) > 0 && getChoice.get(Number(userId))) || (username && getChoiceByName.get(String(username).replace(/^@/, '')));
+  return row ? resolveEvent(row.show_id) : null;
+}
+
 /** What a claim bill's delivery is, for the buyer's My Claims page. */
 function claimDeliveryState(customer) {
   const rows = buyerClaimOrders.all({ id: customer.id, handle: customer.username ? '@' + customer.username : '' });
   const unpaid = rows.filter((o) => o.status === 'awaiting payment');
   const open = unpaid.filter((o) => BUYER_CHANGEABLE.has(o.delivery));
   const pickup = open.find((o) => o.delivery === PICKUP);
+  const standing = standingChoice(customer.id, customer.username);
+  const collecting = open.length ? pickup && open.every((o) => o.delivery === PICKUP) : Boolean(standing);
   return {
-    // Unpaid bills the buyer can still choose for (none: nothing to choose).
+    // Unpaid bills the buyer can still choose for (none: the choice is for claims to come).
     orderIds: open.map((o) => o.id),
     // Unpaid bills held by the seller, left as they are.
     heldIds: unpaid.filter((o) => !BUYER_CHANGEABLE.has(o.delivery)).map((o) => o.id),
-    choice: !open.length ? '' : pickup && open.every((o) => o.delivery === PICKUP) ? 'pickup' : 'mail',
-    eventId: pickup ? pickup.pickup_show : '',
-    eventLabel: pickup ? pickup.pickup_label : '',
+    choice: collecting ? 'pickup' : 'mail',
+    eventId: pickup ? pickup.pickup_show : standing ? standing.id : '',
+    eventLabel: pickup ? pickup.pickup_label : standing ? standing.label : '',
     mailing: Math.round(Number(getSettings().mailing || 0) * 100) / 100,
     events: upcomingEvents(),
   };
@@ -119,7 +138,6 @@ function claimDeliveryState(customer) {
 const chooseClaimDelivery = db.transaction((customer, choice, eventId) => {
   const rows = buyerClaimOrders.all({ id: customer.id, handle: customer.username ? '@' + customer.username : '' });
   const open = rows.filter((o) => o.status === 'awaiting payment' && BUYER_CHANGEABLE.has(o.delivery));
-  if (!open.length) return { ok: false, status: 409, error: 'You have no unpaid claim bills to change.' };
 
   let event = null;
   if (choice === 'pickup') {
@@ -128,6 +146,12 @@ const chooseClaimDelivery = db.transaction((customer, choice, eventId) => {
   } else if (choice !== 'mail') {
     return { ok: false, status: 400, error: 'Choose mailing or self-collect.' };
   }
+
+  // Kept for claims billed later (until the show is over); mailing clears it.
+  const standingBefore = standingChoice(customer.id, customer.username);
+  if (event) saveChoice.run({ id: customer.id, username: customer.username || '', show: event.id });
+  else dropChoice.run(customer.id);
+  const standingChanged = (standingBefore && standingBefore.id) !== (event && event.id);
 
   const before = open.map((o) => ({ id: o.id, delivery: o.delivery, total: o.total, label: o.pickup_label }));
   const mailing = Math.round(Number(getSettings().mailing || 0) * 100) / 100;
@@ -145,8 +169,10 @@ const chooseClaimDelivery = db.transaction((customer, choice, eventId) => {
       pickup_label: pickup ? event.label : '',
     });
   });
-  const after = db.prepare(`SELECT id, delivery, total, pickup_label FROM orders WHERE id IN (${open.map(() => '?').join(',')})`).all(...open.map((o) => o.id));
-  const changed = after.some((a) => {
+  const after = open.length
+    ? db.prepare(`SELECT id, delivery, total, pickup_label FROM orders WHERE id IN (${open.map(() => '?').join(',')})`).all(...open.map((o) => o.id))
+    : [];
+  const changed = standingChanged || after.some((a) => {
     const b = before.find((x) => x.id === a.id);
     return !b || b.delivery !== a.delivery || b.total !== a.total || b.label !== a.pickup_label;
   });
@@ -166,6 +192,7 @@ module.exports = {
   labelFor,
   upcomingEvents,
   resolveEvent,
+  standingChoice,
   claimDeliveryState,
   chooseForBuyer,
   PICKUP,

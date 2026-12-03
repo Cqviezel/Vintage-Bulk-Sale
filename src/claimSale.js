@@ -872,10 +872,13 @@ function insertClaimItemFor(post, outcome, channel, card) {
     const holdPaid = others.some((o) => o.delivery === HOLD_PAID);
     const paidMail = others.some((o) => o.delivery === 'Tracked Mailing' && o.fee > 0);
     const holding = others.some((o) => o.delivery === 'Hold Mailing');
-    // Collecting earlier claims at an event that's still to come: this one comes along.
-    const collect = others.map((o) => o.delivery === 'Self-Pickup' && pickup.resolveEvent(o.pickup_show)).find(Boolean);
-    const delivery = holdPaid ? HOLD_PAID : paidMail ? MAIL_PAID : holding ? 'Hold Mailing' : collect ? 'Self-Pickup' : 'Tracked Mailing';
+    // Collecting at a show that's still to come (chosen with the self-collect link, or
+    // earlier claims collected there): this one is set aside for it too.
     const userId = Number(outcome.buyerId);
+    const collect =
+      pickup.standingChoice(userId, outcome.buyerUsername) ||
+      others.map((o) => o.delivery === 'Self-Pickup' && pickup.resolveEvent(o.pickup_show)).find(Boolean);
+    const delivery = holdPaid ? HOLD_PAID : holding ? 'Hold Mailing' : collect ? 'Self-Pickup' : paidMail ? MAIL_PAID : 'Tracked Mailing';
     order = {
       id: newClaimOrderId(),
       buyer: String(outcome.buyer || outcome.buyerUsername || 'Telegram buyer').slice(0, 120),

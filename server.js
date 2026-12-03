@@ -358,6 +358,9 @@ app.get('/cimg/:size(t|l)/:set/:file', async (req, res, next) => {
   }
 });
 
+// The self-collect link buyers are given: their My Claims page, where they pick a show.
+app.get('/collect', (req, res) => res.redirect(302, '/account#claims'));
+
 // express.static would also serve the storefront at these; keep one URL for it.
 app.get(['/index', '/index.html'], (req, res) => {
   const q = req.originalUrl.indexOf('?');

@@ -896,13 +896,13 @@ function toClaimOrder(o, ref = claimSale.channelRef(getSettings().claimTelegram)
   };
 }
 
-// For the claim bills: the next event, and the link that opens the buyer's My Claims page
-// (in the Telegram app when the Mini App is on), where they can switch to self-collect.
-router.get('/claim-collect', (req, res) => {
-  const [next] = pickup.upcomingEvents();
+// The general self-collect link (Trade Shows tab): opens the buyer's My Claims page, in
+// the Telegram app when the Mini App is on, where they opt in to collect at a show.
+router.get('/collect-link', (req, res) => {
   res.json({
-    next: next ? { id: next.id, label: next.label } : null,
-    link: channelHub.appLink(channelHub.siteLink('/account#claims')),
+    website: channelHub.siteLink('/collect').replace(/[?&]src=[^&#]*/, ''),
+    telegram: channelHub.appLink(channelHub.siteLink('/account#claims')),
+    upcoming: pickup.upcomingEvents().length,
   });
 });
 

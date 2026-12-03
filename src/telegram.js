@@ -1164,7 +1164,10 @@ events.on('claimDeliveryChosen', ({ customer, choice, event, orders: changed }) 
   const who = customer.username ? '@' + escapeHtml(customer.username) : escapeHtml(customer.firstName || 'A buyer');
   const what = choice === 'pickup' ? `will <b>self-collect</b> at ${escapeHtml(event.label)}` : 'wants their claims <b>mailed</b>';
   const lines = changed.map((o) => `• <code>${escapeHtml(o.id)}</code> ${escapeHtml(o.delivery)}, total ${money(o.total)}`);
-  notifyAdmin([`📦 ${who} ${what} (chosen on the website).`, ...lines, '', 'Resend the bill if you already sent one.'].join('\n')).catch(() => {});
+  const text = [`📦 ${who} ${what} (chosen on the website).`, ...lines];
+  if (lines.length) text.push('', 'Resend the bill if you already sent one.');
+  if (choice === 'pickup') text.push(lines.length ? 'New claims will be set aside for collection too.' : 'New claims will be set aside for collection.');
+  notifyAdmin(text.join('\n')).catch(() => {});
 });
 
 events.on('productsLive', (rows) => {

@@ -2025,11 +2025,39 @@ let tradeShowCache = [];
 
 async function loadTradeShows() {
   try {
-    tradeShowCache = await api('/api/admin/trade-shows');
+    const [shows, collect] = await Promise.all([
+      api('/api/admin/trade-shows'),
+      api('/api/admin/collect-link').catch(() => null),
+    ]);
+    tradeShowCache = shows;
     renderTradeShowRows();
+    renderCollectLink(collect);
   } catch (err) {
     toast(err.message, true);
   }
+}
+
+/** The one link buyers use to opt in to self-collect at an event (post it anywhere). */
+function renderCollectLink(c) {
+  const box = $('#collectLinkBox');
+  if (!box || !c) return;
+  const row = (label, url, note) => `
+    <div class="collect-link-row">
+      <div><b>${label}</b><div class="small muted">${note}</div></div>
+      <code>${esc(url)}</code>
+      <button class="btn" type="button" data-copy-link="${esc(url)}">Copy</button>
+    </div>`;
+  box.innerHTML =
+    (c.telegram !== c.website ? row('In Telegram', c.telegram, 'Opens the shop app in Telegram, already logged in') : '') +
+    row('In a browser', c.website, 'Opens My Claims; they log in with Telegram') +
+    `<div class="small muted" style="margin-top:8px">${
+      c.upcoming
+        ? `Buyers pick one of your ${c.upcoming === 1 ? 'upcoming show' : c.upcoming + ' upcoming shows'}. Their unpaid claim bills switch to free self-collect, and so do new claims until that show is over. You get a Telegram message each time.`
+        : 'No upcoming shows right now: add one, or buyers will only see mailing.'
+    }</div>`;
+  box.querySelectorAll('[data-copy-link]').forEach(
+    (b) => (b.onclick = async () => toast((await copyToClipboard(b.dataset.copyLink)) ? 'Link copied.' : 'Could not copy. Select it by hand.'))
+  );
 }
 
 function formatShowRange(startDate, endDate) {
@@ -2640,8 +2668,6 @@ $('#removePaynowQr').onclick = async () => {
 // move the real order status, so the buyer's My Claims page follows along.
 let trackerOrders = [];
 let trackerSettings = null;
-// The next event and the buyer's My Claims link, for the self-collect line on bills.
-let trackerCollect = null;
 let trackerFilter = 'open';
 const trackerOpen = new Set();
 // Rows ticked for a bulk action (Mark Paid / Packed / Shipped on many at once).
@@ -2781,7 +2807,6 @@ function trackerMessage(o) {
   const lines = o.items.map((i) => `• ${i.label} – ${money(i.price)}`);
   if (o.fee > 0) lines.push(`• Mailing – ${money(o.fee)}`);
   else if (isMailPaid(o)) lines.push('• Mailing – already paid');
-  else if (o.delivery === 'Self-Pickup' && o.pickupLabel) lines.push(`• Self-collect at ${o.pickupLabel} – free`);
   const fill = {
     name: String(o.buyer || '').split(' ')[0],
     items: lines.join('\n'),
@@ -2790,21 +2815,10 @@ function trackerMessage(o) {
     total: money(o.total),
     paynow: s.paynowNumber || '[add your PayNow number in Settings]',
   };
-  const bill = (s.billingTemplate || '{items}\n\nTotal {total}, PayNow {paynow}').replace(
+  return (s.billingTemplate || '{items}\n\nTotal {total}, PayNow {paynow}').replace(
     /\{(name|items|subtotal|mailing|total|paynow)\}/g,
     (_, k) => fill[k]
   );
-  return bill + collectInvite(o);
-}
-
-/** With an event coming up, mailed bills offer self-collect there instead (free). */
-function collectInvite(o) {
-  const c = trackerCollect;
-  const mailing = o.delivery === 'Tracked Mailing' || o.delivery === 'Tracked Mailing (Paid)';
-  if (!c || !c.next || !c.link || !mailing || o.status !== 'awaiting payment') return '';
-  const [place, when] = c.next.label.split(' · ');
-  const where = [place.split(',')[0], when].filter(Boolean).join(', ');
-  return `\n\n📍 Prefer to collect for free at ${where}? Choose Self-Collect here before you pay:\n${c.link}`;
 }
 
 function trackerRow(o) {
@@ -3018,15 +3032,10 @@ function trackerListText() {
 
 async function loadClaimTracker() {
   try {
-    const [list, settings, collect] = await Promise.all([
-      api('/api/admin/claim-orders'),
-      api('/api/admin/settings'),
-      api('/api/admin/claim-collect').catch(() => null),
-    ]);
+    const [list, settings] = await Promise.all([api('/api/admin/claim-orders'), api('/api/admin/settings')]);
     trackerLoadedAt = Date.now();
     trackerOrders = list;
     trackerSettings = settings;
-    trackerCollect = collect;
     const current = $('#trackerSale').value;
     const sales = [...new Set(list.map((o) => o.sale).filter(Boolean))];
     $('#trackerSale').innerHTML =
