@@ -2274,6 +2274,16 @@ window.addEventListener('beforeunload', (e) => {
   e.returnValue = '';
 });
 
+/** What the shop page shows right now, so the seller sees the effect of Earlier Sales. */
+async function showSalesTotals() {
+  try {
+    const r = await api('/api/reviews');
+    $('#priorSalesTotals').textContent =
+      `The shop page now shows ${r.cardsSold.toLocaleString()} cards sold and ${r.ordersShipped.toLocaleString()} orders shipped` +
+      (r.ordersShipped < 10 ? ' (the strip appears once orders shipped reaches 10).' : '.');
+  } catch { /* not important */ }
+}
+
 async function loadSettings() {
   try {
     const s = await api('/api/admin/settings');
@@ -2287,6 +2297,9 @@ async function loadSettings() {
     $('#settingMailing').value = s.mailing;
     $('#settingMinimum').value = s.minimum;
     $('#settingReservation').value = s.reservation;
+    $('#settingPriorCardsSold').value = s.priorCardsSold || '0';
+    $('#settingPriorOrdersShipped').value = s.priorOrdersShipped || '0';
+    showSalesTotals();
     $('#settingPaynow').value = s.paynow;
     $('#settingPaynowPayee').value = s.paynowPayee || '';
     $('#settingPaynowNumber').value = s.paynowNumber || '';
@@ -2344,6 +2357,8 @@ $('#saveSettings').onclick = async () => {
         mailing: $('#settingMailing').value,
         minimum: $('#settingMinimum').value,
         reservation: $('#settingReservation').value,
+        priorCardsSold: $('#settingPriorCardsSold').value,
+        priorOrdersShipped: $('#settingPriorOrdersShipped').value,
         paynow: $('#settingPaynow').value,
         paynowPayee: $('#settingPaynowPayee').value,
         paynowNumber: $('#settingPaynowNumber').value,
@@ -2354,6 +2369,7 @@ $('#saveSettings').onclick = async () => {
     });
     settingsDirty = false;
     buyerUpdatesOn = $('#settingBuyerUpdates').checked;
+    showSalesTotals();
     toast('Settings saved');
   } catch (err) {
     toast(err.message, true);

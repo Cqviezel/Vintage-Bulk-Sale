@@ -394,6 +394,15 @@
         </section>
 
         <section class="settings-section">
+          <div class="section-intro"><h3>Earlier Sales</h3><p>The shop page shows "orders shipped" and "cards sold", counted from orders in this system. Add sales from before it (or outside it, like trade shows) here and they're added on top.</p></div>
+          <div class="form-grid">
+            <div><label for="settingPriorCardsSold">Earlier Cards Sold</label><input id="settingPriorCardsSold" type="number" min="0" step="1" placeholder="0"></div>
+            <div><label for="settingPriorOrdersShipped">Earlier Orders Shipped</label><input id="settingPriorOrdersShipped" type="number" min="0" step="1" placeholder="0"></div>
+            <p class="full small muted" id="priorSalesTotals" style="margin:0"></p>
+          </div>
+        </section>
+
+        <section class="settings-section">
           <div class="section-intro"><h3>PayNow</h3><p>Shown to buyers on the order confirmation screen.</p></div>
           <div class="form-grid">
             <div><label for="settingPaynowNumber">PayNow Number</label><input id="settingPaynowNumber" placeholder="e.g. 9123 4567"></div>
