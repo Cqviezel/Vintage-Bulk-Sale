@@ -1,21 +1,26 @@
 /* Crazed TCG — seller admin (and its sign-in page)
-   Same system as the storefront and /account: white surfaces, 1px borders,
-   one brand green, gold for anything that needs attention. */
+   Same "Candy" system as the storefront and /account (css/store.css): lavender page,
+   white surfaces, 1px borders, one brand purple, pink for anything that needs
+   attention, Fredoka for headings and numbers. Keep these tokens in step with store.css. */
+
+@font-face{font-family:'Inter';font-style:normal;font-weight:400 800;font-display:swap;src:url(/fonts/inter-latin.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:'Fredoka';font-style:normal;font-weight:500 700;font-display:swap;src:url(/fonts/fredoka-latin.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 
 :root{
-  --bg:#f6f6f4;--surface:#fff;--subtle:#fafaf8;--hover:#f2f2ef;
-  --border:#e6e4df;--border-strong:#d4d1ca;
-  --text:#181b19;--text-2:#565c58;--text-3:#8b908c;
-  --brand:#1f3a2e;--brand-hover:#2b4c3d;--brand-soft:#edf2ee;--brand-ink:#24503d;
-  --gold:#b8913f;--gold-soft:#fbf6ea;--gold-border:#ecdcb4;--gold-ink:#7a5c1c;
+  --bg:#f6f2ff;--surface:#fff;--subtle:#fbf9ff;--hover:#f3efff;
+  --border:#e6e0f5;--border-strong:#cfc6e8;
+  --text:#181b19;--text-2:#565c58;--text-3:#6b706c;
+  --brand:#6b4ee6;--brand-hover:#5a3fd0;--brand-soft:#f2eeff;--brand-ink:#4f37b8;
+  --gold:#ec4f97;--gold-soft:#fff1f7;--gold-border:#ffd3e6;--gold-ink:#b42f6c;
   --blue-soft:#eef4fb;--blue-ink:#2f5d86;--violet-soft:#f3f0fa;--violet-ink:#5b4a8a;
   --teal-soft:#ecf6f3;--teal-ink:#24695a;--green-soft:#edf6ef;--green-ink:#2f6b40;
-  --red-soft:#fbefee;--red-ink:#9a3f3a;--grey-soft:#f0f0ee;--grey-ink:#5d655f;
+  --red-soft:#fbefee;--red-ink:#9a3f3a;--grey-soft:#f2f0f7;--grey-ink:#5d5a68;
   --radius:10px;--radius-lg:14px;
-  --shadow-xs:0 1px 2px rgba(20,24,22,.04);
-  --shadow-sm:0 1px 3px rgba(20,24,22,.06),0 1px 2px rgba(20,24,22,.04);
-  --shadow-lg:0 24px 60px -20px rgba(20,24,22,.35);
+  --shadow-xs:0 1px 2px rgba(43,35,80,.05);
+  --shadow-sm:0 1px 2px rgba(43,35,80,.04),0 2px 8px -2px rgba(43,35,80,.06);
+  --shadow-lg:0 2px 6px rgba(43,35,80,.05),0 16px 36px -10px rgba(43,35,80,.16),0 40px 80px -30px rgba(43,35,80,.30);
   --font:'Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --display:'Fredoka','Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
   /* names older markup in admin.js still uses inline */
   --ink:var(--text);--muted:var(--text-2);--line:var(--border);--surface2:var(--hover);--forest:var(--brand);--forest2:var(--brand-ink);--danger:var(--red-ink)
 }
@@ -143,7 +148,7 @@ label{display:block;margin-bottom:6px;font-size:12.5px;font-weight:600;color:var
 input,select,textarea{width:100%;min-height:40px;padding:9px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface);font-size:14px;outline:none;transition:border-color .15s,box-shadow .15s}
 textarea{min-height:90px;resize:vertical;line-height:1.5}
 select{appearance:none;-webkit-appearance:none;padding-right:34px;cursor:pointer;background:var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238b908c' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 11px center}
-input:focus,select:focus,textarea:focus{border-color:var(--brand);box-shadow:0 0 0 3px rgba(31,58,46,.12)}
+input:focus,select:focus,textarea:focus{border-color:var(--brand);box-shadow:0 0 0 3px rgba(107,78,230,.16)}
 input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none}
 input[type="checkbox"],input[type="radio"]{width:auto;min-height:0;accent-color:var(--brand)}
 input[type="file"]{padding:6px;font-size:13px;color:var(--text-2);cursor:pointer}
@@ -161,8 +166,8 @@ input[type="file"]::file-selector-button:hover{background:var(--border)}
 .settings-section .section-intro p{margin-top:4px;font-size:13px;color:var(--text-2);line-height:1.55}
 
 /* ---------- notices ---------- */
-.notice{padding:12px 14px;border-radius:10px;border:1px solid #d9e4dc;background:var(--brand-soft);color:#3c5446;font-size:13px;line-height:1.55}
-.notice.warn{border-color:var(--gold-border);background:var(--gold-soft);color:#5d4a1f}
+.notice{padding:12px 14px;border-radius:10px;border:1px solid #e2daf9;background:var(--brand-soft);color:#43369a;font-size:13px;line-height:1.55}
+.notice.warn{border-color:var(--gold-border);background:var(--gold-soft);color:#86224f}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 /* Restore Order window */
 .restore-list{list-style:none;margin:12px 0 0;padding:0;max-height:min(42vh,360px);overflow:auto;border:1px solid var(--border);border-radius:10px}
@@ -199,8 +204,8 @@ input[type="file"]::file-selector-button:hover{background:var(--border)}
 .scope-toggle button:hover{color:var(--text)}
 .scope-toggle button.active{background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm)}
 .scope-toggle span{min-width:22px;height:20px;padding:0 6px;border-radius:10px;display:inline-grid;place-items:center;background:var(--surface);border:1px solid var(--border);font-size:11.5px;color:var(--text-2)}
-.scope-toggle button.active span{background:var(--brand-soft);border-color:#cfdcd3;color:var(--brand-ink)}
-.scope-note{padding:10px 20px;border-bottom:1px solid var(--border);background:var(--gold-soft);color:#5d4a1f}
+.scope-toggle button.active span{background:var(--brand-soft);border-color:#dcd3fb;color:var(--brand-ink)}
+.scope-note{padding:10px 20px;border-bottom:1px solid var(--border);background:var(--gold-soft);color:#86224f}
 .scope-note a{font-weight:600;text-decoration:underline;text-underline-offset:3px}
 
 /* ---------- pagination ---------- */
@@ -223,7 +228,7 @@ input[type="file"]::file-selector-button:hover{background:var(--border)}
 .set-group-grid{padding:16px 2px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px}
 .product{display:flex;flex-direction:column;min-width:0;padding-bottom:10px;background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden}
-.product-image{position:relative;aspect-ratio:1/1.1;padding:12px;display:grid;place-items:center;background:#f4f4f1;border-bottom:1px solid var(--border)}
+.product-image{position:relative;aspect-ratio:1/1.1;padding:12px;display:grid;place-items:center;background:#f6f3fd;border-bottom:1px solid var(--border)}
 .product-image img{width:100%;height:100%;object-fit:contain}
 .product .price{position:absolute;top:8px;right:8px;padding:3px 8px;border-radius:6px;background:var(--brand);color:#fff;font-size:12.5px;font-weight:700}
 .product h3{margin:10px 12px 0;font-size:13.5px;font-weight:650;line-height:1.3}
@@ -279,7 +284,7 @@ input[type="file"]::file-selector-button:hover{background:var(--border)}
 .an-status-bar span{display:block;height:100%;border-radius:4px;background:var(--brand-ink)}
 
 /* ---------- modals ---------- */
-.modal-bg{position:fixed;inset:0;z-index:110;display:none;align-items:center;justify-content:center;padding:16px;background:rgba(16,22,18,.5);backdrop-filter:blur(2px)}
+.modal-bg{position:fixed;inset:0;z-index:110;display:none;align-items:center;justify-content:center;padding:16px;background:rgba(30,22,60,.45);backdrop-filter:blur(2px)}
 .modal-bg.show{display:flex}
 .modal{width:min(820px,100%);max-height:92vh;overflow:auto;border-radius:16px;background:var(--surface);box-shadow:var(--shadow-lg)}
 .modal>.panel-head{position:sticky;top:0;z-index:5;background:var(--surface)}
@@ -422,7 +427,7 @@ table.tracker td.c,table.tracker th.c{width:54px;padding-left:4px;padding-right:
 .ac-card{display:flex;flex-direction:column;border:1px solid var(--border);border-radius:10px;background:var(--surface);overflow:hidden;transition:border-color .15s,box-shadow .15s}
 .ac-card:hover{border-color:var(--border-strong);box-shadow:var(--shadow-sm)}
 .ac-card.picked{border-color:var(--brand);box-shadow:0 0 0 1px var(--brand)}
-.ac-card-img{position:relative;display:grid;place-items:center;aspect-ratio:1/1.12;padding:8px;border:0;background:#f4f4f1;cursor:copy}
+.ac-card-img{position:relative;display:grid;place-items:center;aspect-ratio:1/1.12;padding:8px;border:0;background:#f6f3fd;cursor:copy}
 .ac-card-img img{width:100%;height:100%;object-fit:contain}
 .ac-have{position:absolute;top:6px;right:6px;min-width:24px;height:24px;padding:0 6px;border-radius:12px;display:grid;place-items:center;background:var(--brand);color:#fff;font-size:12px;font-weight:700}
 .ac-card-meta{padding:8px 10px 0}
@@ -473,8 +478,8 @@ table.tracker td.c,table.tracker th.c{width:54px;padding-left:4px;padding-right:
 .toast.error{background:#7d3b35}
 
 /* ---------- sign-in page ---------- */
-.login-wrap{min-height:100vh;display:grid;place-items:center;padding:20px;background:radial-gradient(700px 360px at 50% 0%,rgba(31,58,46,.08),transparent 70%),var(--bg)}
-.login-card{width:min(400px,100%);padding:32px;border:1px solid var(--border);border-radius:18px;background:var(--surface);box-shadow:0 1px 2px rgba(20,24,22,.04),0 24px 60px -24px rgba(20,24,22,.22)}
+.login-wrap{min-height:100vh;display:grid;place-items:center;padding:20px;background:radial-gradient(700px 360px at 50% 0%,rgba(107,78,230,.12),transparent 70%),var(--bg)}
+.login-card{width:min(400px,100%);padding:32px;border:1px solid var(--border);border-radius:18px;background:var(--surface);box-shadow:0 1px 2px rgba(43,35,80,.04),0 24px 60px -24px rgba(43,35,80,.22)}
 .login-card h1{font-size:22px;font-weight:700;letter-spacing:-.02em}
 .login-card p.sub{margin:4px 0 22px;color:var(--text-2);font-size:13.5px}
 .login-card label{margin-top:14px}
@@ -656,3 +661,9 @@ body.has-save-bar .admin-main{padding-bottom:110px}
   .modal-bg#quickSearch{padding-top:12px}
   .qs-foot{display:none}
 }
+
+/* ---------- Candy headings: Fredoka for titles and big numbers, as on the storefront ---------- */
+.brand b,.admin-top h1,.panel-head h2,.section-intro h3,.modal .panel-head h2,.today-h,
+.stat strong,.todo-card strong,.login-card h1{font-family:var(--display);font-weight:600;letter-spacing:0}
+.admin-top h1{font-size:27px}
+.stat strong,.todo-card strong{font-weight:600}

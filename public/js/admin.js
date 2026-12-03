@@ -2273,7 +2273,7 @@ function renderReviewRows() {
         .map(
           (r) => `<tr>
             <td>${esc(r.name)}</td>
-            <td style="color:#b8913f;white-space:nowrap">${starsText(r.rating)}</td>
+            <td style="color:var(--gold);white-space:nowrap">${starsText(r.rating)}</td>
             <td>${esc(r.body)}</td>
             <td><div class="row-actions">
               <button data-edit-review="${esc(r.id)}">Edit</button>
