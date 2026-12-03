@@ -92,6 +92,16 @@ db.exec(`
 
   CREATE INDEX IF NOT EXISTS idx_trade_shows_start ON trade_shows(start_date);
 
+  -- Buyer reviews the seller copies in by hand (from Telegram DMs and the like) for the
+  -- storefront's "What buyers say" section.
+  CREATE TABLE IF NOT EXISTS reviews (
+    id          TEXT PRIMARY KEY,
+    name        TEXT NOT NULL,
+    rating      INTEGER NOT NULL DEFAULT 5,
+    body        TEXT NOT NULL,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
   CREATE TABLE IF NOT EXISTS promo_codes (
     code          TEXT PRIMARY KEY,
     type          TEXT NOT NULL DEFAULT 'percent',

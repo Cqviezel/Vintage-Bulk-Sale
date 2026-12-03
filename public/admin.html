@@ -30,6 +30,7 @@
       <div class="nav-label">Catalogue</div>
       <button data-admin-tab="products"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5-9 5-9-5 9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg>Products</button>
       <button data-admin-tab="tradeShows"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>Trade Shows</button>
+      <button data-admin-tab="reviews"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/></svg>Reviews</button>
       <div class="nav-label">Store</div>
       <button data-admin-tab="settings"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</button>
     </nav>
@@ -297,6 +298,24 @@
           <table>
             <thead><tr><th>Dates</th><th>Venue</th><th>Location</th><th>Table #</th><th>Actions</th></tr></thead>
             <tbody id="tradeShowsBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="admin-tab" id="reviews">
+      <div class="admin-top">
+        <div><h1>Reviews</h1><p>Kind words from buyers, shown under &ldquo;What Buyers Say&rdquo; on the storefront.</p></div>
+        <div class="actions"><button class="btn primary" id="openReviewModal">Add Review</button></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head">
+          <div><h2>Buyer Reviews</h2><div class="small muted">Copy them in from Telegram messages. The newest 12 show on the site; the section hides when there are none.</div></div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Buyer</th><th>Rating</th><th>Review</th><th>Actions</th></tr></thead>
+            <tbody id="reviewsBody"></tbody>
           </table>
         </div>
       </div>
@@ -574,6 +593,28 @@
       <div class="actions" style="justify-content:flex-end;margin-top:16px">
         <button class="btn modal-close" type="button">Cancel</button>
         <button class="btn primary" id="saveTradeShow" type="button">Save Show</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="reviewModal">
+  <div class="modal" style="width:min(560px,100%)">
+    <div class="panel-head">
+      <div><h2 id="reviewModalTitle">Add Review</h2></div>
+      <button class="close modal-close" aria-label="Close">&times;</button>
+    </div>
+    <div class="panel-body">
+      <div class="form-grid">
+        <input type="hidden" id="reviewId">
+        <div><label for="reviewName">Buyer Name</label><input id="reviewName" maxlength="60" placeholder="Jia Hui, or @handle"></div>
+        <div><label for="reviewRating">Rating</label><select id="reviewRating"><option value="5">★★★★★ 5</option><option value="4">★★★★☆ 4</option><option value="3">★★★☆☆ 3</option><option value="2">★★☆☆☆ 2</option><option value="1">★☆☆☆☆ 1</option></select></div>
+        <div class="full"><label for="reviewBody">Review</label><textarea id="reviewBody" rows="4" maxlength="400" placeholder="Cards arrived well packed and exactly as described!"></textarea></div>
+      </div>
+      <div id="reviewError" class="notice error hidden" style="margin-top:12px"></div>
+      <div class="actions" style="justify-content:flex-end;margin-top:16px">
+        <button class="btn modal-close" type="button">Cancel</button>
+        <button class="btn primary" id="saveReview" type="button">Save Review</button>
       </div>
     </div>
   </div>

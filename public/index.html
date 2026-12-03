@@ -4,16 +4,16 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Crazed TCG — Vintage Pokémon Singles</title>
-<meta name="description" content="Vintage Pokémon singles from $2. PayNow checkout, Tracked Mailing and live claim sales on Telegram.">
+<meta name="description" content="Vintage Pokémon singles from $1. PayNow checkout, Tracked Mailing and live claim sales on Telegram.">
 <link rel="icon" href="/img/favicon.png" sizes="64x64">
 <link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
 <meta property="og:title" content="Crazed TCG — Vintage Pokémon Singles">
-<meta property="og:description" content="Vintage Pokémon singles from $2. PayNow checkout, Tracked Mailing and live claim sales on Telegram.">
+<meta property="og:description" content="Vintage Pokémon singles from $1. PayNow checkout, Tracked Mailing and live claim sales on Telegram.">
 <meta property="og:image" content="/img/logo.jpg">
 <meta property="og:type" content="website">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..800&family=Inter+Tight:wght@600..800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..800&family=Fredoka:wght@500..700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/css/store.css">
 </head>
 <body>
@@ -86,10 +86,17 @@
 <div class="page">
 
   <section class="hero">
+    <svg class="hero-spark s1" viewBox="0 0 24 24" aria-hidden="true"><path fill="#ff5fa2" d="M12 0c1 7 5 11 12 12-7 1-11 5-12 12-1-7-5-11-12-12 7-1 11-5 12-12z"/></svg>
+    <svg class="hero-spark s2" viewBox="0 0 24 24" aria-hidden="true"><path fill="#7b5cff" d="M12 0c1 7 5 11 12 12-7 1-11 5-12 12-1-7-5-11-12-12 7-1 11-5 12-12z"/></svg>
     <div class="hero-copy">
       <div class="hero-chip" id="heroStock" hidden></div>
-      <h1>Vintage Pokémon Singles <br><em>Ready To Ship</em></h1>
-      <p>Hand-picked cards from every era, from $2. <br><span class="hero-more">Check out with PayNow and get your cards by tracked mailing.</span></p>
+      <h1>Vintage Pokémon cards <em>from $1!</em></h1>
+      <p>Hand-picked singles from every era. Grab yours before someone else claims it!</p>
+      <ul class="hero-stickers" aria-label="Why shop with us">
+        <li><span aria-hidden="true">💸</span> From $1</li>
+        <li><span aria-hidden="true">⚡</span> PayNow</li>
+        <li><span aria-hidden="true">📦</span> Tracked mail</li>
+      </ul>
       <form class="hero-search" id="heroSearchForm" role="search">
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         <input id="heroSearch" type="search" placeholder="Search by card, set or artist" data-short-placeholder="Search cards or sets" aria-label="Search cards" autocomplete="off" enterkeyhint="search">
@@ -103,26 +110,14 @@
         <a href="#" id="joinTelegram">Join Our Telegram</a>
       </div>
     </div>
+    <div class="hero-art" aria-hidden="true">
+      <i class="hero-card k1"></i><i class="hero-card k2"></i>
+      <img class="hero-logo" src="/img/logo.jpg" alt="" width="180" height="180">
+      <span class="hero-bubble" id="heroBubble">zzz… new cards weekly</span>
+    </div>
   </section>
 
-  <section class="features" aria-label="Why shop with us">
-    <div class="feature">
-      <span class="f-ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg></span>
-      <div><b>Cards From $2</b><span>Singles for every budget</span></div>
-    </div>
-    <div class="feature">
-      <span class="f-ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="14" rx="2"/><path d="M2 10h20"/><path d="M16 15h2"/></svg></span>
-      <div><b>PayNow Checkout</b><span>Scan, pay and you're done</span></div>
-    </div>
-    <div class="feature">
-      <span class="f-ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 4h14v12H1z"/><path d="M15 8h4l4 4v4h-8z"/><circle cx="5.5" cy="18.5" r="2"/><circle cx="18.5" cy="18.5" r="2"/></svg></span>
-      <div><b>Tracked Mailing</b><span>Every order is mailed with tracking</span></div>
-    </div>
-    <a class="feature feature-link" href="#" data-claim-link>
-      <span class="f-ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg></span>
-      <div><b>Telegram Claim Sales</b><span>Claim cards live in our channel</span></div>
-    </a>
-  </section>
+  <div class="proof hidden" id="proofStrip" aria-label="Shop track record"></div>
 
   <a class="leftovers-promo hidden" id="leftoversPromo" href="/leftovers">
     <span class="lp-ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg></span>
@@ -258,6 +253,14 @@
     </div>
   </main>
   <div class="facets-scrim" id="facetsScrim"></div>
+
+  <section class="reviews hidden" id="reviewsSection">
+    <div class="section-head">
+      <h2>What Buyers Say</h2>
+      <p>From messages buyers sent us after their cards arrived.</p>
+    </div>
+    <div class="review-row" id="reviewsRow"></div>
+  </section>
 
   <section class="claims-cta">
     <div class="cc-ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5-9 5-9-5 9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg></div>
@@ -478,6 +481,15 @@
 
 <div class="added-pop" id="addedNotice" role="status" aria-live="polite" hidden></div>
 
+<!-- Phones: app-style tabs, always in reach of a thumb. -->
+<nav class="tabbar" aria-label="Shop sections">
+  <a class="tab" href="/" data-tab="home"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 3l9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg><span>Home</span></a>
+  <a class="tab" href="/#catalogue" data-tab="cards" id="tabCards"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="13" height="17" rx="2"/><path d="M8 2h11a2 2 0 0 1 2 2v14"/></svg><span>Cards</span></a>
+  <a class="tab" href="/leftovers" data-tab="leftovers"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg><span>Leftovers</span></a>
+  <a class="tab" href="/account" data-tab="claims"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5-9 5-9-5 9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg><span>My Claims</span></a>
+  <button type="button" class="tab" data-tab="cart" id="tabCart"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg><span>Cart</span><b class="tab-count" id="tabCartCount" hidden>0</b></button>
+</nav>
+
 <div class="cart-bar" id="cartBar" hidden>
   <div class="cart-bar-info" role="status" aria-live="polite"><b id="cartBarCount">0 cards</b><span id="cartBarTotal">$0.00</span></div>
   <button class="cart-bar-btn" id="cartBarOpen" type="button">View Cart</button>
@@ -495,7 +507,7 @@
       "name": "Crazed TCG",
       "url": "https://crazedtcg.com/",
       "logo": "https://crazedtcg.com/img/logo.jpg",
-      "description": "Vintage Pokémon singles from $2. PayNow checkout, Tracked Mailing and live claim sales on Telegram."
+      "description": "Vintage Pokémon singles from $1. PayNow checkout, Tracked Mailing and live claim sales on Telegram."
     },
     {
       "@type": "WebSite",

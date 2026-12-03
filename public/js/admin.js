@@ -1896,6 +1896,99 @@ async function submitRestore(p) {
   }
 }
 
+/* --------------------------------------------------------------- reviews --- */
+
+let reviewCache = [];
+const starsText = (n) => '★'.repeat(n) + '☆'.repeat(5 - n);
+
+async function loadReviews() {
+  try {
+    reviewCache = await api('/api/admin/reviews');
+    renderReviewRows();
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+
+function renderReviewRows() {
+  $('#reviewsBody').innerHTML = reviewCache.length
+    ? reviewCache
+        .map(
+          (r) => `<tr>
+            <td>${esc(r.name)}</td>
+            <td style="color:#b8913f;white-space:nowrap">${starsText(r.rating)}</td>
+            <td>${esc(r.body)}</td>
+            <td><div class="row-actions">
+              <button data-edit-review="${esc(r.id)}">Edit</button>
+              <button data-delete-review="${esc(r.id)}">Delete</button>
+            </div></td>
+          </tr>`
+        )
+        .join('')
+    : '<tr><td colspan="4" class="muted">No reviews yet. Add one and it appears on the storefront.</td></tr>';
+
+  $$('[data-edit-review]').forEach((b) => (b.onclick = () => openReviewModal(b.dataset.editReview)));
+  $$('[data-delete-review]').forEach((b) => (b.onclick = () => removeReview(b.dataset.deleteReview)));
+}
+
+function openReviewModal(id) {
+  const r = id ? reviewCache.find((x) => x.id === id) : null;
+  if (id && !r) return;
+  $('#reviewError').classList.add('hidden');
+  $('#reviewModalTitle').textContent = r ? 'Edit Review' : 'Add Review';
+  $('#reviewId').value = r ? r.id : '';
+  $('#reviewName').value = r ? r.name : '';
+  $('#reviewRating').value = String(r ? r.rating : 5);
+  $('#reviewBody').value = r ? r.body : '';
+  openModal('#reviewModal');
+}
+
+async function saveReview() {
+  const button = $('#saveReview');
+  const errorBox = $('#reviewError');
+  errorBox.classList.add('hidden');
+  button.disabled = true;
+  button.textContent = 'Saving…';
+  try {
+    const id = $('#reviewId').value;
+    const payload = {
+      name: $('#reviewName').value.trim(),
+      rating: Number($('#reviewRating').value),
+      body: $('#reviewBody').value.trim(),
+    };
+    if (id) {
+      await api(`/api/admin/reviews/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(payload) });
+    } else {
+      await api('/api/admin/reviews', { method: 'POST', body: JSON.stringify(payload) });
+    }
+    closeModals();
+    await loadReviews();
+    toast('Review saved — storefront updated');
+  } catch (err) {
+    errorBox.textContent = err.message;
+    errorBox.classList.remove('hidden');
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Save Review';
+  }
+}
+
+async function removeReview(id) {
+  const r = reviewCache.find((x) => x.id === id);
+  if (!r) return;
+  if (!confirm(`Remove ${r.name}'s review from the site?`)) return;
+  try {
+    await api(`/api/admin/reviews/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    await loadReviews();
+    toast('Review removed');
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+
+$('#openReviewModal').onclick = () => openReviewModal();
+$('#saveReview').onclick = saveReview;
+
 /* ----------------------------------------------------------- trade shows --- */
 
 let tradeShowCache = [];
@@ -3164,6 +3257,7 @@ $$('[data-admin-tab]').forEach((b) => {
     if (b.dataset.adminTab === 'orders') loadOrders();
     if (b.dataset.adminTab === 'analytics') loadAnalytics();
     if (b.dataset.adminTab === 'tradeShows') loadTradeShows();
+    if (b.dataset.adminTab === 'reviews') loadReviews();
     if (b.dataset.adminTab === 'promoCodes') loadPromoCodes();
     // Unsaved edits survive a trip to another tab; only reload when there are none.
     if (b.dataset.adminTab === 'settings' && !settingsDirty) loadSettings();
