@@ -136,6 +136,11 @@ img{display:block;max-width:100%;height:auto}
 
 /* ---------- trade shows ---------- */
 .shows{margin-top:40px}
+.shows-collect{display:flex;align-items:center;justify-content:space-between;gap:10px 16px;flex-wrap:wrap;margin-top:12px;padding:12px 14px;border:1px dashed var(--border-strong);border-radius:12px;font-size:13.5px;color:var(--text-2)}
+.shows-collect p{margin:0;flex:1 1 260px}
+.shows-collect b{color:var(--text)}
+.shows-collect .btn-outline{flex:none}
+@media (max-width:520px){.shows-collect .btn-outline{width:100%;justify-content:center}}
 /* ---------- social proof ---------- */
 .proof{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 12px;margin-top:12px;padding:10px 16px;border-radius:var(--radius-lg);background:var(--gold-soft);border:1px solid var(--gold-border);font-size:13.5px;color:var(--gold-ink);text-align:center}
 .proof b{color:var(--text);font-weight:750}
@@ -167,11 +172,16 @@ img{display:block;max-width:100%;height:auto}
 .show-badge.live{background:var(--brand-soft);border-color:#ddd3ff;color:var(--brand-ink)}
 .show-badge.live::before{content:"";width:6px;height:6px;border-radius:50%;background:#3fae64}
 .show-facts{list-style:none;margin:3px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:2px 12px}
-.show-facts li{display:flex;align-items:center;gap:5px;font-size:12.5px;color:var(--text-2);white-space:nowrap}
-.show-facts .i{width:13px;height:13px;color:var(--text-3)}
+.show-facts li{display:flex;align-items:flex-start;gap:5px;min-width:0;font-size:12.5px;line-height:1.4;color:var(--text-2)}
+.show-facts .i{flex:none;width:13px;height:13px;margin-top:2px;color:var(--text-3)}
 .show-facts b{color:var(--text)}
 .show-link{flex-shrink:0;font-size:13px;font-weight:650;color:var(--brand-ink)}
 .show-link:hover{text-decoration:underline;text-underline-offset:3px}
+/* Phones: long venue names wrap inside the card, and Directions sits under the details. */
+@media (max-width:600px){
+  .show-card{display:grid;grid-template-columns:50px minmax(0,1fr);align-items:start;row-gap:6px}
+  .show-link{grid-column:2}
+}
 
 /* ---------- catalogue ---------- */
 .catalogue{margin-top:40px;scroll-margin-top:72px}
