@@ -640,9 +640,9 @@ function shellHtml() {
 
 function gateHtml(botId) {
   const ticks = [
-    'Shop vintage Pokémon singles any day of the week',
-    "See every card you've claimed in our Telegram channel",
-    'Check what you owe and track your orders',
+    'Shop vintage singles from $1, any day of the week',
+    "See every card you've called dibs on in our Telegram sales",
+    'Check what you owe and follow your parcel',
   ];
   return `
     <div class="gate">
@@ -650,8 +650,8 @@ function gateHtml(botId) {
         <a class="logo-row" href="/"><img src="${esc(window.CTCG_LOGO)}" alt="">Crazed TCG</a>
         <div class="gate-hero">
           <div class="stock" id="stock" hidden></div>
-          <h2>Shop the store.<br><em>Track your claims.</em></h2>
-          <p class="lede">Your Crazed TCG account is home to our online store and every card you claim on Telegram.</p>
+          <h2>Your claims, <br><em>all in one spot.</em></h2>
+          <p class="lede">Shop online any day, claim live on Telegram, and keep track of it all right here.</p>
           <ul class="ticks">${ticks.map((t) => `<li>${icon('checkCircle')}${t}</li>`).join('')}</ul>
         </div>
         <div class="gate-foot">
@@ -664,8 +664,8 @@ function gateHtml(botId) {
         <div class="gate-col">
           <div class="gate-card">
             <div class="eyebrow">${icon('user')}My Account</div>
-            <h1>Welcome To Crazed TCG</h1>
-            <p class="sub">Log in with the Telegram account you use for claims, and we'll show all your cards and orders here.</p>
+            <h1>Hey, Collector! 👋</h1>
+            <p class="sub">Log in with the Telegram account you claim with and we'll pull up all your cards and orders.</p>
             <a class="btn btn-lg btn-block btn-tg" id="gateLogin" href="${botId ? esc(loginUrl(botId)) : '#'}">${icon('send')}Log In With Telegram</a>
             <div class="divider">Or</div>
             <a class="btn btn-lg btn-block btn-secondary" href="/">${icon('bag', 'i-sm')}Just Browsing? Shop The Store</a>

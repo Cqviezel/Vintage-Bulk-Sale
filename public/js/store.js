@@ -789,8 +789,8 @@ function renderProof(data) {
 
   const facts = [];
   if (data && data.ordersShipped >= PROOF_MIN_ORDERS) {
-    facts.push(`<span><b>${data.ordersShipped.toLocaleString()}</b> orders sent</span>`);
-    if (data.cardsSold) facts.push(`<span><b>${data.cardsSold.toLocaleString()}</b> cards sold</span>`);
+    facts.push(`<span><i aria-hidden="true">📦</i><b>${data.ordersShipped.toLocaleString()}</b> orders shipped</span>`);
+    if (data.cardsSold) facts.push(`<span><i aria-hidden="true">🃏</i><b>${data.cardsSold.toLocaleString()}</b> cards sold</span>`);
   }
   if (reviews.length) {
     const avg = reviews.reduce((n, r) => n + r.rating, 0) / reviews.length;
@@ -998,7 +998,7 @@ function renderProducts(replaceUrl) {
         })
         .join('')
     : STORE_MODE === 'leftovers' && !catalog.length
-      ? `<div class="empty-state"><span class="es-ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg></span><h3>No Leftovers Right Now</h3><p>Every card from our recent claim sales has found a home. Cards nobody claims show up here about 2 hours after they're posted.</p><div class="es-actions"><a class="btn-solid" href="#" data-claim-link>Join The Claim Channel</a><a class="btn-outline" href="/">Browse All Cards</a></div></div>`
+      ? `<div class="empty-state"><span class="es-ico"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg></span><h3>All Snapped Up!</h3><p>Every card from our recent claim sales has found a home. Cards nobody claims show up here about 2 hours after they're posted.</p><div class="es-actions"><a class="btn-solid" href="#" data-claim-link>Join The Claim Channel</a><a class="btn-outline" href="/">Browse All Cards</a></div></div>`
       : noResultsHtml(filters);
 
   // Nothing at all on /leftovers: drop the filters and show a proper empty state.
@@ -2795,11 +2795,11 @@ function applyStoreMode() {
 
   document.body.classList.add('store-leftovers');
   $('.hero h1').innerHTML = 'Claim sale <em>leftovers!</em>';
-  $('.hero p').textContent = 'Cards nobody claimed in our Telegram claim sales. Each is a single copy at its claim sale price.';
+  $('.hero p').textContent = 'Cards nobody claimed in our Telegram sales, still at claim prices. One copy each, so snooze, you lose!';
   $('#heroLatest').closest('.hero-links').innerHTML =
     '<a href="/">Browse All Cards</a><span aria-hidden="true">&middot;</span><a href="#" id="joinTelegram">Join The Claim Channel</a>';
-  $('#catalogue .section-head h2').textContent = 'Leftover Claim Sale Cards';
-  $('#catalogue .section-head p').textContent = 'Each card links to its Telegram post, where you can check its condition.';
+  $('#catalogue .section-head h2').innerHTML = '<span class="h-emoji" aria-hidden="true">🎁</span>Leftover Loot';
+  $('#catalogue .section-head p').textContent = 'Each card links to its Telegram post, so you can check its condition.';
   $('#leftoversPromo').classList.add('hidden');
   $('#heroBubble').textContent = 'last chance cards!';
   $('#newSection').classList.add('hidden');
@@ -2813,7 +2813,7 @@ function renderLeftoversPromo() {
   if (!box || STORE_MODE === 'leftovers') return;
   const n = products.filter((p) => p.channel === 'claim').length;
   box.classList.toggle('hidden', !n);
-  $('#leftoversCount').textContent = `${n} card${n === 1 ? '' : 's'} nobody claimed in our Telegram claim sales, at claim sale prices.`;
+  $('#leftoversCount').textContent = `${n} unclaimed card${n === 1 ? '' : 's'} from our Telegram sales, still at claim prices.`;
 }
 
 applyStoreMode();
