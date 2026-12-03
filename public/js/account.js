@@ -370,7 +370,7 @@ function creditPanel() {
         <div class="credit-sub">${c.balance > 0 ? `Ready to use at checkout${c.expiresAt ? ` · use by ${esc(fmtIsoDate(c.expiresAt))}` : ''}` : zeroNote}</div>
         <div class="credit-bar" role="progressbar" aria-label="Progress to your next ${short(c.amount)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span style="width:${pct}%"></span></div>
         <div class="credit-next"><b class="num">${money(c.toNext)}</b> more to earn your next ${short(c.amount)}</div>
-        <p class="credit-fine">Counts every paid order, store and claim sale. Credit can pay for up to ${c.maxShare}% of the cards in a store order (not postage, not with a promo code), and is kept as long as you order at least once every ${c.expiryMonths} months.</p>
+        <p class="credit-fine">Earned on cards bought in our online store once the order is paid (not claim sales or leftovers, not postage). Credit can pay for up to ${c.maxShare}% of the store cards in an order, can't be combined with a promo code, and is kept as long as you order at least once every ${c.expiryMonths} months.</p>
       </div>
     </section>`;
 }

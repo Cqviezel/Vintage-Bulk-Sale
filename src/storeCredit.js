@@ -1,14 +1,16 @@
 'use strict';
 
 // Store credit: buyers earn a fixed amount (default $2) for every block of spending
-// (default $50) on cards, counted across all their paid orders, shop and claim sale.
+// (default $20) on online-store cards, counted across all their paid orders. Claim sales
+// and claim sale leftovers never earn credit and can't be paid with it.
 //
-// A balance is never stored. It is worked out from the buyer's orders every time:
-//   earned  = floor(card spending / every) × amount
+// Each order records what it can earn on (orders.credit_base: its main-shop cards, less
+// any promo discount and credit used; 0 for claim sale bills). A balance is never stored.
+// It is worked out from the buyer's orders every time:
+//   earned  = floor(sum of credit_base on paid orders / every) × amount
 //   spent   = credit used on their orders that weren't cancelled
 //   + any credit the seller added or took off by hand (credit_adjustments)
-// so a cancelled or refunded order, or a claim sale bill only known by @handle, is
-// always reflected without bookkeeping that could drift.
+// so a cancelled or refunded order is always reflected without bookkeeping that could drift.
 //
 // Credit expires when the buyer goes `expiryMonths` without an order (or a manual
 // adjustment): the count starts afresh after such a gap. It can pay for at most
@@ -32,6 +34,11 @@ const hasCreditColumn = db
   .all()
   .some((c) => c.name === 'credit_used');
 if (!hasCreditColumn) db.exec('ALTER TABLE orders ADD COLUMN credit_used REAL NOT NULL DEFAULT 0');
+const hasBaseColumn = db
+  .prepare('PRAGMA table_info(orders)')
+  .all()
+  .some((c) => c.name === 'credit_base');
+if (!hasBaseColumn) db.exec('ALTER TABLE orders ADD COLUMN credit_base REAL NOT NULL DEFAULT 0');
 
 // Orders placed before the programme started never earn credit; set on first run.
 if (!getSettings().creditStart) saveSettings({ creditStart: new Date().toISOString().slice(0, 10) });
@@ -45,7 +52,7 @@ function rules() {
   const num = (v, d) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
   return {
     enabled: s.creditEnabled !== 'off',
-    every: num(s.creditEvery, 50),
+    every: num(s.creditEvery, 20),
     amount: num(s.creditAmount, 2),
     expiryMonths: Math.round(num(s.creditExpiryMonths, 6)),
     maxShare: Math.min(100, num(s.creditMaxShare, 50)),
@@ -60,7 +67,7 @@ function normHandle(h) {
 }
 
 const ordersFor = db.prepare(
-  `SELECT id, status, source, subtotal, discount, credit_used, created_at FROM orders
+  `SELECT id, status, source, subtotal, discount, credit_used, credit_base, created_at FROM orders
    WHERE (@id > 0 AND telegram_user_id = @id) OR (@handle <> '' AND lower(telegram) = @handle)`
 );
 const adjustmentsFor = db.prepare(
@@ -104,8 +111,8 @@ function creditFor(who, { excludeOrderId = '' } = {}) {
 
   const inWindow = (d) => d >= since;
   const spending = orders
-    .filter((o) => PAID.has(o.status) && inWindow(o.created_at) && o.created_at.slice(0, 10) >= r.start)
-    .reduce((sum, o) => sum + Math.max(0, o.subtotal - o.discount - o.credit_used), 0);
+    .filter((o) => PAID.has(o.status) && o.source !== 'claim' && inWindow(o.created_at) && o.created_at.slice(0, 10) >= r.start)
+    .reduce((sum, o) => sum + Math.max(0, Number(o.credit_base) || 0), 0);
   const earned = Math.floor((spending + 1e-9) / r.every) * r.amount;
   const used = orders.filter((o) => inWindow(o.created_at)).reduce((sum, o) => sum + (Number(o.credit_used) || 0), 0);
   const adjusted = adjustments.filter((a) => inWindow(a.created_at)).reduce((sum, a) => sum + a.amount, 0);
@@ -125,6 +132,12 @@ function creditFor(who, { excludeOrderId = '' } = {}) {
 
 function empty(r) {
   return { balance: 0, spentToward: 0, toNext: r.every, expiresAt: null, earned: 0, used: 0, adjusted: 0 };
+}
+
+/** What an order can earn credit on: its main-shop cards less the promo discount and
+    credit used. Claim sale leftovers in the same order don't count. */
+function baseFor(shopCardsSubtotal, discount, creditUsed) {
+  return money2(Math.max(0, shopCardsSubtotal - (Number(discount) || 0) - (Number(creditUsed) || 0)));
 }
 
 /** How much of `balance` one order may use: up to maxShare% of its main-shop cards. */
@@ -185,4 +198,4 @@ function overview() {
   };
 }
 
-module.exports = { rules, publicRules, creditFor, usableOn, adjust, overview, normHandle, money2 };
+module.exports = { rules, publicRules, creditFor, usableOn, baseFor, adjust, overview, normHandle, money2 };

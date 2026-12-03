@@ -290,7 +290,8 @@ const reserveOne = db.prepare(
 const deleteOrderItem = db.prepare('DELETE FROM order_items WHERE id = ? AND order_id = ?');
 const promoByCode = db.prepare('SELECT * FROM promo_codes WHERE code = ?');
 const saveRestored = db.prepare(
-  `UPDATE orders SET status = @status, subtotal = @subtotal, discount = @discount, credit_used = @credit_used, total = @total,
+  `UPDATE orders SET status = @status, subtotal = @subtotal, discount = @discount, credit_used = @credit_used,
+     credit_base = @credit_base, total = @total,
      hold_from = CASE WHEN @status = 'awaiting payment' THEN datetime('now') ELSE hold_from END,
      updated_at = datetime('now')
    WHERE id = @id AND status = 'cancelled'`
@@ -485,7 +486,11 @@ const runRestore = db.transaction((id, status, dropUnavailable) => {
   const totals = priceWithout(row, dropped.length ? kept : itemsForOrder.all(row.id), creditCap);
   if (!dropped.length) Object.assign(totals, { subtotal: row.subtotal, discount: row.discount });
   totals.total = money2(totals.subtotal - totals.discount - totals.creditUsed + Number(row.fee || 0));
-  if (saveRestored.run({ id: row.id, status, subtotal: totals.subtotal, discount: totals.discount, credit_used: totals.creditUsed, total: totals.total }).changes !== 1) {
+  // What it earns on: never more than before, nor more than the cards now left on it.
+  const creditBase = money2(
+    Math.max(0, Math.min(Number(row.credit_base) || 0, totals.subtotal - totals.discount - totals.creditUsed))
+  );
+  if (saveRestored.run({ id: row.id, status, subtotal: totals.subtotal, discount: totals.discount, credit_used: totals.creditUsed, credit_base: creditBase, total: totals.total }).changes !== 1) {
     throw restoreConflict('This order changed while it was being restored. Try again.');
   }
 

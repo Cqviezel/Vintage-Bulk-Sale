@@ -299,8 +299,8 @@ const decrementProduct = db.prepare(
     "updated_at = datetime('now') WHERE id = ? AND qty > 0 AND status = 'live'"
 );
 const insertOrder = db.prepare(
-  `INSERT INTO orders (id, buyer, telegram, telegram_user_id, email, phone, address, delivery, subtotal, discount, promo_code, credit_used, fee, total, status, notify_state)
-   VALUES (@id, @buyer, @telegram, @telegram_user_id, @email, @phone, @address, @delivery, @subtotal, @discount, @promo_code, @credit_used, @fee, @total, 'awaiting payment', 'pending')`
+  `INSERT INTO orders (id, buyer, telegram, telegram_user_id, email, phone, address, delivery, subtotal, discount, promo_code, credit_used, credit_base, fee, total, status, notify_state)
+   VALUES (@id, @buyer, @telegram, @telegram_user_id, @email, @phone, @address, @delivery, @subtotal, @discount, @promo_code, @credit_used, @credit_base, @fee, @total, 'awaiting payment', 'pending')`
 );
 const insertOrderItem = db.prepare(
   `INSERT INTO order_items (order_id, product_id, name, set_name, number, condition, variant, price, image)
@@ -450,8 +450,10 @@ const placeOrder = db.transaction((input) => {
   }
 
   // Store credit: worked out here, inside the same transaction that reserved the cards,
-  // so two checkouts at once can't spend the same credit. Only main-shop cards count
-  // toward what it may cover; never postage, never claim sale leftovers.
+  // so two checkouts at once can't spend the same credit. Only main-shop cards count,
+  // both toward what it may cover and what the order earns; never postage, never claim
+  // sale leftovers.
+  const shopCards = reserved.filter((p) => p.channel !== 'claim').reduce((sum, p) => sum + Number(p.price), 0);
   let creditUsed = 0;
   if (input.useCredit && input.creditOwner) {
     const rules = storeCredit.rules();
@@ -459,7 +461,6 @@ const placeOrder = db.transaction((input) => {
     if (promoCode) {
       throw Object.assign(new Error('Store credit can\'t be used with a promo code. Remove one and try again.'), { status: 400 });
     }
-    const shopCards = reserved.filter((p) => p.channel !== 'claim').reduce((sum, p) => sum + Number(p.price), 0);
     creditUsed = storeCredit.usableOn(storeCredit.creditFor(input.creditOwner).balance, shopCards);
   }
 
@@ -479,6 +480,7 @@ const placeOrder = db.transaction((input) => {
     discount: Number(discount.toFixed(2)),
     promo_code: promoCode,
     credit_used: creditUsed,
+    credit_base: storeCredit.baseFor(shopCards, discount, creditUsed),
     fee: Number(fee.toFixed(2)),
     total: Number((subtotal - discount - creditUsed + fee).toFixed(2)),
   };

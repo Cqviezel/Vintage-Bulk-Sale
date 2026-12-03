@@ -2301,7 +2301,7 @@ function renderCreditChoice(discount) {
   const showGuest = rules.enabled && !customer && telegramBotUsername;
   guest.classList.toggle('hidden', !showGuest);
   if (showGuest) {
-    guest.innerHTML = `🎁 Every ${moneyShort(rules.every)} you spend earns ${moneyShort(rules.amount)} store credit. <button type="button" class="link-btn" data-credit-login>Log in with Telegram</button> to collect and use it.`;
+    guest.innerHTML = `🎁 Every ${moneyShort(rules.every)} you spend on store cards earns ${moneyShort(rules.amount)} credit. <button type="button" class="link-btn" data-credit-login>Log in with Telegram</button> to collect and use it.`;
   }
   return box.checked && !discount ? usable : 0;
 }
@@ -3446,11 +3446,11 @@ const INFO_PAGES = {
         ...(settings.credit && settings.credit.enabled
           ? [[
               'How does store credit work?',
-              `Every ${moneyShort(settings.credit.every)} you spend on cards earns you ${moneyShort(settings.credit.amount)} of
-               store credit. It adds up across all your paid orders, here and in our claim sales, and postage doesn't
-               count. Log in with Telegram to see your balance on <a class="text-link" href="/account">My Account</a>
+              `Every ${moneyShort(settings.credit.every)} you spend on cards in our online store earns you
+               ${moneyShort(settings.credit.amount)} of store credit, added up across all your paid orders. Claim sales,
+               claim sale leftovers and postage don't count. Log in with Telegram to see your balance on <a class="text-link" href="/account">My Account</a>
                and tick "Use my store credit" at checkout. Credit can pay for up to ${settings.credit.maxShare}% of the
-               cards in a store order, can't be combined with a promo code, and stays as long as you order at least once
+               store cards in an order (not leftovers), can't be combined with a promo code, and stays as long as you order at least once
                every ${settings.credit.expiryMonths} months.`,
             ]]
           : []),

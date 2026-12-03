@@ -303,10 +303,11 @@ const DEFAULT_SETTINGS = {
   // mailed (with the tracking link) or cancelled (src/telegram.js). 'off' = never.
   buyerUpdates: 'on',
   // Store credit (src/storeCredit.js): creditAmount dollars for every creditEvery dollars
-  // spent on cards, usable on up to creditMaxShare% of an order's shop cards, gone after
+  // spent on online-store cards (not claim sales or their leftovers), usable on up to
+  // creditMaxShare% of an order's shop cards, gone after
   // creditExpiryMonths without an order. creditStart: orders before this date don't earn.
   creditEnabled: 'on',
-  creditEvery: '50',
+  creditEvery: '20',
   creditAmount: '2',
   creditMaxShare: '50',
   creditExpiryMonths: '6',
