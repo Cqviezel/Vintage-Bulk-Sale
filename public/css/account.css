@@ -450,3 +450,27 @@ img{display:block;max-width:100%}
 /* candy sign-in: white sticker for the stock count, rounder card */
 .gate-brand .stock{background:#fff;border-color:transparent;color:#4b4470;box-shadow:0 2px 0 rgba(43,35,80,.1)}
 .gate-card{border-radius:24px}
+
+/* ---------- candy dashboard: sticker statuses, tinted totals, mint progress ---------- */
+.page-head h1{font-weight:600;letter-spacing:0;color:#2b2350}
+.page-head h1::before{display:none}
+.h-emoji{display:inline-block;margin-right:10px;transform:rotate(-8deg)}
+.kpi,.panel{border-color:transparent;border-radius:20px;box-shadow:0 3px 0 rgba(43,35,80,.06),0 10px 24px -16px rgba(43,35,80,.25)}
+.kpis .kpi:nth-child(4n+1){background:linear-gradient(135deg,#fff 40%,#fff1f7)}
+.kpis .kpi:nth-child(4n+2){background:linear-gradient(135deg,#fff 40%,#f2eeff)}
+.kpis .kpi:nth-child(4n+3){background:linear-gradient(135deg,#fff 40%,#e8faf2)}
+.kpis .kpi:nth-child(4n+4){background:linear-gradient(135deg,#fff 40%,#fff6d9)}
+.alert{border:0;border-radius:20px;background:linear-gradient(120deg,#fff1f7,#fff3dc)}
+.tcg-img{border-color:transparent;border-radius:18px;background:linear-gradient(160deg,#fff 40%,#f3efff);box-shadow:0 3px 0 rgba(43,35,80,.07),0 10px 24px -14px rgba(43,35,80,.25)}
+.tcg:hover .tcg-img{border-color:var(--gold-border);background:linear-gradient(160deg,#fff 30%,#ffeaf4);transform:translateY(-4px) rotate(-1deg)}
+.tcg-img .badge{font-family:var(--display);font-weight:600;font-size:12px;transform:rotate(-3deg);box-shadow:0 2px 0 rgba(43,35,80,.14)}
+.tcg-name{font-family:var(--display);font-size:15px;font-weight:600;letter-spacing:0;color:#2b2350}
+.tcg-price{color:#2b2350}
+.seg button{font-family:var(--display);font-size:14px}
+.seg button.on{background:#2b2350;border-color:#2b2350}
+.nav a{border-radius:12px}
+.t-step.done::after{background:#5fd3a8}
+.t-step.done .t-dot{background:#5fd3a8;border-color:#5fd3a8}
+.t-step.done.now .t-dot{background:#7b5cff;border-color:#7b5cff;color:#fff;box-shadow:0 0 0 5px rgba(123,92,255,.2)}
+.btn-primary,.btn-secondary{font-family:var(--display);font-weight:600;font-size:14.5px}
+@media (prefers-reduced-motion:reduce){.tcg:hover .tcg-img{transform:none}}

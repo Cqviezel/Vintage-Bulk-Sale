@@ -355,7 +355,7 @@ function viewOverview() {
   return `
     <div class="page-head">
       <div>
-        <h1 tabindex="-1">Welcome Back, ${esc(c.firstName || handle(c))}</h1>
+        <h1 tabindex="-1">Welcome Back, ${esc(c.firstName || handle(c))} <span aria-hidden="true">👋</span></h1>
         <p>Track your Telegram claims and store orders, or shop new cards any time.</p>
       </div>
       <div class="actions">
@@ -469,7 +469,7 @@ function viewClaims() {
   const count = (g) => (g === 'all' ? all.length : all.filter((i) => statusOf(i.order.status).group === g).length);
   return `
     <div class="page-head">
-      <div><h1 tabindex="-1">My Claims</h1><p>Every card you've claimed or bought, and its current status.</p></div>
+      <div><h1 tabindex="-1"><span class="h-emoji" aria-hidden="true">🃏</span>My Claims</h1><p>Every card you've claimed or bought, and its current status.</p></div>
     </div>
     <div class="toolbar">
       <div class="seg" role="tablist">
@@ -504,7 +504,7 @@ function viewOrders() {
   const ask = contactUrl();
   return `
     <div class="page-head">
-      <div><h1 tabindex="-1">Orders</h1><p>Check payment, packing and delivery for each order. Tap an order to see its details.</p></div>
+      <div><h1 tabindex="-1"><span class="h-emoji" aria-hidden="true">📦</span>Orders</h1><p>Check payment, packing and delivery for each order. Tap an order to see its details.</p></div>
       <div class="actions">
         ${ask ? `<a class="btn btn-secondary" href="${esc(ask)}" target="_blank" rel="noopener">${icon('chat', 'i-sm')}Message Us On Telegram</a>` : ''}
         <a class="btn btn-secondary" href="/">${icon('bag', 'i-sm')}Shop The Store</a>
@@ -531,7 +531,7 @@ function viewProfile() {
   const ask = contactUrl();
   return `
     <div class="page-head">
-      <div><h1 tabindex="-1">Profile</h1><p>Your account details and how claims work.</p></div>
+      <div><h1 tabindex="-1"><span class="h-emoji" aria-hidden="true">🪪</span>Profile</h1><p>Your account details and how claims work.</p></div>
     </div>
     <div class="cols">
       <div class="stack">
