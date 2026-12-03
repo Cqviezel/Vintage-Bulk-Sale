@@ -307,7 +307,7 @@ const DEFAULT_SETTINGS = {
   // creditMaxShare% of an order's shop cards, gone after
   // creditExpiryMonths without an order. creditStart: orders before this date don't earn.
   creditEnabled: 'on',
-  creditEvery: '20',
+  creditEvery: '30',
   creditAmount: '2',
   creditMaxShare: '50',
   creditExpiryMonths: '6',

@@ -1,7 +1,7 @@
 'use strict';
 
 // Store credit: buyers earn a fixed amount (default $2) for every block of spending
-// (default $20) on online-store cards, counted across all their paid orders. Claim sales
+// (default $30) on online-store cards, counted across all their paid orders. Claim sales
 // and claim sale leftovers never earn credit and can't be paid with it.
 //
 // Each order records what it can earn on (orders.credit_base: its main-shop cards, less
@@ -52,7 +52,7 @@ function rules() {
   const num = (v, d) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
   return {
     enabled: s.creditEnabled !== 'off',
-    every: num(s.creditEvery, 20),
+    every: num(s.creditEvery, 30),
     amount: num(s.creditAmount, 2),
     expiryMonths: Math.round(num(s.creditExpiryMonths, 6)),
     maxShare: Math.min(100, num(s.creditMaxShare, 50)),
