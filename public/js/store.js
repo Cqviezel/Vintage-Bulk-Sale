@@ -1352,10 +1352,14 @@ function openQuickView(id, opts) {
   $('#quickViewBody').innerHTML = `
     <div class="quick-view">
       <div class="qv-media">
-        <div class="product-image quick-view-image${p.variant && p.variant !== 'Normal' ? ' variant' : ''}">
+        <div class="product-image quick-view-image${p.variant && p.variant !== 'Normal' ? ' variant' : ''}${/holo/i.test(p.variant || '') ? ' holo' : ''}"${
+          p.image ? ' role="button" tabindex="0" aria-pressed="false" aria-label="Zoom in on the picture"' : ''
+        }>
           <img src="${esc(p.image || LOGO)}" alt="${esc(p.name)}" onload="this.classList.add('loaded')" onerror="this.onerror=null;this.src='${LOGO}'">
+          ${tileBadgesHtml(p)}
         </div>
         ${caption ? `<p class="qv-caption">${esc(caption)}</p>` : ''}
+        ${p.image ? '<p class="qv-zoom-hint" aria-hidden="true">🔍 Tap the card to zoom</p>' : ''}
       </div>
       <div class="quick-view-info">
         <div class="meta">${p.setSymbol ? `<img class="set-icon" src="${esc(p.setSymbol)}" alt="" loading="lazy">` : ''}${esc(p.set)}${p.number ? ' &middot; ' + esc(p.number) : ''}</div>
@@ -1368,6 +1372,7 @@ function openQuickView(id, opts) {
           ${isUnlimitedWotc(p) ? '<span class="tag unlimited-tag">Unlimited</span>' : ''}
           ${showsStock(p) ? `<span class="tag stock${stockLabel(p).level ? ' ' + stockLabel(p).level : ''}">${esc(stockLabel(p).text)}</span>` : ''}
         </div>
+        ${p.channel !== 'claim' ? conditionMeterHtml(p.condition) : ''}
         <dl class="qv-details">
           <div><dt>Set</dt><dd>${esc(p.set || '—')}</dd></div>
           ${p.number ? `<div><dt>Number</dt><dd>${esc(p.number)}</dd></div>` : ''}
@@ -1384,8 +1389,8 @@ function openQuickView(id, opts) {
         ${p.notes ? `<div class="notice" style="margin-top:14px">${esc(p.notes)}</div>` : ''}
         <div id="quickViewAddWrap" class="qv-buy"></div>
         <div class="qv-assure">
-          <span><svg class="i i-xs" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>PayNow checkout</span>
-          <span><svg class="i i-xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 4h14v12H1z"/><path d="M15 8h4l4 4v4h-8z"/><circle cx="5.5" cy="18.5" r="2"/><circle cx="18.5" cy="18.5" r="2"/></svg>Tracked Mailing ${money(settings.mailing)}</span>
+          <span><i aria-hidden="true">⚡</i>PayNow checkout</span>
+          <span><i aria-hidden="true">📦</i>Tracked mail ${money(settings.mailing)}</span>
         </div>
         ${
           askUrl
@@ -1423,6 +1428,7 @@ function openQuickView(id, opts) {
 
   renderQuickViewBuy(p.id, false);
   markLoadedImages($('#quickViewBody'));
+  if (p.image) wireQuickViewZoom($('#quickViewBody .quick-view-image'));
 
   $$('#quickViewBody [data-view]').forEach((btn) => {
     btn.onclick = () => openQuickView(btn.dataset.view);
@@ -1448,6 +1454,45 @@ function openQuickView(id, opts) {
     if (first) first.focus();
   }
   wireRelatedScroll();
+}
+
+/** NM → HP as four steps with this card's grade lit up, so the grade reads at a glance. */
+function conditionMeterHtml(condition) {
+  if (!Object.prototype.hasOwnProperty.call(CONDITION_NAMES, condition)) return '';
+  return `<div class="cond-meter" role="img" aria-label="Condition: ${esc(CONDITION_NAMES[condition])}">${Object.keys(CONDITION_NAMES)
+    .map((k) => `<span class="cm-step${k === condition ? ' on' : ''}"><b>${k}</b><i>${esc(CONDITION_NAMES[k])}</i></span>`)
+    .join('')}</div>`;
+}
+
+/** Tap or click the quick view picture to zoom in 2.4×; the zoom follows the pointer
+    (or a finger dragging across it), and another tap zooms back out. */
+function wireQuickViewZoom(box) {
+  if (!box) return;
+  const img = box.querySelector('img');
+  const aim = (e) => {
+    const r = box.getBoundingClientRect();
+    const x = Math.min(100, Math.max(0, ((e.clientX - r.left) / r.width) * 100));
+    const y = Math.min(100, Math.max(0, ((e.clientY - r.top) / r.height) * 100));
+    img.style.transformOrigin = `${x}% ${y}%`;
+  };
+  const toggle = (e) => {
+    const on = !box.classList.contains('zoomed');
+    box.classList.toggle('zoomed', on);
+    box.setAttribute('aria-pressed', String(on));
+    box.setAttribute('aria-label', on ? 'Zoom out' : 'Zoom in on the picture');
+    if (on && e && e.clientX) aim(e);
+    if (!on) img.style.transformOrigin = '';
+  };
+  box.onclick = toggle;
+  box.onkeydown = (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      toggle();
+    }
+  };
+  box.onpointermove = (e) => {
+    if (box.classList.contains('zoomed')) aim(e);
+  };
 }
 
 /** (Re)renders just the quick view's Add / stepper control, so a cart change inside the
