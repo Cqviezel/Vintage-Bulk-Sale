@@ -324,11 +324,15 @@ function renderHub() {
   if (st.cardsSold) lines.push(`📦 ${n(st.cardsSold)} sold · ${n(st.shipped)} orders shipped`);
   const credit = s.creditEnabled !== 'off' ? `💰 $${Number(s.creditAmount) || 2} credit for every $${Number(s.creditEvery) || 30} spent` : '';
   if (credit) lines.push(credit);
-  const restock = restockTopic() ? topicLink(restockTopic()) : '';
+  // No links in the text but the website's own address, for buyers who'd rather shop in
+  // their browser; the Open Shop button below does the rest.
+  const home = siteLink('/');
   lines.push(
     '',
-    restock ? `New cards are posted ${link(restock, 'in the restock topic')} first.` : 'New cards are posted here first.',
-    'Tap below to shop 👇'
+    restockTopic() ? 'New cards are posted in the restock topic first.' : 'New cards are posted here first.',
+    '',
+    `🌐 In your browser: ${link(home, new URL(home).host)}`,
+    `👇 Or tap ${s.miniApp === 'on' ? 'Open Shop to shop in Telegram' : 'Open Shop'}`
   );
   return lines.join('\n');
 }
