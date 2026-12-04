@@ -299,10 +299,10 @@
 
       <div class="panel">
         <div class="panel-head">
-          <div><h2>1. Cards</h2><div class="small muted">One photo per card, in the order they'll be posted. Type the card like you would in a caption, e.g. <i>Togetic 16 Neo Genesis Holo</i>.</div></div>
+          <div><h2>1. Cards</h2><div class="small muted">One photo per card, in the order they'll be posted. Type each card as <b>name, number, set</b>, with Holo or Reverse Holo at the end if it is one, e.g. <i>Togetic 16 Neo Genesis Holo</i>.</div></div>
           <div class="actions"><label class="btn primary" id="bsAddLabel"><input type="file" id="bsAdd" accept="image/*" multiple hidden>Add Photos</label></div>
         </div>
-        <div class="panel-body"><div id="bsCards" class="bs-cards"></div></div>
+        <div class="panel-body"><div id="bsSummary" class="bs-summary"></div><div id="bsCards" class="bs-cards"></div></div>
       </div>
 
       <div class="panel" style="margin-top:20px">
@@ -311,14 +311,6 @@
           <label>Start<input type="datetime-local" id="bsStart"></label>
           <label>Time between cards<span class="bs-inline"><input type="number" id="bsInterval" min="5" max="3600" step="5"> seconds</span></label>
           <div class="small muted" id="bsEstimate"></div>
-        </div>
-      </div>
-
-      <div class="panel" style="margin-top:20px">
-        <div class="panel-head"><div><h2>3. Opening and closing posts</h2><div class="small muted">Posted before the first card and after the last. Leave one empty to skip it. &lt;b&gt;bold&lt;/b&gt; works.</div></div></div>
-        <div class="panel-body bs-posts">
-          <label>Opening post<textarea id="bsIntro" rows="3"></textarea></label>
-          <label>Closing post<textarea id="bsOutro" rows="3"></textarea></label>
         </div>
       </div>
 

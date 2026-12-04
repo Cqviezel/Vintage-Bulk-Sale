@@ -4291,12 +4291,14 @@ function renderBotSale() {
         .map((c, i) => {
           const posted = c.status === 'posted';
           const sug = bsSuggest.get(c.id);
-          return `<div class="bs-card${posted ? ' posted' : ''}" data-card="${c.id}">
+          const miss = bsMissingText(c);
+          return `<div class="bs-card${posted ? ' posted' : ''}${miss ? ' incomplete' : ''}" data-card="${c.id}">
             <span class="bs-n">${i + 1}</span>
             <img src="${esc(c.photo)}" alt="" loading="lazy">
             <div class="bs-fields">
               <input class="bs-title" value="${esc(c.title)}" placeholder="Card name, number, set" aria-label="Card ${i + 1} name"${posted ? ' disabled' : ''}>
               <div class="bs-price"><span>$</span><input type="number" min="0" step="0.5" class="bs-pr" value="${c.price > 0 ? esc(c.price) : ''}" placeholder="Price" aria-label="Card ${i + 1} price"${posted ? ' disabled' : ''}></div>
+              ${miss ? `<div class="bs-miss">${miss}</div>` : ''}
               ${sug && sug !== c.title && !posted ? `<div class="bs-sug">Did you mean <b>${esc(sug)}</b>? <button type="button" class="link" data-use="${esc(sug)}">Use it</button></div>` : ''}
             </div>
             <div class="bs-btns">${
@@ -4312,26 +4314,62 @@ function renderBotSale() {
         .join('')
     : '<div class="empty small muted">No cards yet. Tap <b>Add Photos</b> and pick your card photos.</div>';
 
-  // When + posts
+  // Summary
+  const sum = bsSummary(cards);
+  $('#bsSummary').innerHTML = sum.html;
+
+  // When
   const set = (id, v) => { const el = $(id); if (document.activeElement !== el) el.value = v; el.disabled = !editable; };
   const dflt = botSale.defaults || {};
   set('#bsStart', s ? sgLocal(s.startAt) : '');
   set('#bsInterval', s ? s.intervalSec : dflt.intervalSec || 30);
-  set('#bsIntro', s ? s.intro : dflt.intro || '');
-  set('#bsOutro', s ? s.outro : dflt.outro || '');
   const n = queued.length;
   const secs = s ? s.intervalSec : dflt.intervalSec || 30;
-  const mins = Math.ceil(((n + 1) * secs) / 60);
-  $('#bsEstimate').textContent = n ? `${n} card${n === 1 ? '' : 's'} at ${secs}s apart takes about ${mins} minute${mins === 1 ? '' : 's'}.` : '';
+  const mins = Math.max(1, Math.round(((n - 1) * secs) / 60));
+  $('#bsEstimate').textContent = !n ? '' : n === 1 ? '1 card, posted straight away.' : `${n} cards at ${secs}s apart takes about ${mins} minute${mins === 1 ? '' : 's'}.`;
 
-  // Actions
+  // Actions: nothing goes out while a card is missing its name, number, set or price.
   let actions = '';
-  const none = cards.length ? '' : ' disabled';
-  if (!s || s.status === 'draft') actions = `<button class="btn" id="bsSchedule"${none}>Schedule Sale</button><button class="btn primary" id="bsStartNow"${none}>Start Now</button>`;
-  else if (s.status === 'scheduled') actions = '<button class="btn" id="bsUnschedule">Unschedule</button><button class="btn primary" id="bsStartNow">Start Now</button>';
+  const off = !cards.length || sum.need ? ' disabled' : '';
+  const block = sum.need ? `<span class="bs-block">Fill in ${sum.need} card${sum.need === 1 ? '' : 's'} first</span>` : '';
+  if (!s || s.status === 'draft') actions = `${block}<button class="btn" id="bsSchedule"${off}>Schedule Sale</button><button class="btn primary" id="bsStartNow"${off}>Start Now</button>`;
+  else if (s.status === 'scheduled') actions = `${block}<button class="btn" id="bsUnschedule">Unschedule</button><button class="btn primary" id="bsStartNow"${off}>Start Now</button>`;
   else if (running) actions = '<button class="btn" id="bsPause">Pause</button><button class="btn danger" id="bsStop">Stop Sale</button>';
-  else if (s.status === 'paused') actions = '<button class="btn primary" id="bsSchedule">Resume</button><button class="btn danger" id="bsStop">Stop Sale</button>';
-  $('#bsActions').innerHTML = actions;
+  else if (s.status === 'paused') actions = `${block}<button class="btn primary" id="bsSchedule"${off}>Resume</button><button class="btn danger" id="bsStop">Stop Sale</button>`;
+  $('#bsActions').innerHTML = (cards.length ? `<span class="bs-foot">${sum.short}</span>` : '') + actions;
+}
+
+/** What a card still needs before it can be posted, in words; '' when it's complete. */
+function bsMissingText(c) {
+  const m = c.missing || [];
+  if (!m.length) return '';
+  const parts = [];
+  if (!String(c.title || '').trim()) parts.push('Type the card: name, number and set, e.g. Pikachu 58 Base Set.');
+  else if (m.includes('number')) parts.push('Add the card number after the name, e.g. Pikachu <b>58</b> Base Set.');
+  else if (m.includes('set')) parts.push('Add the set after the number, e.g. Pikachu 58 <b>Base Set</b>.');
+  else if (m.includes('name')) parts.push('Add the card name before the number.');
+  if (m.includes('price')) parts.push('Add a price.');
+  return parts.join(' ');
+}
+
+/** Card count, total value, holo / reverse holo counts and how many still need details. */
+function bsSummary(cards) {
+  if (!cards.length) return { html: '', short: '', label: '', need: 0 };
+  const total = cards.reduce((t, c) => t + (c.price > 0 ? Number(c.price) : 0), 0);
+  const need = cards.filter((c) => c.missing && c.missing.length).length;
+  const count = (v) => cards.filter((c) => c.variant === v).length;
+  const n = cards.length;
+  const bits = [
+    `<span><b>${n}</b> card${n === 1 ? '' : 's'}</span>`,
+    `<span><b>${money(total)}</b> total</span>`,
+    ...['Holo', 'Reverse Holo', '1st Edition'].filter((v) => count(v)).map((v) => `<span>${count(v)} ${v}</span>`),
+    `<span>${n - count('Holo') - count('Reverse Holo') - count('1st Edition')} Normal</span>`,
+    need
+      ? `<span class="bs-bad">${need} need${need === 1 ? 's' : ''} details</span>`
+      : '<span class="bs-good">All cards ready</span>',
+  ];
+  const cardsWord = `${n} card${n === 1 ? '' : 's'}`;
+  return { html: bits.join(''), short: `${cardsWord} · ${money(total)}`, label: `${cardsWord} (${money(total)})`, need };
 }
 
 async function bsCall(url, opts) {
@@ -4411,11 +4449,9 @@ const bsSaveSettings = () =>
     body: JSON.stringify({
       startAt: fromSgLocal($('#bsStart').value),
       intervalSec: $('#bsInterval').value,
-      intro: $('#bsIntro').value,
-      outro: $('#bsOutro').value,
     }),
   });
-['#bsStart', '#bsInterval', '#bsIntro', '#bsOutro'].forEach((id) => $(id).addEventListener('change', bsSaveSettings));
+['#bsStart', '#bsInterval'].forEach((id) => $(id).addEventListener('change', bsSaveSettings));
 
 $('#bsActions').addEventListener('click', async (e) => {
   const b = e.target.closest('button');
@@ -4424,7 +4460,7 @@ $('#bsActions').addEventListener('click', async (e) => {
     await bsSaveSettings();
     const s = botSale.sale;
     const resume = s && s.status === 'paused';
-    if (!resume && !confirm(`Schedule ${s.cards.length} card${s.cards.length === 1 ? '' : 's'} to post from ${sgWhen(s.startAt)}?`)) return;
+    if (!resume && !confirm(`Schedule ${bsSummary(s.cards).label} to post from ${sgWhen(s.startAt)}?`)) return;
     const r = await bsCall('/api/admin/bot-sale/schedule', { method: 'POST' });
     if (r) toast(resume ? 'Resumed.' : 'Scheduled. The bot takes it from here.');
   }
@@ -4432,7 +4468,7 @@ $('#bsActions').addEventListener('click', async (e) => {
     await bsSaveSettings();
     const s = botSale.sale;
     const where = (botSale.channel && botSale.channel.chat) || 'your claim channel';
-    if (!confirm(`Start posting ${s.cards.length} card${s.cards.length === 1 ? '' : 's'} in ${where} now?`)) return;
+    if (!confirm(`Start posting ${bsSummary(s.cards).label} in ${where} now?`)) return;
     const r = await bsCall('/api/admin/bot-sale/start-now', { method: 'POST' });
     if (r) toast('Started. The first post goes up now.');
   }
