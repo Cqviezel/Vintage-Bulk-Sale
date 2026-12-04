@@ -35,6 +35,8 @@ let products = [];
 let catalog = [];
 let settings = { mailing: 0, minimum: 0, telegram: '', paynow: '' };
 let tradeShows = [];
+// Shows buyers can still pick for self-collect (it closes a few days before each show).
+const collectShows = () => tradeShows.filter((s) => s.collectOpen !== false);
 let cart = new Map(loadCart()); // id -> quantity
 let appliedPromo = null; // { code, discount } — cleared whenever the cart contents change
 
@@ -1057,16 +1059,18 @@ function showDayRange(startDate, endDate) {
 
 /** Self-Collect at checkout: offered only while an event is coming up, at one of them. */
 function syncPickupEvents() {
+  const shows = collectShows();
   const select = $('#buyerPickupEvent');
   const chosen = select.value;
   select.innerHTML =
-    (tradeShows.length > 1 ? '<option value="">Choose an event</option>' : '') +
-    tradeShows
+    (shows.length > 1 ? '<option value="">Choose an event</option>' : '') +
+    shows
       .map((s) => `<option value="${esc(s.id)}">${esc([s.venue, showDayRange(s.startDate, s.endDate), s.tableNo && 'Table ' + s.tableNo].filter(Boolean).join(' · '))}</option>`)
       .join('');
-  if (tradeShows.some((s) => s.id === chosen)) select.value = chosen;
-  $('#deliveryPickupOpt').classList.toggle('hidden', !tradeShows.length);
-  if (!tradeShows.length && $('#buyerDelivery').value === 'Self-Pickup') {
+  if (shows.some((s) => s.id === chosen)) select.value = chosen;
+  $('#deliveryPickupOpt').classList.toggle('hidden', !shows.length);
+  $('#showsCollect').classList.toggle('hidden', !shows.length);
+  if (!shows.length && $('#buyerDelivery').value === 'Self-Pickup') {
     $('#buyerDelivery').value = 'Tracked Mailing';
     syncDeliveryFields();
   }
@@ -2193,7 +2197,7 @@ function renderCart() {
 
   // With an event coming up, a reminder that collecting there is free (any order size).
   const nudge = $('#pickupNudge');
-  const next = tradeShows[0];
+  const next = collectShows()[0];
   nudge.classList.toggle('hidden', !items.length || !next);
   if (items.length && next) {
     nudge.classList.add('done');
@@ -2310,7 +2314,8 @@ function updateCheckoutTotals() {
   $('#checkoutDeliveryLabel').textContent = totals.posting ? 'Tracked Mailing' : 'Self-Pickup';
   $('#checkoutFee').textContent = totals.posting ? money(totals.fee) : 'Free';
   $('#deliveryMailPrice').textContent = `+${money(settings.mailing)}`;
-  $('#deliveryPickupNote').textContent = tradeShows.length === 1 ? `At ${tradeShows[0].venue}` : 'At one of our events';
+  const shows = collectShows();
+  $('#deliveryPickupNote').textContent = shows.length === 1 ? `At ${shows[0].venue}` : 'At one of our events';
 
   $('#promoDiscountRow').style.display = discount ? '' : 'none';
   $('#checkoutDiscount').textContent = `−${money(discount)}`;

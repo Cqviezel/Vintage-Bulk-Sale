@@ -336,6 +336,9 @@ const DEFAULT_SETTINGS = {
   // The shop as a Telegram Mini App (src/channelHub.js appLink). 'on' once it's set up in
   // @BotFather: shop links in posts then open the app, and the bot gets a Shop button.
   miniApp: 'off',
+  // Self-collect choices for a show close this many days before it starts (src/pickup.js),
+  // so there's time to pack. Buyers already collecting there stay as they are.
+  collectCutoffDays: '2',
 };
 
 const insertSetting = db.prepare(

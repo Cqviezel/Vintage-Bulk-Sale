@@ -876,8 +876,8 @@ function insertClaimItemFor(post, outcome, channel, card) {
     // earlier claims collected there): this one is set aside for it too.
     const userId = Number(outcome.buyerId);
     const collect =
-      pickup.standingChoice(userId, outcome.buyerUsername) ||
-      others.map((o) => o.delivery === 'Self-Pickup' && pickup.resolveEvent(o.pickup_show)).find(Boolean);
+      pickup.standingChoiceOpen(userId, outcome.buyerUsername) ||
+      others.map((o) => o.delivery === 'Self-Pickup' && pickup.openEvent(o.pickup_show)).find(Boolean);
     const delivery = holdPaid ? HOLD_PAID : holding ? 'Hold Mailing' : collect ? 'Self-Pickup' : paidMail ? MAIL_PAID : 'Tracked Mailing';
     order = {
       id: newClaimOrderId(),

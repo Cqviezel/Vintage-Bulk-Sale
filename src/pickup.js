@@ -50,9 +50,31 @@ function labelFor(show) {
     .join(' · ');
 }
 
-/** Events a buyer can still choose to collect at, soonest first. */
+function addDays(ymd, n) {
+  const [y, m, d] = String(ymd).split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+}
+
+/** Days before a show that self-collect choices close (Admin → Trade Shows). */
+function cutoffDays() {
+  const n = Number(getSettings().collectCutoffDays);
+  return Number.isInteger(n) && n >= 0 ? n : 2;
+}
+
+/** The last day (YYYY-MM-DD) buyers can choose to collect at this show. */
+function closesOn(show) {
+  return addDays(show.start_date, -cutoffDays());
+}
+
+/** "Thu 10 Dec" */
+function shortDay(ymd) {
+  return dayLabel(ymd);
+}
+
+/** Shows not over yet, soonest first; `open` while buyers can still choose them. */
 function upcomingEvents() {
-  return upcomingRows.all(sgToday()).map((s) => ({
+  const today = sgToday();
+  return upcomingRows.all(today).map((s) => ({
     id: s.id,
     venue: s.venue,
     location: s.location,
@@ -60,15 +82,27 @@ function upcomingEvents() {
     endDate: s.end_date || '',
     tableNo: s.table_no,
     label: labelFor(s),
+    closes: closesOn(s),
+    open: today <= closesOn(s),
   }));
 }
 
-/** The upcoming event with this id as { id, label }, or null (unknown or already over). */
+/**
+ * The show with this id as { id, label, open, closes }, or null (unknown or already over).
+ * `open` is false once its self-collect cut-off has passed.
+ */
 function resolveEvent(id) {
   const show = id ? oneShow.get(String(id)) : null;
   if (!show) return null;
-  if ((show.end_date || show.start_date) < sgToday()) return null;
-  return { id: show.id, label: labelFor(show) };
+  const today = sgToday();
+  if ((show.end_date || show.start_date) < today) return null;
+  return { id: show.id, label: labelFor(show), closes: closesOn(show), open: today <= closesOn(show) };
+}
+
+/** A show buyers can still choose (not past its cut-off), or null. */
+function openEvent(id) {
+  const e = resolveEvent(id);
+  return e && e.open ? e : null;
 }
 
 /* ------------------------------------------------- claim sale buyers --- */
@@ -109,6 +143,12 @@ function standingChoice(userId, username) {
   return row ? resolveEvent(row.show_id) : null;
 }
 
+/** The standing choice, for claims billed now: only while that show is still open. */
+function standingChoiceOpen(userId, username) {
+  const e = standingChoice(userId, username);
+  return e && e.open ? e : null;
+}
+
 /** What a claim bill's delivery is, for the buyer's My Claims page. */
 function claimDeliveryState(customer) {
   const rows = buyerClaimOrders.all({ id: customer.id, handle: customer.username ? '@' + customer.username : '' });
@@ -117,6 +157,8 @@ function claimDeliveryState(customer) {
   const pickup = open.find((o) => o.delivery === PICKUP);
   const standing = standingChoice(customer.id, customer.username);
   const collecting = open.length ? pickup && open.every((o) => o.delivery === PICKUP) : Boolean(standing);
+  // Collecting at a show whose cut-off has passed: locked (the seller has packed for it).
+  const at = collecting ? resolveEvent(pickup ? pickup.pickup_show : standing.id) : null;
   return {
     // Unpaid bills the buyer can still choose for (none: the choice is for claims to come).
     orderIds: open.map((o) => o.id),
@@ -125,6 +167,9 @@ function claimDeliveryState(customer) {
     choice: collecting ? 'pickup' : 'mail',
     eventId: pickup ? pickup.pickup_show : standing ? standing.id : '',
     eventLabel: pickup ? pickup.pickup_label : standing ? standing.label : '',
+    locked: Boolean(at && !at.open),
+    closes: at ? at.closes : '',
+    closesLabel: at ? shortDay(at.closes) : '',
     mailing: Math.round(Number(getSettings().mailing || 0) * 100) / 100,
     events: upcomingEvents(),
   };
@@ -139,9 +184,22 @@ const chooseClaimDelivery = db.transaction((customer, choice, eventId) => {
   const rows = buyerClaimOrders.all({ id: customer.id, handle: customer.username ? '@' + customer.username : '' });
   const open = rows.filter((o) => o.status === 'awaiting payment' && BUYER_CHANGEABLE.has(o.delivery));
 
+  // Already collecting at a show past its cut-off: only the seller changes that now.
+  const current = open.find((o) => o.delivery === PICKUP);
+  const currentShow = current
+    ? resolveEvent(current.pickup_show)
+    : open.length ? null : standingChoice(customer.id, customer.username);
+  if (currentShow && !currentShow.open) {
+    return { ok: false, status: 409, error: `Self-collect choices for this show closed on ${shortDay(currentShow.closes)}. Please message us to change it.` };
+  }
+
   let event = null;
   if (choice === 'pickup') {
-    event = resolveEvent(eventId);
+    const show = resolveEvent(eventId);
+    if (show && !show.open) {
+      return { ok: false, status: 400, error: `Self-collect for that show closed on ${shortDay(show.closes)}. Please pick a later show.` };
+    }
+    event = show;
     if (!event) return { ok: false, status: 400, error: 'Please pick one of the upcoming events.' };
   } else if (choice !== 'mail') {
     return { ok: false, status: 400, error: 'Choose mailing or self-collect.' };
@@ -192,7 +250,11 @@ module.exports = {
   labelFor,
   upcomingEvents,
   resolveEvent,
+  openEvent,
+  closesOn,
+  shortDay,
   standingChoice,
+  standingChoiceOpen,
   claimDeliveryState,
   chooseForBuyer,
   PICKUP,
