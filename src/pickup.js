@@ -58,7 +58,7 @@ function addDays(ymd, n) {
 /** Days before a show that self-collect choices close (Admin → Trade Shows). */
 function cutoffDays() {
   const n = Number(getSettings().collectCutoffDays);
-  return Number.isInteger(n) && n >= 0 ? n : 2;
+  return Number.isInteger(n) && n >= 0 ? n : 1;
 }
 
 /** The last day (YYYY-MM-DD) buyers can choose to collect at this show. */
