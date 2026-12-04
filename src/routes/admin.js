@@ -19,6 +19,7 @@ const ptcg = require('../pokemontcg');
 const orders = require('../orders');
 const claimSale = require('../claimSale');
 const pickup = require('../pickup');
+const claimPoster = require('../claimPoster');
 
 const router = express.Router();
 
@@ -895,6 +896,49 @@ function toClaimOrder(o, ref = claimSale.channelRef(getSettings().claimTelegram)
     })),
   };
 }
+
+/* ---------------------------------------------------- post a claim sale --- */
+// The seller prepares a claim sale here and the bot posts it (src/claimPoster.js).
+
+const sendResult = (res, r) => (r.ok ? res.json(r.sale || { ok: true }) : res.status(r.status || 400).json({ error: r.error }));
+
+router.get('/bot-sale', async (req, res) => {
+  res.json({
+    sale: claimPoster.currentSale(),
+    last: claimPoster.latestSale(),
+    channel: await claimPoster.channelStatus(),
+    defaults: { intro: claimPoster.DEFAULT_INTRO, outro: claimPoster.DEFAULT_OUTRO },
+  });
+});
+router.post('/bot-sale/new', (req, res) => res.json(claimPoster.newSale()));
+router.patch('/bot-sale', (req, res) => sendResult(res, claimPoster.updateSale(req.body || {})));
+router.post('/bot-sale/cards', (req, res) => sendResult(res, claimPoster.addCard((req.body || {}).photo)));
+router.patch('/bot-sale/cards/:id', (req, res) => sendResult(res, claimPoster.updateCard(req.params.id, req.body || {})));
+router.delete('/bot-sale/cards/:id', (req, res) => sendResult(res, claimPoster.removeCard(req.params.id)));
+router.post('/bot-sale/cards/:id/move', (req, res) => sendResult(res, claimPoster.moveCard(req.params.id, Number((req.body || {}).dir))));
+router.post('/bot-sale/cards/:id/test', async (req, res) => sendResult(res, await claimPoster.testCard(req.params.id)));
+router.post('/bot-sale/schedule', async (req, res) => sendResult(res, await claimPoster.schedule()));
+router.post('/bot-sale/status', (req, res) => {
+  const status = String((req.body || {}).status || '');
+  if (!['paused', 'draft', 'stopped'].includes(status)) return res.status(400).json({ error: 'Unknown action.' });
+  sendResult(res, claimPoster.setStatus(status));
+});
+// Tidies a typed card name into the full name, number and set (the same matcher the
+// claim reader uses), so captions are consistent: "togetic 16 neo" → "Togetic 16 Neo Genesis".
+router.post('/bot-sale/check', async (req, res) => {
+  const title = String((req.body || {}).title || '').trim();
+  if (!title) return res.json({ suggestion: '' });
+  const parsed = claimSale.parseCaption(title + '\n$1');
+  // A slow card database shouldn't hold up typing: give up after 4 seconds.
+  const card = await Promise.race([
+    claimSale.matchCard(parsed).catch(() => ({ matched: false })),
+    new Promise((r) => setTimeout(() => r({ matched: false }), 4000)),
+  ]);
+  if (!card.matched) return res.json({ suggestion: '', matched: false });
+  const variant = parsed.variant && parsed.variant !== 'Normal' ? ' ' + parsed.variant : '';
+  const suggestion = [card.name, card.number, card.set].filter(Boolean).join(' ') + variant;
+  res.json({ matched: true, suggestion, image: card.image || '' });
+});
 
 // Show-day pickup list (Trade Shows tab): everyone collecting at a show, by buyer.
 const pickupOrdersFor = db.prepare(

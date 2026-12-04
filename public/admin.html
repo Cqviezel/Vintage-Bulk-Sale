@@ -125,7 +125,7 @@
     </section>
 
     <section class="admin-tab" id="orders">
-      <div class="subnav" role="tablist" aria-label="Orders"><button type="button" data-admin-tab="orders">Shop Orders<span class="sub-badge" data-badge="shop" hidden></span></button><button type="button" data-admin-tab="claimLeftovers">Claim Sales<span class="sub-badge" data-badge="claim" hidden></span></button><button type="button" data-admin-tab="scan">Telegram Scan<span class="sub-badge warn" data-badge="scan" hidden></span></button></div>
+      <div class="subnav" role="tablist" aria-label="Orders"><button type="button" data-admin-tab="orders">Shop Orders<span class="sub-badge" data-badge="shop" hidden></span></button><button type="button" data-admin-tab="claimLeftovers">Claim Sales<span class="sub-badge" data-badge="claim" hidden></span></button><button type="button" data-admin-tab="scan">Telegram Scan<span class="sub-badge warn" data-badge="scan" hidden></span></button><button type="button" data-admin-tab="postSale">Post a Sale</button></div>
       <div class="admin-top">
         <div><h1>Shop Orders</h1><p>Orders from the website, from payment through to delivery.</p></div>
         <div class="actions">
@@ -246,7 +246,7 @@
     </section>
 
     <section class="admin-tab" id="claimLeftovers">
-      <div class="subnav" role="tablist" aria-label="Orders"><button type="button" data-admin-tab="orders">Shop Orders<span class="sub-badge" data-badge="shop" hidden></span></button><button type="button" data-admin-tab="claimLeftovers">Claim Sales<span class="sub-badge" data-badge="claim" hidden></span></button><button type="button" data-admin-tab="scan">Telegram Scan<span class="sub-badge warn" data-badge="scan" hidden></span></button></div>
+      <div class="subnav" role="tablist" aria-label="Orders"><button type="button" data-admin-tab="orders">Shop Orders<span class="sub-badge" data-badge="shop" hidden></span></button><button type="button" data-admin-tab="claimLeftovers">Claim Sales<span class="sub-badge" data-badge="claim" hidden></span></button><button type="button" data-admin-tab="scan">Telegram Scan<span class="sub-badge warn" data-badge="scan" hidden></span></button><button type="button" data-admin-tab="postSale">Post a Sale</button></div>
       <div class="admin-top">
         <div><h1>Claim Sales</h1><p>Every buyer from your Telegram claim sales, from billing through to shipping.</p></div>
         <div class="actions"><button class="btn" id="claimRunNow" type="button">Check Telegram Now</button></div>
@@ -289,8 +289,44 @@
       </div>
     </section>
 
+    <section class="admin-tab" id="postSale">
+      <div class="subnav" role="tablist" aria-label="Orders"><button type="button" data-admin-tab="orders">Shop Orders<span class="sub-badge" data-badge="shop" hidden></span></button><button type="button" data-admin-tab="claimLeftovers">Claim Sales<span class="sub-badge" data-badge="claim" hidden></span></button><button type="button" data-admin-tab="scan">Telegram Scan<span class="sub-badge warn" data-badge="scan" hidden></span></button><button type="button" data-admin-tab="postSale">Post a Sale</button></div>
+      <div class="admin-top">
+        <div><h1>Post a Sale</h1><p>Prepare a claim sale here and the bot posts it to your Claim Sale Channel for you, one card at a time.</p></div>
+      </div>
+      <div id="bsChannel"></div>
+      <div id="bsStatus" class="bs-status"></div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <div><h2>1. Cards</h2><div class="small muted">One photo per card, in the order they'll be posted. Type the card like you would in a caption, e.g. <i>Togetic 16 Neo Genesis Holo</i>.</div></div>
+          <div class="actions"><label class="btn primary" id="bsAddLabel"><input type="file" id="bsAdd" accept="image/*" multiple hidden>Add Photos</label></div>
+        </div>
+        <div class="panel-body"><div id="bsCards" class="bs-cards"></div></div>
+      </div>
+
+      <div class="panel" style="margin-top:20px">
+        <div class="panel-head"><div><h2>2. When</h2><div class="small muted" id="bsWhenNote">Singapore time.</div></div></div>
+        <div class="panel-body bs-when">
+          <label>Start<input type="datetime-local" id="bsStart"></label>
+          <label>Time between cards<span class="bs-inline"><input type="number" id="bsInterval" min="5" max="3600" step="5"> seconds</span></label>
+          <div class="small muted" id="bsEstimate"></div>
+        </div>
+      </div>
+
+      <div class="panel" style="margin-top:20px">
+        <div class="panel-head"><div><h2>3. Opening and closing posts</h2><div class="small muted">Posted before the first card and after the last. Leave one empty to skip it. &lt;b&gt;bold&lt;/b&gt; works.</div></div></div>
+        <div class="panel-body bs-posts">
+          <label>Opening post<textarea id="bsIntro" rows="3"></textarea></label>
+          <label>Closing post<textarea id="bsOutro" rows="3"></textarea></label>
+        </div>
+      </div>
+
+      <div class="bs-actions" id="bsActions"></div>
+    </section>
+
     <section class="admin-tab" id="scan">
-      <div class="subnav" role="tablist" aria-label="Orders"><button type="button" data-admin-tab="orders">Shop Orders<span class="sub-badge" data-badge="shop" hidden></span></button><button type="button" data-admin-tab="claimLeftovers">Claim Sales<span class="sub-badge" data-badge="claim" hidden></span></button><button type="button" data-admin-tab="scan">Telegram Scan<span class="sub-badge warn" data-badge="scan" hidden></span></button></div>
+      <div class="subnav" role="tablist" aria-label="Orders"><button type="button" data-admin-tab="orders">Shop Orders<span class="sub-badge" data-badge="shop" hidden></span></button><button type="button" data-admin-tab="claimLeftovers">Claim Sales<span class="sub-badge" data-badge="claim" hidden></span></button><button type="button" data-admin-tab="scan">Telegram Scan<span class="sub-badge warn" data-badge="scan" hidden></span></button><button type="button" data-admin-tab="postSale">Post a Sale</button></div>
       <div class="admin-top">
         <div><h1>Telegram Scan</h1><p>How the site reads your Claim Sale Channel, and leftovers on <a href="/leftovers" target="_blank" rel="noopener">/leftovers</a>.</p></div>
         <div class="actions"><button class="btn" type="button" data-admin-tab="telegram">Scan Settings</button></div>
