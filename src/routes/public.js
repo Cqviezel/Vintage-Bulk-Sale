@@ -71,6 +71,8 @@ router.get('/trade-shows', (req, res) => {
       startDate: row.start_date,
       endDate: row.end_date || '',
       tableNo: row.table_no,
+      // Self-collect at checkout closes a few days before the show (src/pickup.js).
+      collectOpen: pickup.sgToday() <= pickup.closesOn(row),
     }))
   );
 });
@@ -548,7 +550,7 @@ router.post('/orders', orderLimiter, async (req, res, next) => {
       return res.status(400).json({ error: 'Please choose a delivery method.' });
     }
     // Self-pickup is at one of the listed events that hasn't finished yet.
-    const pickupEvent = delivery === 'Self-Pickup' ? pickup.resolveEvent(body.pickupEvent) : null;
+    const pickupEvent = delivery === 'Self-Pickup' ? pickup.openEvent(body.pickupEvent) : null;
     if (delivery === 'Self-Pickup' && !pickupEvent) {
       return res.status(400).json({ error: 'Please choose the event you\'ll collect at.' });
     }

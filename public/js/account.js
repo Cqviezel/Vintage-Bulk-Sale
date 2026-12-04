@@ -382,10 +382,20 @@ function creditPanel() {
 /** Mail or self-collect, for every unpaid claim bill the buyer may still change. */
 function deliveryPanel() {
   const d = state.claimDelivery;
-  const events = (d && d.events) || [];
-  // Only while a show is coming up.
-  if (!d || !events.length) return '';
-  const collecting = d.choice === 'pickup' && d.eventId;
+  // Shows buyers can still choose (choices close a few days before each show).
+  const events = ((d && d.events) || []).filter((e) => e.open !== false);
+  const collecting = d && d.choice === 'pickup' && d.eventId;
+  if (!d || (!events.length && !collecting)) return '';
+  if (collecting && d.locked) {
+    return `
+    <section class="panel dlv-panel" id="deliveryPanel">
+      <div class="panel-head"><div><h3>Self-Collect at a Show</h3><p>Your claims will be waiting at our table. Show your order ID when you collect.</p></div><span class="kpi-ico">${icon('pin')}</span></div>
+      <div class="panel-body">
+        <p class="dlv-now">${icon('checkCircle', 'i-sm')}<span>You're collecting at <b>${esc(d.eventLabel)}</b></span></p>
+        <p class="dlv-note">Choices for this show closed on ${esc(d.closesLabel)} so we could pack your cards. Need a change? Message ${contactLink()}.</p>
+      </div>
+    </section>`;
+  }
   const options =
     (collecting ? '' : '<option value="">Choose a show</option>') +
     events.map((e) => `<option value="${esc(e.id)}"${e.id === d.eventId ? ' selected' : ''}>${esc(e.label)}</option>`).join('');

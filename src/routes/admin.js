@@ -896,6 +896,71 @@ function toClaimOrder(o, ref = claimSale.channelRef(getSettings().claimTelegram)
   };
 }
 
+// Show-day pickup list (Trade Shows tab): everyone collecting at a show, by buyer.
+const pickupOrdersFor = db.prepare(
+  `SELECT * FROM orders WHERE delivery = 'Self-Pickup' AND pickup_show = ? AND status <> 'cancelled'
+   ORDER BY lower(COALESCE(NULLIF(telegram, ''), buyer)), created_at`
+);
+const pickupCounts = db.prepare(
+  `SELECT pickup_show AS show, COUNT(*) AS orders,
+     SUM(CASE WHEN status IN ('mailed', 'completed') THEN 1 ELSE 0 END) AS collected
+   FROM orders WHERE delivery = 'Self-Pickup' AND pickup_show <> '' AND status <> 'cancelled' GROUP BY pickup_show`
+);
+const COLLECTED = new Set(['mailed', 'completed']);
+
+router.get('/pickups', (req, res) => {
+  const counts = new Map(pickupCounts.all().map((r) => [r.show, r]));
+  const shows = pickup.upcomingEvents().map((s) => ({
+    id: s.id,
+    label: s.label,
+    startDate: s.startDate,
+    closes: s.closes,
+    closesLabel: pickup.shortDay(s.closes),
+    open: s.open,
+    orders: (counts.get(s.id) || {}).orders || 0,
+    collected: (counts.get(s.id) || {}).collected || 0,
+  }));
+  const id = String(req.query.show || '') || (shows[0] && shows[0].id) || '';
+  const buyers = new Map();
+  for (const o of id ? pickupOrdersFor.all(id) : []) {
+    const key = o.telegram_user_id ? 'id:' + o.telegram_user_id : (o.telegram || o.buyer || o.id).toLowerCase();
+    if (!buyers.has(key)) buyers.set(key, { key, buyer: o.buyer, telegram: o.telegram, orders: [] });
+    buyers.get(key).orders.push({
+      id: o.id,
+      source: o.source || 'store',
+      status: o.status,
+      total: o.total,
+      collected: COLLECTED.has(o.status),
+      items: orders.getOrderItems(o.id).map((i) => ({
+        label: i.label || [i.name, i.number, i.set_name].filter(Boolean).join(' '),
+        price: i.price,
+      })),
+    });
+  }
+  res.json({ shows, show: id, cutoffDays: Number(getSettings().collectCutoffDays) || 0, buyers: [...buyers.values()] });
+});
+
+// Handed over at the table. Unpaid: paid first (marks the cards sold, as Paid always does),
+// without the "payment received" message since they're standing right there.
+router.post('/pickups/:id/collected', (req, res) => {
+  const row = orders.findOrder(req.params.id);
+  if (!row || row.delivery !== 'Self-Pickup') return res.status(404).json({ error: 'Self-collect order not found.' });
+  if (row.status === 'cancelled') return res.status(409).json({ error: 'This order is cancelled.' });
+  const undo = req.body && req.body.collected === false;
+  if (undo) {
+    if (!COLLECTED.has(row.status)) return res.json({ ok: true });
+    const r = orders.advanceOrderStatus(row.id, 'packed');
+    return r.ok ? res.json({ ok: true }) : res.status(r.httpStatus).json({ error: r.error });
+  }
+  if (COLLECTED.has(row.status)) return res.json({ ok: true });
+  if (row.status === 'awaiting payment') {
+    const paid = orders.advanceOrderStatus(row.id, 'paid', { reason: 'at-table' });
+    if (!paid.ok) return res.status(paid.httpStatus).json({ error: paid.error });
+  }
+  const r = orders.advanceOrderStatus(row.id, 'mailed');
+  return r.ok ? res.json({ ok: true }) : res.status(r.httpStatus).json({ error: r.error });
+});
+
 // The general self-collect link (Trade Shows tab): opens the buyer's My Claims page, in
 // the Telegram app when the Mini App is on, where they opt in to collect at a show.
 router.get('/collect-link', (req, res) => {
@@ -903,6 +968,7 @@ router.get('/collect-link', (req, res) => {
     website: channelHub.siteLink('/collect').replace(/[?&]src=[^&#]*/, ''),
     telegram: channelHub.appLink(channelHub.siteLink('/account#claims')),
     upcoming: pickup.upcomingEvents().length,
+    cutoffDays: Number(getSettings().collectCutoffDays) || 0,
   });
 });
 
@@ -1581,6 +1647,13 @@ router.put('/settings', (req, res) => {
   }
 
   if (body.hubIntro !== undefined) patch.hubIntro = String(body.hubIntro).trim().slice(0, 300);
+  if (body.collectCutoffDays !== undefined) {
+    const n = Number(body.collectCutoffDays);
+    if (!Number.isInteger(n) || n < 0 || n > 30) {
+      return res.status(400).json({ error: 'Self-collect cut-off should be a whole number of days, 0 to 30.' });
+    }
+    patch.collectCutoffDays = String(n);
+  }
   const alertsChanged = body.restockAlerts !== undefined && (body.restockAlerts === 'on' ? 'on' : 'off') !== getSettings().restockAlerts;
   if (body.restockAlerts !== undefined) patch.restockAlerts = body.restockAlerts === 'on' ? 'on' : 'off';
   const appChanged = body.miniApp !== undefined && (body.miniApp === 'on' ? 'on' : 'off') !== getSettings().miniApp;

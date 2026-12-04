@@ -2359,10 +2359,112 @@ async function loadTradeShows() {
     tradeShowCache = shows;
     renderTradeShowRows();
     renderCollectLink(collect);
+    loadPickups();
   } catch (err) {
     toast(err.message, true);
   }
 }
+
+/* ------------------------------------------------------ show-day pickups --- */
+
+let pickupData = null;
+
+async function loadPickups(showId = $('#pickupShow').value) {
+  try {
+    pickupData = await api('/api/admin/pickups' + (showId ? `?show=${encodeURIComponent(showId)}` : ''));
+    renderPickups();
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+
+function renderPickups() {
+  const d = pickupData;
+  if (!d) return;
+  $('#pickupPanel').classList.toggle('hidden', !d.shows.length);
+  $('#pickupShow').innerHTML = d.shows
+    .map((s) => {
+      const [place, when] = s.label.split(' · ');
+      const name = `${place.split(',')[0]} · ${when || ''}`;
+      return `<option value="${esc(s.id)}"${s.id === d.show ? ' selected' : ''}>${esc(name)} (${s.orders - s.collected} to collect)</option>`;
+    })
+    .join('');
+  const show = d.shows.find((s) => s.id === d.show);
+  $('#pickupSub').textContent = show
+    ? show.open
+      ? `Buyers can still choose this show until ${show.closesLabel}. Tap Collected as you hand cards over.`
+      : `Choices closed on ${show.closesLabel}, so this list is final. Tap Collected as you hand cards over.`
+    : '';
+  const q = $('#pickupSearch').value.trim().toLowerCase().replace(/^@/, '');
+  const isDone = (b) => b.orders.every((o) => o.collected);
+  // Still to collect first; collected ones sink to the bottom.
+  const buyers = d.buyers
+    .filter((b) => !q || [b.buyer, b.telegram, ...b.orders.map((o) => o.id)].some((v) => String(v || '').toLowerCase().replace(/^@/, '').includes(q)))
+    .sort((a, b) => isDone(a) - isDone(b));
+  const all = d.buyers.flatMap((b) => b.orders);
+  const cards = all.reduce((n, o) => n + o.items.length, 0);
+  const unpaid = all.filter((o) => o.status === 'awaiting payment');
+  const done = d.buyers.filter((b) => b.orders.every((o) => o.collected)).length;
+  $('#pickupSummary').innerHTML = d.buyers.length
+    ? `<b>${d.buyers.length}</b> buyer${d.buyers.length === 1 ? '' : 's'} · <b>${cards}</b> card${cards === 1 ? '' : 's'} · <b>${done}</b> collected` +
+      (unpaid.length ? ` · <span class="pk-due">${unpaid.length} unpaid (${money(unpaid.reduce((n, o) => n + o.total, 0))})</span>` : '')
+    : '';
+  const user = (t) => String(t || '').replace(/^@/, '');
+  $('#pickupList').innerHTML = !d.buyers.length
+    ? '<div class="empty small muted">Nobody is collecting at this show yet.</div>'
+    : !buyers.length
+      ? '<div class="empty small muted">No match.</div>'
+      : buyers
+          .map((b) => {
+            const collected = b.orders.every((o) => o.collected);
+            const due = b.orders.filter((o) => o.status === 'awaiting payment').reduce((n, o) => n + o.total, 0);
+            const status = collected
+              ? '<span class="pk-badge ok">Collected</span>'
+              : due
+                ? `<span class="pk-badge due">Unpaid ${money(due)}</span>`
+                : '<span class="pk-badge paid">Paid</span>';
+            return `<div class="pk-buyer${collected ? ' done' : ''}" data-buyer="${esc(b.key)}">
+              <div class="pk-head">
+                <div><b>${esc(b.buyer || user(b.telegram) || 'Buyer')}</b>${
+                  b.telegram ? ` <a href="https://t.me/${esc(encodeURIComponent(user(b.telegram)))}" target="_blank" rel="noopener">@${esc(user(b.telegram))}</a>` : ''
+                }</div>
+                ${status}
+              </div>
+              <ul class="pk-cards">${b.orders
+                .map((o) => o.items.map((i) => `<li><span>${esc(i.label)}</span><span class="muted">${money(i.price)}</span></li>`).join(''))
+                .join('')}</ul>
+              <div class="pk-foot">
+                <span class="small muted">${b.orders.map((o) => `${esc(o.id)}${o.source === 'claim' ? '' : ' (shop)'}`).join(' · ')}</span>
+                <button type="button" class="btn${collected ? '' : ' primary'}" data-collect="${collected ? 'undo' : 'yes'}">${collected ? 'Undo' : 'Collected'}</button>
+              </div>
+            </div>`;
+          })
+          .join('');
+}
+
+$('#pickupShow').addEventListener('change', () => loadPickups());
+$('#pickupSearch').addEventListener('input', renderPickups);
+$('#pickupList').addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-collect]');
+  if (!btn) return;
+  const b = pickupData.buyers.find((x) => x.key === btn.closest('[data-buyer]').dataset.buyer);
+  if (!b) return;
+  const undo = btn.dataset.collect === 'undo';
+  const due = b.orders.filter((o) => o.status === 'awaiting payment').reduce((n, o) => n + o.total, 0);
+  if (!undo && due && !confirm(`${b.buyer || b.telegram} hasn't paid ${money(due)} yet.\n\nMark it paid and collected?`)) return;
+  btn.disabled = true;
+  try {
+    for (const o of b.orders) {
+      if (undo ? o.collected : !o.collected) {
+        await api(`/api/admin/pickups/${encodeURIComponent(o.id)}/collected`, { method: 'POST', body: JSON.stringify({ collected: !undo }) });
+      }
+    }
+    toast(undo ? 'Marked not collected.' : `${b.buyer || b.telegram} collected.`);
+  } catch (err) {
+    toast(err.message, true);
+  }
+  loadPickups(pickupData.show);
+});
 
 /** The one link buyers use to opt in to self-collect at an event (post it anywhere). */
 function renderCollectLink(c) {
@@ -2377,11 +2479,23 @@ function renderCollectLink(c) {
   box.innerHTML =
     (c.telegram !== c.website ? row('In Telegram', c.telegram, 'Opens the shop app in Telegram, already logged in') : '') +
     row('In a browser', c.website, 'Opens My Claims; they log in with Telegram') +
+    `<div class="collect-cutoff"><label for="collectCutoff">Choices close</label>
+      <input type="number" id="collectCutoff" min="0" max="30" step="1" value="${esc(c.cutoffDays)}"> <span>days before each show, so you have time to pack.</span>
+      <button class="btn" type="button" id="saveCollectCutoff">Save</button></div>` +
     `<div class="small muted" style="margin-top:8px">${
       c.upcoming
-        ? `Buyers pick one of your ${c.upcoming === 1 ? 'upcoming show' : c.upcoming + ' upcoming shows'}. Their unpaid claim bills switch to free self-collect, and so do new claims until that show is over. You get a Telegram message each time.`
+        ? `Buyers pick one of your ${c.upcoming === 1 ? 'upcoming show' : c.upcoming + ' upcoming shows'}. Their unpaid claim bills switch to free self-collect, and so do new claims until the cut-off. After that, the show's pickup list above is final and new claims are mailed. You get a Telegram message each time a buyer chooses.`
         : 'No upcoming shows right now: add one, or buyers will only see mailing.'
     }</div>`;
+  $('#saveCollectCutoff').onclick = async () => {
+    try {
+      await api('/api/admin/settings', { method: 'PUT', body: JSON.stringify({ collectCutoffDays: $('#collectCutoff').value }) });
+      toast('Saved.');
+      loadPickups();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  };
   box.querySelectorAll('[data-copy-link]').forEach(
     (b) => (b.onclick = async () => toast((await copyToClipboard(b.dataset.copyLink)) ? 'Link copied.' : 'Could not copy. Select it by hand.'))
   );

@@ -1256,6 +1256,7 @@ function buyerStatusMessage(order, from, to, reason, settings, extra = {}) {
   }
 
   if (to === 'paid' && from === 'awaiting payment') {
+    if (reason === 'at-table') return ''; // paid at the show while collecting: they're right there
     return `✅ <b>Payment received</b>\nThank you! Order ${id} is paid. ${paidNext}${accountFooter()}`;
   }
   if (to === 'mailed' && NOT_YET_SHIPPED.has(from) && !pickup) {

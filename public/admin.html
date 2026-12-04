@@ -331,7 +331,20 @@
         <div><h1>Shows</h1><p>Trade shows and card events shown on the storefront, and the self-collect link for claim buyers.</p></div>
         <div class="actions"><button class="btn primary" id="openTradeShowModal">Add Show</button></div>
       </div>
-      <div class="panel">
+      <div class="panel pk-panel" id="pickupPanel">
+        <div class="panel-head">
+          <div><h2>Show-Day Pickups</h2><div class="small muted" id="pickupSub">Everyone collecting at a show. Tap Collected as you hand cards over.</div></div>
+        </div>
+        <div class="panel-body">
+          <div class="pk-tools">
+            <select id="pickupShow" aria-label="Show"></select>
+            <input type="search" id="pickupSearch" placeholder="Search name, @handle or order ID" aria-label="Search pickups">
+          </div>
+          <div class="pk-summary" id="pickupSummary"></div>
+          <div class="pk-list" id="pickupList"></div>
+        </div>
+      </div>
+      <div class="panel" style="margin-top:20px">
         <div class="panel-head">
           <div><h2>Upcoming &amp; Past Shows</h2><div class="small muted">Shows drop off the storefront automatically once their date has passed.</div></div>
         </div>
