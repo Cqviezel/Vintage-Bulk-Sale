@@ -4314,20 +4314,21 @@ function renderBotSale() {
 
   // When + posts
   const set = (id, v) => { const el = $(id); if (document.activeElement !== el) el.value = v; el.disabled = !editable; };
-  set('#bsStart', s ? sgLocal(s.startAt) : '');
-  set('#bsInterval', s ? s.intervalSec : 30);
   const dflt = botSale.defaults || {};
+  set('#bsStart', s ? sgLocal(s.startAt) : '');
+  set('#bsInterval', s ? s.intervalSec : dflt.intervalSec || 30);
   set('#bsIntro', s ? s.intro : dflt.intro || '');
   set('#bsOutro', s ? s.outro : dflt.outro || '');
   const n = queued.length;
-  const secs = s ? s.intervalSec : 30;
+  const secs = s ? s.intervalSec : dflt.intervalSec || 30;
   const mins = Math.ceil(((n + 1) * secs) / 60);
   $('#bsEstimate').textContent = n ? `${n} card${n === 1 ? '' : 's'} at ${secs}s apart takes about ${mins} minute${mins === 1 ? '' : 's'}.` : '';
 
   // Actions
   let actions = '';
-  if (!s || s.status === 'draft') actions = `<button class="btn primary" id="bsSchedule"${cards.length ? '' : ' disabled'}>Schedule Sale</button>`;
-  else if (s.status === 'scheduled') actions = '<button class="btn" id="bsUnschedule">Unschedule</button>';
+  const none = cards.length ? '' : ' disabled';
+  if (!s || s.status === 'draft') actions = `<button class="btn" id="bsSchedule"${none}>Schedule Sale</button><button class="btn primary" id="bsStartNow"${none}>Start Now</button>`;
+  else if (s.status === 'scheduled') actions = '<button class="btn" id="bsUnschedule">Unschedule</button><button class="btn primary" id="bsStartNow">Start Now</button>';
   else if (running) actions = '<button class="btn" id="bsPause">Pause</button><button class="btn danger" id="bsStop">Stop Sale</button>';
   else if (s.status === 'paused') actions = '<button class="btn primary" id="bsSchedule">Resume</button><button class="btn danger" id="bsStop">Stop Sale</button>';
   $('#bsActions').innerHTML = actions;
@@ -4426,6 +4427,14 @@ $('#bsActions').addEventListener('click', async (e) => {
     if (!resume && !confirm(`Schedule ${s.cards.length} card${s.cards.length === 1 ? '' : 's'} to post from ${sgWhen(s.startAt)}?`)) return;
     const r = await bsCall('/api/admin/bot-sale/schedule', { method: 'POST' });
     if (r) toast(resume ? 'Resumed.' : 'Scheduled. The bot takes it from here.');
+  }
+  if (b.id === 'bsStartNow') {
+    await bsSaveSettings();
+    const s = botSale.sale;
+    const where = (botSale.channel && botSale.channel.chat) || 'your claim channel';
+    if (!confirm(`Start posting ${s.cards.length} card${s.cards.length === 1 ? '' : 's'} in ${where} now?`)) return;
+    const r = await bsCall('/api/admin/bot-sale/start-now', { method: 'POST' });
+    if (r) toast('Started. The first post goes up now.');
   }
   if (b.id === 'bsUnschedule') await bsCall('/api/admin/bot-sale/status', { method: 'POST', body: JSON.stringify({ status: 'draft' }) });
   if (b.id === 'bsPause') await bsCall('/api/admin/bot-sale/status', { method: 'POST', body: JSON.stringify({ status: 'paused' }) });

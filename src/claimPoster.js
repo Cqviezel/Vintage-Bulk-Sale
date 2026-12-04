@@ -64,7 +64,7 @@ const q = {
   current: db.prepare("SELECT * FROM bot_sales WHERE status NOT IN ('done', 'stopped') ORDER BY created_at DESC LIMIT 1"),
   latest: db.prepare('SELECT * FROM bot_sales ORDER BY created_at DESC LIMIT 1'),
   one: db.prepare('SELECT * FROM bot_sales WHERE id = ?'),
-  create: db.prepare('INSERT INTO bot_sales (id, intro, outro) VALUES (?, ?, ?)'),
+  create: db.prepare('INSERT INTO bot_sales (id, intro, outro, interval_sec) VALUES (?, ?, ?, ?)'),
   cards: db.prepare('SELECT * FROM bot_sale_cards WHERE sale_id = ? ORDER BY position, id'),
   card: db.prepare('SELECT * FROM bot_sale_cards WHERE id = ? AND sale_id = ?'),
   nextCard: db.prepare("SELECT * FROM bot_sale_cards WHERE sale_id = ? AND status = 'queued' ORDER BY position, id LIMIT 1"),
@@ -195,12 +195,21 @@ function saveSale(row, patch) {
   return q.one.get(row.id);
 }
 
+/** A new sale starts with the last sale's posts and timing, so edits like an emptied opening post stick. */
+function defaults() {
+  const last = q.latest.get();
+  return last
+    ? { intro: last.intro, outro: last.outro, intervalSec: last.interval_sec }
+    : { intro: DEFAULT_INTRO, outro: DEFAULT_OUTRO, intervalSec: 30 };
+}
+
 /** The sale being prepared or posted, made on first use. */
 function currentSale({ create = false } = {}) {
   let row = q.current.get();
   if (!row && create) {
     const id = 'bs_' + crypto.randomBytes(6).toString('hex');
-    q.create.run(id, DEFAULT_INTRO, DEFAULT_OUTRO);
+    const d = defaults();
+    q.create.run(id, d.intro, d.outro, d.intervalSec);
     row = q.one.get(id);
   }
   return row;
@@ -306,6 +315,26 @@ function setStatus(status) {
   return { ok: true, sale: toSale(saveSale(row, { status })) };
 }
 
+/**
+ * Starts posting right away, e.g. once the "15 reacts" post has its reacts.
+ * Runs the same checks as schedule(); if they fail, the sale is left as it was.
+ */
+async function startNow() {
+  const row = currentSale();
+  if (!row) return { ok: false, error: 'Add some cards first.' };
+  if (row.status === 'running') return { ok: false, error: 'The sale is already posting.' };
+  if (!EDITABLE.has(row.status)) return { ok: false, error: 'This sale has ended.' };
+  const before = { status: row.status, start_at: row.start_at };
+  saveSale(row, { start_at: new Date().toISOString(), status: row.status === 'scheduled' ? 'draft' : row.status });
+  const r = await schedule();
+  if (!r.ok) {
+    saveSale(currentSale(), before);
+    return r;
+  }
+  setImmediate(() => tick().catch(() => {}));
+  return r;
+}
+
 /** Sends one card to the admin chat, to check how it will look. */
 async function testCard(id) {
   const row = currentSale();
@@ -397,7 +426,9 @@ module.exports = {
   removeCard,
   moveCard,
   schedule,
+  startNow,
   setStatus,
+  defaults,
   testCard,
   captionFor,
   DEFAULT_INTRO,
