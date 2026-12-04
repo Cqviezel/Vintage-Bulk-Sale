@@ -4,8 +4,9 @@
  * Posts a claim sale to the Claim Sale Channel for the seller, through the bot.
  *
  * The seller prepares the sale in Admin → Orders → Post a Sale: one photo, title and price
- * per card, a start time and the gap between cards. From the start time a timer posts the
- * intro (optional), then one card every `interval_sec`, then the outro (optional).
+ * per card, a start time and the gap between cards. From the start time a timer posts one
+ * card every `interval_sec`. The seller does their own opening and closing posts.
+ * (The intro/outro columns are left over from an earlier version and are no longer used.)
  *
  * Each card goes out as a photo with exactly the caption the claim reader expects
  * (src/claimSale.js parseCaption): the card on the first line and the price on its own
@@ -57,8 +58,6 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_bot_sale_cards_sale ON bot_sale_cards(sale_id, position);
 `);
 
-const DEFAULT_INTRO = '🔥 <b>Claim sale starting now!</b>\n\nComment "claim" under a card to buy it. First claim wins.';
-const DEFAULT_OUTRO = "✅ <b>That's all for this sale!</b>\n\nBills will be sent soon. Unclaimed cards go up on our website's Leftovers page.";
 
 const q = {
   current: db.prepare("SELECT * FROM bot_sales WHERE status NOT IN ('done', 'stopped') ORDER BY created_at DESC LIMIT 1"),
@@ -161,6 +160,21 @@ async function channelStatus() {
 
 /* ---------------------------------------------------------------- sales --- */
 
+/**
+ * What the claim reader would make of this card's caption, and what's missing from it.
+ * Every card needs a name, number, set and price, so claims on it can be matched and billed.
+ */
+function cardCheck(c) {
+  const { parseCaption } = require('./claimSale');
+  const p = parseCaption(`${c.title || ''}\n$1`);
+  const missing = [];
+  if (!p.name) missing.push('name');
+  if (!p.number) missing.push('number');
+  if (!p.set) missing.push('set');
+  if (!(c.price > 0)) missing.push('price');
+  return { variant: p.variant || 'Normal', missing: c.status === 'posted' ? [] : missing };
+}
+
 function toSale(row) {
   if (!row) return null;
   const cards = q.cards.all(row.id).map((c) => ({
@@ -171,6 +185,7 @@ function toSale(row) {
     status: c.status,
     postedAt: c.posted_at,
     caption: c.title && c.price > 0 ? captionFor(c) : '',
+    ...cardCheck(c),
   }));
   const posted = cards.filter((c) => c.status === 'posted').length;
   let nextAt = '';
@@ -181,8 +196,6 @@ function toSale(row) {
     status: row.status,
     startAt: row.start_at,
     intervalSec: row.interval_sec,
-    intro: row.intro,
-    outro: row.outro,
     error: row.error,
     cards,
     posted,
@@ -199,8 +212,8 @@ function saveSale(row, patch) {
 function defaults() {
   const last = q.latest.get();
   return last
-    ? { intro: last.intro, outro: last.outro, intervalSec: last.interval_sec }
-    : { intro: DEFAULT_INTRO, outro: DEFAULT_OUTRO, intervalSec: 30 };
+    ? { intervalSec: last.interval_sec }
+    : { intervalSec: 30 };
 }
 
 /** The sale being prepared or posted, made on first use. */
@@ -209,7 +222,7 @@ function currentSale({ create = false } = {}) {
   if (!row && create) {
     const id = 'bs_' + crypto.randomBytes(6).toString('hex');
     const d = defaults();
-    q.create.run(id, d.intro, d.outro, d.intervalSec);
+    q.create.run(id, '', '', d.intervalSec);
     row = q.one.get(id);
   }
   return row;
@@ -233,8 +246,6 @@ function updateSale(body) {
     }
     patch.interval_sec = n;
   }
-  if (body.intro !== undefined) patch.intro = String(body.intro).slice(0, 1000);
-  if (body.outro !== undefined) patch.outro = String(body.outro).slice(0, 1000);
   return { ok: true, sale: toSale(saveSale(row, patch)) };
 }
 
@@ -287,9 +298,8 @@ function problems(row) {
   const cards = q.cards.all(row.id).filter((c) => c.status === 'queued');
   const out = [];
   if (!cards.length) out.push('Add at least one card.');
-  const n = (pred) => cards.filter(pred).length;
-  if (n((c) => !c.title)) out.push(`${n((c) => !c.title)} card(s) have no name.`);
-  if (n((c) => !(c.price > 0))) out.push(`${n((c) => !(c.price > 0))} card(s) have no price.`);
+  const incomplete = cards.filter((c) => cardCheck(c).missing.length).length;
+  if (incomplete) out.push(`${incomplete} card${incomplete === 1 ? ' is' : 's are'} missing a name, number, set or price.`);
   if (!row.start_at) out.push('Choose a start time.');
   return out;
 }
@@ -302,7 +312,7 @@ async function schedule() {
   if (p.length) return { ok: false, error: p.join(' ') };
   const ch = await channelStatus();
   if (!ch.ok) return { ok: false, error: ch.problem };
-  const resume = row.status === 'paused' && (row.intro_posted || q.cards.all(row.id).some((c) => c.status === 'posted'));
+  const resume = row.status === 'paused' && q.cards.all(row.id).some((c) => c.status === 'posted');
   const sale = saveSale(row, { status: resume ? 'running' : 'scheduled', error: '', ...(resume ? { last_post_at: '' } : {}) });
   return { ok: true, sale: toSale(sale) };
 }
@@ -367,12 +377,6 @@ async function tick(now = Date.now()) {
     const chat = channel();
     const stamp = new Date(now).toISOString();
 
-    if (!row.intro_posted && row.intro.trim()) {
-      const r = await call('sendMessage', { chat_id: chat, text: row.intro, parse_mode: 'HTML' });
-      if (!r.ok) return fail(row, r, 'the intro post');
-      saveSale(row, { intro_posted: 1, last_post_at: stamp });
-      return;
-    }
     const card = q.nextCard.get(row.id);
     if (card) {
       const r = await sendCard(chat, card);
@@ -380,11 +384,6 @@ async function tick(now = Date.now()) {
       q.posted.run(r.result.message_id || 0, card.id);
       saveSale(row, { last_post_at: stamp });
       return;
-    }
-    if (!row.outro_posted && row.outro.trim()) {
-      const r = await call('sendMessage', { chat_id: chat, text: row.outro, parse_mode: 'HTML' });
-      if (!r.ok) return fail(row, r, 'the closing post');
-      row = saveSale(row, { outro_posted: 1, last_post_at: stamp });
     }
     saveSale(row, { status: 'done' });
     const n = q.cards.all(row.id).length;
@@ -431,6 +430,4 @@ module.exports = {
   defaults,
   testCard,
   captionFor,
-  DEFAULT_INTRO,
-  DEFAULT_OUTRO,
 };

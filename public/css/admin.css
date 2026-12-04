@@ -742,13 +742,22 @@ tr.hold-filter-row>td{padding:10px 16px;background:var(--subtle)}
 .bs-price{display:flex;align-items:center;gap:6px;max-width:160px}
 .bs-price span{font-weight:700}
 .bs-sug{font-size:13px;color:var(--text-2, #555)}
+.bs-card.incomplete{border-color:#efc47a;background:#fffaf0}
+.bs-miss{font-size:13px;color:#8a5300}
+.bs-summary{display:flex;flex-wrap:wrap;gap:6px 16px;margin-bottom:14px;font-size:14px;color:var(--text-2, #555)}
+.bs-summary:empty{display:none}
+.bs-summary b{color:var(--text, #111)}
+.bs-bad{color:#b42318;font-weight:650}
+.bs-good{color:#2f7d4f;font-weight:650}
+.bs-foot{margin-right:auto;align-self:center;font-weight:650}
+.bs-block{align-self:center;font-size:13px;color:#b42318}
 .bs-sug .link{background:none;border:0;padding:0;color:var(--brand, #6b4ee6);font:inherit;font-weight:650;cursor:pointer;text-decoration:underline}
 .bs-btns{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
 .bs-btns .btn{height:36px;min-width:36px;padding:0 10px}
-.bs-when,.bs-posts{display:grid;gap:14px;padding:16px 20px}
+.bs-when{display:grid;gap:14px;padding:16px 20px}
 .bs-when{grid-template-columns:repeat(auto-fit,minmax(220px,1fr));align-items:end}
-.bs-when label,.bs-posts label{display:grid;gap:6px;font-size:13px;font-weight:650}
-.bs-when input,.bs-posts textarea{padding:8px 10px;border:1px solid var(--border, #ddd);border-radius:8px;font:inherit;font-weight:400}
+.bs-when label{display:grid;gap:6px;font-size:13px;font-weight:650}
+.bs-when input{padding:8px 10px;border:1px solid var(--border, #ddd);border-radius:8px;font:inherit;font-weight:400}
 .bs-when input{height:42px}
 .bs-inline{display:flex;align-items:center;gap:8px;font-weight:400}
 .bs-inline input{width:100px}
@@ -761,5 +770,7 @@ label.btn.disabled{opacity:.5;pointer-events:none}
   .bs-card img{grid-area:img;width:56px;height:76px}
   .bs-fields{grid-area:fields}
   .bs-btns{grid-area:btns;justify-content:flex-start}
+  .bs-actions{flex-wrap:wrap}
   .bs-actions .btn{flex:1}
+  .bs-foot,.bs-block{flex-basis:100%}
 }
