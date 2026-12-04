@@ -338,7 +338,7 @@ const DEFAULT_SETTINGS = {
   miniApp: 'off',
   // Self-collect choices for a show close this many days before it starts (src/pickup.js),
   // so there's time to pack. Buyers already collecting there stay as they are.
-  collectCutoffDays: '2',
+  collectCutoffDays: '1',
 };
 
 const insertSetting = db.prepare(
