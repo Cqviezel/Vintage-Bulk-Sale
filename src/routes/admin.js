@@ -907,7 +907,7 @@ router.get('/bot-sale', async (req, res) => {
     sale: claimPoster.currentSale(),
     last: claimPoster.latestSale(),
     channel: await claimPoster.channelStatus(),
-    defaults: { intro: claimPoster.DEFAULT_INTRO, outro: claimPoster.DEFAULT_OUTRO },
+    defaults: claimPoster.defaults(),
   });
 });
 router.post('/bot-sale/new', (req, res) => res.json(claimPoster.newSale()));
@@ -918,6 +918,7 @@ router.delete('/bot-sale/cards/:id', (req, res) => sendResult(res, claimPoster.r
 router.post('/bot-sale/cards/:id/move', (req, res) => sendResult(res, claimPoster.moveCard(req.params.id, Number((req.body || {}).dir))));
 router.post('/bot-sale/cards/:id/test', async (req, res) => sendResult(res, await claimPoster.testCard(req.params.id)));
 router.post('/bot-sale/schedule', async (req, res) => sendResult(res, await claimPoster.schedule()));
+router.post('/bot-sale/start-now', async (req, res) => sendResult(res, await claimPoster.startNow()));
 router.post('/bot-sale/status', (req, res) => {
   const status = String((req.body || {}).status || '');
   if (!['paused', 'draft', 'stopped'].includes(status)) return res.status(400).json({ error: 'Unknown action.' });
