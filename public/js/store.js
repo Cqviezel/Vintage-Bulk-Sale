@@ -690,16 +690,42 @@ function renderHero() {
   $('#newRail').innerHTML = fresh.map(railCardHtml).join('');
   markLoadedImages($('#newRail'));
   $$('#newRail [data-rail-view]').forEach((b) => (b.onclick = () => openQuickView(b.dataset.railView)));
+  renderHighlights();
   updateRailArrows();
 }
 
-/** One card in a sideways rail. */
-function railCardHtml(p) {
+/** Binder Highlights: the dearest cards from the shop and the claim sale leftovers together,
+    so the best of the binder is near the top of the home page, not hidden on another page. */
+const HIGHLIGHT_MIN_PRICE = 10;
+function renderHighlights() {
+  const section = $('#highlightsSection');
+  if (!section) return;
+  const best = STORE_MODE === 'leftovers' ? [] : products
+    .filter((p) => p.image && Number(p.qty) > 0 && Number(p.price) >= HIGHLIGHT_MIN_PRICE)
+    .sort((a, b) => Number(b.price) - Number(a.price) || new Date(b.createdAt) - new Date(a.createdAt))
+    .slice(0, 12);
+  section.classList.toggle('hidden', best.length < 4);
+  if (best.length < 4) return;
+  const rail = $('#hlRail');
+  rail.innerHTML = best.map((p) => railCardHtml(p, true)).join('');
+  $('#hlSeeAll').hidden = !best.some((p) => p.channel === 'claim');
+  markLoadedImages(rail);
+  $$('#hlRail [data-rail-view]').forEach((b) => (b.onclick = () => openQuickView(b.dataset.railView)));
+}
+
+/** One card in a sideways rail. `full` adds the Holo / Reverse Holo and Leftover tags. */
+function railCardHtml(p, full = false) {
+  const tags = full
+    ? [
+        p.variant && p.variant !== 'Normal' ? `<span class="tag variant">${esc(p.variant)}</span>` : '',
+        p.channel === 'claim' ? '<span class="tag claim-tag" title="Claim sale leftover">Leftover</span>' : condTagHtml(p.condition),
+      ].join('')
+    : condTagHtml(p.condition);
   return `<button type="button" class="new-card" data-rail-view="${esc(p.id)}">
         <span class="new-card-img"><img ${thumbAttrs(p.image)} alt="" loading="lazy" decoding="async" onload="this.classList.add('loaded')"></span>
         <span class="new-card-name">${esc(p.name)}</span>
-        <span class="new-card-meta">${esc(p.set)}</span>
-        <span class="new-card-tags">${condTagHtml(p.condition)}</span>
+        <span class="new-card-meta">${esc(p.set)}${full && p.number ? ' · ' + esc(p.number) : ''}</span>
+        <span class="new-card-tags">${tags}</span>
         <span class="new-card-price">${money(p.price)}</span>
       </button>`;
 }
@@ -3035,6 +3061,7 @@ $('#cartBarOpen').onclick = () => {
 
 // The card rails ("Fresh Drops", "Still Thinking About These?") and their arrow buttons.
 const RAILS = [
+  ['#highlightsSection', '#hlRail'],
   ['#newSection', '#newRail'],
   ['#recentSection', '#recentRail'],
 ];
@@ -3264,6 +3291,12 @@ document.addEventListener('keydown', (e) => {
 });
 
 /** Settings hold either "@handle" or a full link; both become a t.me URL. */
+/** 417 -> "417", 2,083 -> "2,000+", 12,640 -> "12,600+": a round figure that stays true for a while. */
+function roundedCount(n) {
+  if (n < 1000) return n.toLocaleString('en-US');
+  return (Math.floor(n / 100) * 100).toLocaleString('en-US') + '+';
+}
+
 function telegramUrl(value) {
   const v = String(value || '').trim();
   if (!v) return '';
@@ -3325,12 +3358,14 @@ function wireTelegramLinks() {
   };
   const main = telegramUrl(settings.telegram);
   const claim = telegramUrl(settings.claimTelegram) || main;
-  bind($('#joinTelegram'), STORE_MODE === 'leftovers' ? claim : main, 'No Telegram channel is configured yet.');
-  // The real member count, once Telegram has told us ("Join 1,240 on Telegram").
-  const members = Number(settings.channelMembers) || 0;
-  if (STORE_MODE !== 'leftovers' && members >= 50) {
-    $('#joinTelegram').textContent = `Join ${members.toLocaleString('en-US')} on Telegram`;
-  }
+  // The hero button shows the bigger audience: usually the claim sale channel.
+  // "Join 2,000+ collectors on Telegram", linked to whichever channel has those members.
+  const mainCount = Number(settings.channelMembers) || 0;
+  const claimCount = settings.claimTelegram ? Number(settings.claimChannelMembers) || 0 : 0;
+  const useClaim = STORE_MODE === 'leftovers' || claimCount > mainCount;
+  bind($('#joinTelegram'), useClaim ? claim : main, 'No Telegram channel is configured yet.');
+  const members = useClaim ? claimCount : mainCount;
+  if (members >= 50) $('#joinTelegram').textContent = `Join ${roundedCount(members)} collectors on Telegram`;
   $$('[data-main-link]').forEach((a) => bind(a, main, 'No Telegram channel is configured yet.'));
   $$('[data-claim-link]').forEach((a) => bind(a, claim, 'No claim sale channel is configured yet.'));
 

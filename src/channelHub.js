@@ -447,6 +447,42 @@ function publicMemberCount() {
   return channelInfo.members;
 }
 
+/* The claim sale channel (Settings → Claim sale Telegram) is usually the bigger audience.
+   Telegram gives any bot the member count of a public channel, so this only needs the token. */
+let claimInfo = { at: 0, members: 0, username: '', name: '' };
+
+const handleOf = (v) => {
+  const m = String(v || '').trim().match(/^(?:@|(?:https?:\/\/)?t\.me\/)?([A-Za-z0-9_]{4,})\/?$/);
+  return m ? m[1] : '';
+};
+
+async function refreshClaimChannelInfo({ force = false } = {}) {
+  if (!process.env.TELEGRAM_BOT_TOKEN) return claimInfo;
+  const name = handleOf(getSettings().claimTelegram);
+  if (!name) return (claimInfo = { at: Date.now(), members: 0, username: '', name: '' });
+  if (!force && name === claimInfo.name && Date.now() - claimInfo.at < 60 * 60_000) return claimInfo;
+  const at = Date.now();
+  const [chat, count] = await Promise.all([
+    api('getChat', { chat_id: '@' + name }),
+    api('getChatMemberCount', { chat_id: '@' + name }),
+  ]);
+  const same = name === claimInfo.name;
+  claimInfo = {
+    at,
+    name,
+    members: count.ok ? Number(count.result) || 0 : same ? claimInfo.members : 0,
+    username: chat.ok ? chat.result.username || '' : same ? claimInfo.username : '',
+  };
+  return claimInfo;
+}
+
+/** Members of the claim sale channel the shop links to, or 0 when unknown. */
+function publicClaimMemberCount() {
+  const linked = handleOf(getSettings().claimTelegram).toLowerCase();
+  if (!claimInfo.members || !linked || claimInfo.username.toLowerCase() !== linked) return 0;
+  return claimInfo.members;
+}
+
 /** For Admin → Settings: is the bot set up in the channel, and can it do its jobs? */
 async function adminStatus(botId) {
   if (!isConfigured()) return { configured: false };
@@ -511,7 +547,14 @@ function telegramTraffic(fromDay, localDaySql) {
 /* ------------------------------------------------------------ upkeep --- */
 
 let timers = [];
+let claimTimer = null;
 function start() {
+  if (process.env.TELEGRAM_BOT_TOKEN && !claimTimer) {
+    refreshClaimChannelInfo().catch(() => {});
+    // Every 10 minutes it checks for a changed link; Telegram is still asked at most hourly.
+    claimTimer = setInterval(() => refreshClaimChannelInfo().catch(() => {}), 10 * 60_000);
+    claimTimer.unref();
+  }
   if (!isConfigured() || timers.length) return;
   refreshChannelInfo().catch(() => {});
   timers.push(setInterval(() => sweepRestocks(), 3 * 60_000));
@@ -536,6 +579,8 @@ module.exports = {
   renderHub,
   refreshChannelInfo,
   publicMemberCount,
+  refreshClaimChannelInfo,
+  publicClaimMemberCount,
   adminStatus,
   recordArrival,
   telegramTraffic,
