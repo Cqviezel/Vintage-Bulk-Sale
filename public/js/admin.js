@@ -4097,6 +4097,7 @@ const TAB_GROUP = {
   orders: 'orders',
   claimLeftovers: 'orders',
   scan: 'orders',
+  postSale: 'orders',
   products: 'products',
   credit: 'customers',
   promoCodes: 'customers',
@@ -4137,6 +4138,7 @@ function showTab(name, { updateHash = true } = {}) {
   if (tab === 'products') loadProducts();
   if (tab === 'claimLeftovers') loadClaimTracker();
   if (tab === 'scan') loadClaimStatus();
+  if (tab === 'postSale') loadBotSale();
   if (tab === 'orders') loadOrders();
   if (tab === 'analytics') loadAnalytics();
   if (tab === 'tradeShows') loadTradeShows();
@@ -4217,3 +4219,219 @@ loadSettings();
     showTab('today', { updateHash: false });
   }
 }
+
+
+/* ------------------------------------------------------------ post a sale --- */
+// The seller prepares a claim sale and the bot posts it (src/claimPoster.js).
+
+let botSale = null;
+let botSaleTimer = null;
+const bsSuggest = new Map(); // card id -> suggested title
+
+async function loadBotSale() {
+  try {
+    const d = await api('/api/admin/bot-sale');
+    botSale = d;
+    renderBotSale();
+  } catch (err) {
+    toast(err.message, true);
+  }
+  clearTimeout(botSaleTimer);
+  // While a sale is scheduled or posting, keep the progress fresh.
+  if (botSale && botSale.sale && ['scheduled', 'running'].includes(botSale.sale.status) && currentTab === 'postSale') {
+    botSaleTimer = setTimeout(loadBotSale, 5000);
+  }
+}
+
+const sgLocal = (iso) => {
+  if (!iso) return '';
+  const d = new Date(Date.parse(iso) + 8 * 3600e3);
+  return d.toISOString().slice(0, 16);
+};
+const fromSgLocal = (v) => (v ? new Date(Date.parse(v + ':00Z') - 8 * 3600e3).toISOString() : '');
+const sgWhen = (iso) =>
+  iso ? new Date(iso).toLocaleString('en-SG', { timeZone: 'Asia/Singapore', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
+
+function renderBotSale() {
+  const d = botSale;
+  const ch = d.channel || {};
+  $('#bsChannel').innerHTML = ch.ok
+    ? `<div class="notice">Posting to <b>${esc(ch.title || ch.chat)}</b> (${esc(ch.chat)}) as your bot.</div>`
+    : `<div class="notice error"><b>The bot can't post yet:</b> ${esc(ch.problem || 'unknown problem')}</div>`;
+
+  const s = d.sale;
+  const editable = !s || ['draft', 'scheduled', 'paused'].includes(s.status);
+  const running = s && s.status === 'running';
+  const cards = s ? s.cards : [];
+  const queued = cards.filter((c) => c.status === 'queued');
+
+  // Status bar
+  let status = '';
+  if (!s) {
+    const last = d.last;
+    status = last && last.status === 'done'
+      ? `<div class="notice">Your last sale finished: ${last.posted} card${last.posted === 1 ? '' : 's'} posted. Add photos to prepare the next one.</div>`
+      : '';
+  } else if (s.status === 'scheduled') {
+    status = `<div class="notice ok"><b>Scheduled</b> for ${esc(sgWhen(s.startAt))} · ${cards.length} card${cards.length === 1 ? '' : 's'}</div>`;
+  } else if (running) {
+    const left = s.nextAt ? Math.max(0, Math.round((Date.parse(s.nextAt) - Date.now()) / 1000)) : 0;
+    status = `<div class="notice ok"><b>Posting now:</b> ${s.posted} of ${cards.length} cards posted${queued.length ? ` · next in ${left}s` : ' · finishing up'}
+      <div class="bs-progress"><span style="width:${cards.length ? Math.round((s.posted / cards.length) * 100) : 0}%"></span></div></div>`;
+  } else if (s.status === 'paused') {
+    status = `<div class="notice error"><b>Paused</b> · ${s.posted} of ${cards.length} cards posted${s.error ? `<br>${esc(s.error)}` : ''}</div>`;
+  }
+  $('#bsStatus').innerHTML = status;
+
+  // Cards
+  $('#bsAddLabel').classList.toggle('disabled', running);
+  $('#bsAdd').disabled = running;
+  $('#bsCards').innerHTML = cards.length
+    ? cards
+        .map((c, i) => {
+          const posted = c.status === 'posted';
+          const sug = bsSuggest.get(c.id);
+          return `<div class="bs-card${posted ? ' posted' : ''}" data-card="${c.id}">
+            <span class="bs-n">${i + 1}</span>
+            <img src="${esc(c.photo)}" alt="" loading="lazy">
+            <div class="bs-fields">
+              <input class="bs-title" value="${esc(c.title)}" placeholder="Card name, number, set" aria-label="Card ${i + 1} name"${posted ? ' disabled' : ''}>
+              <div class="bs-price"><span>$</span><input type="number" min="0" step="0.5" class="bs-pr" value="${c.price > 0 ? esc(c.price) : ''}" placeholder="Price" aria-label="Card ${i + 1} price"${posted ? ' disabled' : ''}></div>
+              ${sug && sug !== c.title && !posted ? `<div class="bs-sug">Did you mean <b>${esc(sug)}</b>? <button type="button" class="link" data-use="${esc(sug)}">Use it</button></div>` : ''}
+            </div>
+            <div class="bs-btns">${
+              posted
+                ? '<span class="status order-completed">Posted</span>'
+                : `<button type="button" class="btn" data-move="-1" title="Move up" aria-label="Move up"${i === 0 ? ' disabled' : ''}>↑</button>
+                   <button type="button" class="btn" data-move="1" title="Move down" aria-label="Move down">↓</button>
+                   <button type="button" class="btn" data-test title="Send this card to your admin chat to see how it looks">Test</button>
+                   <button type="button" class="btn" data-remove title="Remove" aria-label="Remove">✕</button>`
+            }</div>
+          </div>`;
+        })
+        .join('')
+    : '<div class="empty small muted">No cards yet. Tap <b>Add Photos</b> and pick your card photos.</div>';
+
+  // When + posts
+  const set = (id, v) => { const el = $(id); if (document.activeElement !== el) el.value = v; el.disabled = !editable; };
+  set('#bsStart', s ? sgLocal(s.startAt) : '');
+  set('#bsInterval', s ? s.intervalSec : 30);
+  const dflt = botSale.defaults || {};
+  set('#bsIntro', s ? s.intro : dflt.intro || '');
+  set('#bsOutro', s ? s.outro : dflt.outro || '');
+  const n = queued.length;
+  const secs = s ? s.intervalSec : 30;
+  const mins = Math.ceil(((n + 1) * secs) / 60);
+  $('#bsEstimate').textContent = n ? `${n} card${n === 1 ? '' : 's'} at ${secs}s apart takes about ${mins} minute${mins === 1 ? '' : 's'}.` : '';
+
+  // Actions
+  let actions = '';
+  if (!s || s.status === 'draft') actions = `<button class="btn primary" id="bsSchedule"${cards.length ? '' : ' disabled'}>Schedule Sale</button>`;
+  else if (s.status === 'scheduled') actions = '<button class="btn" id="bsUnschedule">Unschedule</button>';
+  else if (running) actions = '<button class="btn" id="bsPause">Pause</button><button class="btn danger" id="bsStop">Stop Sale</button>';
+  else if (s.status === 'paused') actions = '<button class="btn primary" id="bsSchedule">Resume</button><button class="btn danger" id="bsStop">Stop Sale</button>';
+  $('#bsActions').innerHTML = actions;
+}
+
+async function bsCall(url, opts) {
+  try {
+    const r = await api(url, opts);
+    if (r && r.cards) botSale.sale = r;
+    renderBotSale();
+    return r;
+  } catch (err) {
+    toast(err.message, true);
+    return null;
+  }
+}
+
+$('#bsAdd').addEventListener('change', async (e) => {
+  const files = [...e.target.files];
+  e.target.value = '';
+  if (!files.length) return;
+  toast(`Uploading ${files.length} photo${files.length === 1 ? '' : 's'}…`);
+  for (const f of files) {
+    try {
+      const fd = new FormData();
+      fd.append('image', f);
+      const res = await fetch('/api/admin/upload', { method: 'POST', body: fd, credentials: 'same-origin' });
+      const up = await res.json();
+      if (!res.ok) throw new Error(up.error || 'Upload failed');
+      await bsCall('/api/admin/bot-sale/cards', { method: 'POST', body: JSON.stringify({ photo: up.url }) });
+    } catch (err) {
+      toast(`${f.name}: ${err.message}`, true);
+    }
+  }
+  const first = $('#bsCards .bs-card:not(.posted) .bs-title[value=""]');
+  if (first) first.focus();
+});
+
+$('#bsCards').addEventListener('change', async (e) => {
+  const row = e.target.closest('[data-card]');
+  if (!row) return;
+  const id = Number(row.dataset.card);
+  if (e.target.matches('.bs-title')) {
+    const title = e.target.value;
+    await bsCall(`/api/admin/bot-sale/cards/${id}`, { method: 'PATCH', body: JSON.stringify({ title }) });
+    if (title.trim()) {
+      const r = await api('/api/admin/bot-sale/check', { method: 'POST', body: JSON.stringify({ title }) }).catch(() => null);
+      if (r && r.suggestion) bsSuggest.set(id, r.suggestion);
+      else bsSuggest.delete(id);
+      renderBotSale();
+    }
+  }
+  if (e.target.matches('.bs-pr')) await bsCall(`/api/admin/bot-sale/cards/${id}`, { method: 'PATCH', body: JSON.stringify({ price: e.target.value }) });
+});
+
+$('#bsCards').addEventListener('click', async (e) => {
+  const row = e.target.closest('[data-card]');
+  if (!row) return;
+  const id = Number(row.dataset.card);
+  const use = e.target.closest('[data-use]');
+  if (use) {
+    bsSuggest.delete(id);
+    return bsCall(`/api/admin/bot-sale/cards/${id}`, { method: 'PATCH', body: JSON.stringify({ title: use.dataset.use }) });
+  }
+  const move = e.target.closest('[data-move]');
+  if (move) return bsCall(`/api/admin/bot-sale/cards/${id}/move`, { method: 'POST', body: JSON.stringify({ dir: Number(move.dataset.move) }) });
+  if (e.target.closest('[data-remove]')) {
+    if (!confirm('Remove this card from the sale?')) return;
+    return bsCall(`/api/admin/bot-sale/cards/${id}`, { method: 'DELETE' });
+  }
+  if (e.target.closest('[data-test]')) {
+    const r = await bsCall(`/api/admin/bot-sale/cards/${id}/test`, { method: 'POST' });
+    if (r) toast('Sent to your admin chat. Check it in Telegram.');
+  }
+});
+
+const bsSaveSettings = () =>
+  bsCall('/api/admin/bot-sale', {
+    method: 'PATCH',
+    body: JSON.stringify({
+      startAt: fromSgLocal($('#bsStart').value),
+      intervalSec: $('#bsInterval').value,
+      intro: $('#bsIntro').value,
+      outro: $('#bsOutro').value,
+    }),
+  });
+['#bsStart', '#bsInterval', '#bsIntro', '#bsOutro'].forEach((id) => $(id).addEventListener('change', bsSaveSettings));
+
+$('#bsActions').addEventListener('click', async (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.id === 'bsSchedule') {
+    await bsSaveSettings();
+    const s = botSale.sale;
+    const resume = s && s.status === 'paused';
+    if (!resume && !confirm(`Schedule ${s.cards.length} card${s.cards.length === 1 ? '' : 's'} to post from ${sgWhen(s.startAt)}?`)) return;
+    const r = await bsCall('/api/admin/bot-sale/schedule', { method: 'POST' });
+    if (r) toast(resume ? 'Resumed.' : 'Scheduled. The bot takes it from here.');
+  }
+  if (b.id === 'bsUnschedule') await bsCall('/api/admin/bot-sale/status', { method: 'POST', body: JSON.stringify({ status: 'draft' }) });
+  if (b.id === 'bsPause') await bsCall('/api/admin/bot-sale/status', { method: 'POST', body: JSON.stringify({ status: 'paused' }) });
+  if (b.id === 'bsStop') {
+    if (!confirm('Stop this sale? Cards not posted yet will not be posted, and you start a fresh sale next time.')) return;
+    await bsCall('/api/admin/bot-sale/status', { method: 'POST', body: JSON.stringify({ status: 'stopped' }) });
+  }
+  loadBotSale();
+});

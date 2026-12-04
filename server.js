@@ -474,6 +474,8 @@ const server = app.listen(PORT, HOST, () => {
   // The main channel as the hub: SOLD marks on restock posts, the pinned hub post's
   // numbers, and the member count the shop shows (src/channelHub.js).
   channelHub.start();
+  // Posts a claim sale the seller prepared in Admin → Orders → Post a Sale, on schedule.
+  require('./src/claimPoster').start();
 
   if (telegramUserbot.isConfigured()) {
     telegramUserbot.start().catch((err) => console.error('[telegram] userbot login failed:', err.message));
