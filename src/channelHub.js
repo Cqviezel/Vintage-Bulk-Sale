@@ -152,7 +152,65 @@ const RESTOCK_TRACK_DAYS = 21;
  * setCount, setNames, part, parts, last, blocks: [{ setName, setLink, total, partLabel,
  * cards: [{ id, name, tags, price, link }] }] }. `sold` is a Set of product ids now sold.
  */
-function renderRestock(payload, sold = new Set(), { headerEmoji = '', footerEmoji = '' } = {}) {
+function renderRestock(payload, sold = new Set(), emojis = {}) {
+  return payload.v === 2 ? renderRestockV2(payload, sold, emojis) : renderRestockV1(payload, sold, emojis);
+}
+
+const priceRange = (min, max) => (Math.abs(min - max) < 0.005 ? money(min) : `${money(min)}–${money(max)}`);
+
+/**
+ * The single-message restock post (payload v2, from sendRestockSummary): a heading, one
+ * line per set with its count and price range, then either every card (mode 'full') or
+ * the most valuable few (mode 'picks') with "+N more in the shop", the sold count, and
+ * the shop links. Cards that sell are struck through when the post is edited.
+ */
+function renderRestockV2(payload, sold = new Set(), { headerEmoji = '', footerEmoji = '' } = {}) {
+  const ids = payload.allIds || [];
+  const soldHere = ids.filter((id) => sold.has(id)).length;
+  const n = payload.totalCount;
+  const out = [`${headerEmoji ? headerEmoji + ' ' : ''}<b>Restocked: ${n} new card${n === 1 ? '' : 's'}</b>`];
+
+  const sets = payload.sets || [];
+  for (const s of sets.slice(0, 6)) {
+    const name = s.setName ? (s.setLink ? link(appLink(s.setLink), s.setName) : esc(s.setName)) : 'Other cards';
+    out.push(`📦 ${name} · ${s.total} card${s.total === 1 ? '' : 's'} · ${priceRange(s.min, s.max)}`);
+  }
+  if (sets.length > 6) out.push(`<i>+ ${sets.length - 6} more sets</i>`);
+
+  if (soldHere) {
+    out.push(
+      soldHere === ids.length
+        ? `✅ <b>All ${ids.length === 1 ? 'sold' : `${ids.length} sold`}!</b> Turn on notifications to catch the next drop.`
+        : `🔥 <b>${soldHere} of ${ids.length} already sold</b>`
+    );
+  }
+
+  const line = (c) => {
+    const name = c.link ? link(appLink(c.link), c.name) : esc(c.name);
+    const text = `${name} · ${esc(c.tags)} · ${money(c.price)}`;
+    return c.id && sold.has(c.id) ? `• <s>${text}</s> SOLD` : `• ${text}`;
+  };
+  out.push('');
+  if (payload.mode === 'picks') {
+    const picks = payload.blocks.flatMap((b) => b.cards);
+    out.push('⭐ <b>Top picks</b>', ...picks.map(line));
+    const rest = n - picks.length;
+    if (rest > 0) out.push(`<i>+ ${rest} more in the shop</i>`);
+  } else {
+    payload.blocks.forEach((b, i) => {
+      if (payload.blocks.length > 1) {
+        if (i) out.push('');
+        out.push(`<b>${b.setName ? esc(b.setName) : 'Other cards'}</b>`);
+      }
+      out.push(...b.cards.map(line));
+    });
+  }
+  out.push('', restockLinks(payload, footerEmoji));
+  return out.join('\n');
+}
+
+/** Restock posts from before v2 (several "part N/M" messages), still edited as cards sell. */
+function renderRestockV1(payload, sold = new Set(), { headerEmoji = '', footerEmoji = '' } = {}) {
   const cards = payload.blocks.flatMap((b) => b.cards);
   const soldHere = cards.filter((c) => c.id && sold.has(c.id)).length;
   const heading =
@@ -183,7 +241,8 @@ const link = (href, text) => `<a href="${escAttr(href)}">${esc(text)}</a>`;
 /** The links at the foot of a restock post (its last part only), in place of buttons. */
 function restockLinks(payload, footerEmoji = '') {
   const first = [`${footerEmoji || '🛒'} ${link(appLink(siteLink('/?sort=new')), 'Shop the new cards')}`];
-  const only = payload.setCount === 1 && payload.blocks[0] && payload.blocks[0].setName ? payload.blocks[0] : null;
+  const first0 = (payload.sets || payload.blocks)[0];
+  const only = payload.setCount === 1 && first0 && first0.setName ? first0 : null;
   if (only && only.setLink) first.push(`📦 ${link(appLink(only.setLink), `All ${only.setName}`)}`);
   const lines = [first.join('  ·  ')];
   if (wishlistLink()) lines.push(`🔔 ${link(wishlistLink(), 'Get alerts for cards you want')}`);
@@ -255,7 +314,8 @@ async function sweepRestocks() {
         setFailed.run(99, row.id);
         continue;
       }
-      const ids = payload.blocks.flatMap((b) => b.cards.map((c) => c.id)).filter(Boolean);
+      // v2 posts show only some cards but count every card in the batch as it sells.
+      const ids = (payload.allIds || payload.blocks.flatMap((b) => b.cards.map((c) => c.id))).filter(Boolean);
       const sold = soldIds(ids);
       const sig = [...sold].sort().join(',');
       if (sig === row.shown) continue;

@@ -421,110 +421,101 @@ async function flushRestocks() {
 }
 
 /**
- * Each set gets its own expandable blockquote — a bold heading + one line per card
- * name — rather than one shared block for the whole batch, so a big set collapsing
- * doesn't drag a small one along with it and each can be opened independently. The
- * always-visible heading above them still names every set and gives the total either
- * way. Whole set-blocks are packed into as few messages as fit (never splitting a
- * block's own open/close tags across messages); a single set large enough to blow past
- * one message's budget on its own falls back to chunkLines, same as the out-of-stock
- * roll-up, producing "part N/M" blocks for just that set.
+ * One restock announcement per batch, always a single message (channelHub.renderRestock,
+ * payload v2). When every card fits, every card is listed; a big batch (a whole set
+ * imported at once) gets a short summary instead: each set with its count and price
+ * range, the most valuable cards as top picks, and "+N more in the shop". It used to post
+ * every card across several "part N/M" messages with collapsed lists, which read as
+ * noise in the channel. Lines are measured as they read once struck through as SOLD,
+ * since the bot edits the post as cards sell and an edit can't make it too long.
  */
+const RESTOCK_TOP_PICKS = 8;
+const RESTOCK_MAX_SET_LINES = 6;
+
 async function sendRestockSummary(sets, totalCount) {
-  // Packed under a smaller budget than TELEGRAM_MAX_LEN itself: the heading (count + set
-  // names), the sold count and the footer link added around the blocks need headroom,
-  // and every line is measured as it reads once marked SOLD (struck through), since the
-  // bot edits these posts as cards sell and an edit can't make a message too long.
-  // The footer's links (shop, the set, restock alerts) carry long URLs, hence 600.
-  const CONTENT_BUDGET = TELEGRAM_MAX_LEN - 600;
-  const SOLD_EXTRA = '<s></s> <b>SOLD</b>'.length;
-
+  const SOLD_EXTRA = '<s></s> SOLD'.length;
+  // Room for the heading, the set lines, the sold count and the footer links (long URLs).
+  const footerRoom = 700;
   const lineLen = (c) =>
-    `• <a href="${escapeAttr(c.link)}">${escapeHtml(c.name)}</a> — ${escapeHtml(c.tags)} — ${money(c.price)}`.length + SOLD_EXTRA;
-  const blockLen = (b) => 60 + escapeHtml(b.setName).length * 2 + b.setLink.length + b.cards.reduce((n, c) => n + lineLen(c) + 1, 0);
+    `• <a href="${escapeAttr(c.link)}">${escapeHtml(c.name)}</a> · ${escapeHtml(c.tags)} · ${money(c.price)}`.length + SOLD_EXTRA;
 
-  const blocks = [];
-  for (const s of sets) {
-    const cards = s.cards.map((c) => ({
-      id: c.id || '',
-      name: c.name,
-      tags: [c.condition, c.variant && c.variant !== 'Normal' ? c.variant : null].filter(Boolean).join(' '),
-      price: c.price,
-      link: c.link || '',
-    }));
-    const base = { setName: s.setName || '', setLink: s.setName ? setLink(s.setName) : '', total: cards.length };
-    const whole = { ...base, cards };
-    if (blockLen(whole) <= CONTENT_BUDGET) {
-      blocks.push(whole);
-      continue;
-    }
-    // One set too big for a message on its own: "part N/M" blocks for just that set.
-    const parts = [];
-    let cur = [];
-    let len = blockLen({ ...base, cards: [] }) + 20;
-    for (const c of cards) {
-      if (cur.length && len + lineLen(c) + 1 > CONTENT_BUDGET) {
-        parts.push(cur);
-        cur = [];
-        len = blockLen({ ...base, cards: [] }) + 20;
-      }
-      cur.push(c);
+  const norm = (c) => ({
+    id: c.id || '',
+    name: c.name,
+    tags: [c.condition, c.variant && c.variant !== 'Normal' ? c.variant : null].filter(Boolean).join(' '),
+    price: Number(c.price) || 0,
+    link: c.link || '',
+  });
+  const groups = sets.map((s) => ({
+    setName: s.setName || '',
+    setLink: s.setName ? setLink(s.setName) : '',
+    cards: s.cards.map(norm),
+  }));
+  const summaries = groups.map((g) => {
+    const prices = g.cards.map((c) => c.price);
+    return { setName: g.setName, setLink: g.setLink, total: g.cards.length, min: Math.min(...prices), max: Math.max(...prices) };
+  });
+  const setLinesLen = summaries
+    .slice(0, RESTOCK_MAX_SET_LINES)
+    .reduce((n, s) => n + 80 + escapeHtml(s.setName).length + s.setLink.length, 0);
+  const budget = TELEGRAM_MAX_LEN - footerRoom - setLinesLen;
+
+  const all = groups.flatMap((g) => g.cards);
+  const fullLen = groups.reduce((n, g) => n + (groups.length > 1 ? 40 + escapeHtml(g.setName).length : 0) + g.cards.reduce((m, c) => m + lineLen(c) + 1, 0), 0);
+
+  let mode = 'full';
+  let blocks = groups.map((g) => ({ setName: g.setName, setLink: g.setLink, total: g.cards.length, cards: g.cards }));
+  if (fullLen > budget) {
+    mode = 'picks';
+    // Most valuable first; equal prices keep the order they were added in.
+    const picks = all
+      .map((c, i) => ({ c, i }))
+      .sort((a, b) => b.c.price - a.c.price || a.i - b.i)
+      .map((x) => x.c);
+    const chosen = [];
+    let len = 0;
+    for (const c of picks) {
+      if (chosen.length >= RESTOCK_TOP_PICKS || len + lineLen(c) + 1 > budget) break;
+      chosen.push(c);
       len += lineLen(c) + 1;
     }
-    if (cur.length) parts.push(cur);
-    parts.forEach((p, idx) =>
-      blocks.push({ ...base, cards: p, partLabel: parts.length > 1 ? ` — part ${idx + 1}/${parts.length}` : '' })
-    );
+    blocks = [{ setName: '', setLink: '', total: chosen.length, cards: chosen }];
   }
 
-  const messageGroups = [];
-  let current = [];
-  let currentLen = 0;
-  for (const block of blocks) {
-    const len = blockLen(block);
-    if (current.length && currentLen + len + 2 > CONTENT_BUDGET) {
-      messageGroups.push(current);
-      current = [];
-      currentLen = 0;
-    }
-    current.push(block);
-    currentLen += len + 2;
-  }
-  if (current.length) messageGroups.push(current);
+  const payload = {
+    v: 2,
+    mode,
+    totalCount,
+    setCount: groups.length,
+    sets: summaries,
+    blocks,
+    // Every card in the batch, so "N of M already sold" counts them all, not only the picks.
+    allIds: all.map((c) => c.id).filter(Boolean),
+    part: 1,
+    parts: 1,
+    last: true,
+  };
 
   const chatId = process.env.TELEGRAM_RESTOCK_CHANNEL;
   const emojis = { headerEmoji: RESTOCK_HEADER_EMOJI, footerEmoji: STOREFRONT_LINK_EMOJI };
-  let allOk = true;
-  for (let i = 0; i < messageGroups.length; i++) {
-    const payload = {
-      totalCount,
-      setCount: sets.length,
-      setNames: sets.map((x) => x.setName).join(', '),
-      part: i + 1,
-      parts: messageGroups.length,
-      last: i === messageGroups.length - 1,
-      blocks: messageGroups[i],
-    };
-    const result = await post('sendMessage', {
-      chat_id: chatId,
-      message_thread_id: threadId('TELEGRAM_RESTOCK_TOPIC'),
-      text: hub.renderRestock(payload, new Set(), emojis),
-      parse_mode: 'HTML',
-      disable_web_page_preview: true,
-    });
-    if (!result.ok) {
-      console.error(`[telegram] restock summary failed: ${result.reason}`);
-      allOk = false;
-      continue;
-    }
-    // Remembered card by card, so the post can be edited as they sell (channelHub.js).
-    try {
-      hub.recordRestockPost(chatId, result.result && result.result.message_id, payload, emojis);
-    } catch (err) {
-      console.error('[telegram] could not record restock post:', err.message);
-    }
+  const result = await post('sendMessage', {
+    chat_id: chatId,
+    message_thread_id: threadId('TELEGRAM_RESTOCK_TOPIC'),
+    text: hub.renderRestock(payload, new Set(), emojis),
+    parse_mode: 'HTML',
+    disable_web_page_preview: true,
+  });
+  if (!result.ok) {
+    console.error(`[telegram] restock summary failed: ${result.reason}`);
+    return { ok: false };
   }
-  return { ok: allOk };
+  // Remembered card by card, so the post can be edited as they sell (channelHub.js).
+  try {
+    hub.recordRestockPost(chatId, result.result && result.result.message_id, payload, emojis);
+  } catch (err) {
+    console.error('[telegram] could not record restock post:', err.message);
+  }
+  return { ok: true };
 }
 
 function isForwardConfigured() {
