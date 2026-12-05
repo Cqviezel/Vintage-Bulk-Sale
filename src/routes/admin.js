@@ -1797,6 +1797,17 @@ router.post('/hub/post', async (req, res) => {
   res.json(result);
 });
 
+// The newest restock announcement, and posting it again in the current style.
+router.get('/hub/last-restock', (req, res) => {
+  res.json({ last: telegram.lastRestockInfo() });
+});
+
+router.post('/hub/redo-restock', async (req, res) => {
+  const result = await telegram.redoLastRestock();
+  if (!result.ok) return res.status(409).json({ error: result.error });
+  res.json(result);
+});
+
 router.post('/hub/refresh', async (req, res) => {
   const result = await channelHub.refreshHub({ force: true });
   if (!result.ok) return res.status(502).json({ error: result.error });

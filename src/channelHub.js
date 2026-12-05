@@ -300,6 +300,55 @@ function soldIds(ids) {
   return out;
 }
 
+/* ------------------------------------------- redoing the last restock post --- */
+
+// The newest restock announcement: every message of it (an older post could be several
+// "part N/M" messages sent within a minute or two of each other).
+const newestRestock = db.prepare("SELECT * FROM channel_posts WHERE kind = 'restock' ORDER BY id DESC LIMIT 1");
+const restockBatchAround = db.prepare(
+  `SELECT * FROM channel_posts WHERE kind = 'restock' AND chat_id = ?
+   AND created_at BETWEEN datetime(?, '-5 minutes') AND datetime(?, '+5 minutes') ORDER BY id`
+);
+const deletePostRow = db.prepare('DELETE FROM channel_posts WHERE id = ?');
+
+/** The newest restock post: { rows, cardIds, setNames, createdAt, messages }, or null. */
+function lastRestockBatch() {
+  const newest = newestRestock.get();
+  if (!newest) return null;
+  const rows = restockBatchAround.all(newest.chat_id, newest.created_at, newest.created_at);
+  const cardIds = [];
+  const setNames = new Set();
+  for (const row of rows) {
+    let p;
+    try {
+      p = JSON.parse(row.payload);
+    } catch {
+      continue;
+    }
+    for (const id of p.allIds || p.blocks.flatMap((b) => b.cards.map((c) => c.id))) if (id && !cardIds.includes(id)) cardIds.push(id);
+    for (const s of p.sets || p.blocks) if (s.setName) setNames.add(s.setName);
+  }
+  return { rows, cardIds, setNames: [...setNames], createdAt: rows[rows.length - 1].created_at, messages: rows.length, photo: rows.some((r) => /"photo":true/.test(r.payload)) };
+}
+
+/**
+ * Deletes a restock post's messages from the channel and forgets them. Telegram only lets
+ * a bot delete a message within 48 hours of sending it, so older ones are reported back
+ * for the seller to remove by hand. Returns { deleted, failed: [message ids] }.
+ */
+async function deleteRestockRows(rows) {
+  let deleted = 0;
+  const failed = [];
+  for (const row of rows) {
+    const result = await api('deleteMessage', { chat_id: row.chat_id, message_id: row.message_id });
+    if (result.ok || /message to delete not found/i.test(result.reason)) deleted++;
+    else failed.push(row.message_id);
+    // Either way it's no longer this post: stop editing it as cards sell.
+    deletePostRow.run(row.id);
+  }
+  return { deleted, failed };
+}
+
 let sweeping = false;
 /** Edits every recent restock post whose sold cards changed since it was last shown. */
 async function sweepRestocks() {
@@ -636,6 +685,8 @@ module.exports = {
   parseTopicLink,
   renderRestock,
   recordRestockPost,
+  lastRestockBatch,
+  deleteRestockRows,
   sweepRestocks,
   setBotUsername,
   postHub,

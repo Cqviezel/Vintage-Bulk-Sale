@@ -626,6 +626,54 @@ async function postForm(method, form, timeoutMs = 60_000) {
   }
 }
 
+const productFull = db.prepare('SELECT * FROM products WHERE id = ?');
+
+/** What "Redo Last Restock Post" would redo, for the admin to see first; null if none. */
+function lastRestockInfo() {
+  const batch = hub.lastRestockBatch();
+  if (!batch) return null;
+  const cards = batch.cardIds.filter((id) => productFull.get(String(id))).length;
+  return { createdAt: batch.createdAt, messages: batch.messages, cards, setNames: batch.setNames, photo: batch.photo };
+}
+
+/**
+ * Posts the newest restock announcement again in the current style (a picture with the
+ * summary, or the tidy text post), with the same cards, then deletes the old messages.
+ * The new post goes out first, so a failure never leaves the channel with neither.
+ * Cards deleted since are left out; sold ones are struck through straight away.
+ */
+async function redoLastRestock() {
+  if (!isRestockChannelConfigured()) return { ok: false, error: 'The restock channel isn\'t set up on the server (TELEGRAM_RESTOCK_CHANNEL).' };
+  const batch = hub.lastRestockBatch();
+  if (!batch) return { ok: false, error: 'There is no restock post to redo yet.' };
+
+  const bySet = new Map();
+  for (const id of batch.cardIds) {
+    const row = productFull.get(String(id));
+    if (!row) continue;
+    const setName = row.set_name || '';
+    if (!bySet.has(setName)) bySet.set(setName, []);
+    bySet.get(setName).push({
+      id: row.id,
+      name: row.name,
+      price: row.price,
+      condition: row.condition,
+      variant: row.variant,
+      link: cardLink(row, row),
+      image: row.image || '',
+    });
+  }
+  const sets = [...bySet.entries()].map(([setName, cards]) => ({ setName, cards }));
+  const total = sets.reduce((n, s) => n + s.cards.length, 0);
+  if (!total) return { ok: false, error: 'None of that post\'s cards are in the shop any more.' };
+
+  const sent = await sendRestockSummary(sets, total);
+  if (!sent || !sent.ok) return { ok: false, error: 'Telegram didn\'t accept the new post, so the old one was left as it is.' };
+  const removed = await hub.deleteRestockRows(batch.rows);
+  hub.sweepRestocks().catch(() => {});
+  return { ok: true, cards: total, deleted: removed.deleted, notDeleted: removed.failed.length };
+}
+
 function isForwardConfigured() {
   return Boolean(process.env.TELEGRAM_BOT_TOKEN && forwardTargets().length);
 }
@@ -1626,6 +1674,8 @@ module.exports = {
   notifyOutOfStock,
   queueRestock,
   flushRestocks,
+  lastRestockInfo,
+  redoLastRestock,
   sendTest,
   notifyAdmin,
   isConfigured,
