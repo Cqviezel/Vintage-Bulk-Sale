@@ -319,13 +319,17 @@ async function sweepRestocks() {
       const sold = soldIds(ids);
       const sig = [...sold].sort().join(',');
       if (sig === row.shown) continue;
-      const result = await api('editMessageText', {
-        chat_id: row.chat_id,
-        message_id: row.message_id,
-        text: renderRestock(payload, sold, payload.emojis || {}),
-        parse_mode: 'HTML',
-        disable_web_page_preview: true,
-      });
+      const body = renderRestock(payload, sold, payload.emojis || {});
+      // A picture post (payload.photo) carries its text as the caption.
+      const result = payload.photo
+        ? await api('editMessageCaption', { chat_id: row.chat_id, message_id: row.message_id, caption: body, parse_mode: 'HTML' })
+        : await api('editMessageText', {
+            chat_id: row.chat_id,
+            message_id: row.message_id,
+            text: body,
+            parse_mode: 'HTML',
+            disable_web_page_preview: true,
+          });
       if (result.ok || /not modified/i.test(result.reason)) setShown.run(sig, row.id);
       else {
         console.error(`[hub] editing restock post ${row.message_id} failed: ${result.reason}`);

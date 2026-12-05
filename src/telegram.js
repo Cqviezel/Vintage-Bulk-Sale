@@ -1,5 +1,6 @@
 'use strict';
 
+const path = require('path');
 const { db, getSettings } = require('./db');
 const orders = require('./orders');
 const events = require('./events');
@@ -377,7 +378,8 @@ function queueRestock(setName, liveRows) {
     .filter((r) => r.status === 'live')
     .map((r) => {
       const row = listingFor(r);
-      return { id: row ? row.id : '', name: r.name, price: r.price, condition: r.condition, variant: r.variant, link: cardLink(r, row) };
+      const image = String((row && row.image) || r.image || '');
+      return { id: row ? row.id : '', name: r.name, price: r.price, condition: r.condition, variant: r.variant, link: cardLink(r, row), image };
     });
   if (!cards.length) return;
 
@@ -445,6 +447,7 @@ async function sendRestockSummary(sets, totalCount) {
     tags: [c.condition, c.variant && c.variant !== 'Normal' ? c.variant : null].filter(Boolean).join(' '),
     price: Number(c.price) || 0,
     link: c.link || '',
+    image: c.image || '',
   });
   const groups = sets.map((s) => ({
     setName: s.setName || '',
@@ -498,6 +501,16 @@ async function sendRestockSummary(sets, totalCount) {
 
   const chatId = process.env.TELEGRAM_RESTOCK_CHANNEL;
   const emojis = { headerEmoji: RESTOCK_HEADER_EMOJI, footerEmoji: STOREFRONT_LINK_EMOJI };
+
+  // A picture of the best cards with the summary as its caption; the text post below if
+  // the picture can't be made or sent.
+  try {
+    const photo = await sendRestockPhoto(chatId, groups, payload, emojis);
+    if (photo) return photo;
+  } catch (err) {
+    console.error('[telegram] restock picture failed, posting text instead:', err.message);
+  }
+
   const result = await post('sendMessage', {
     chat_id: chatId,
     message_thread_id: threadId('TELEGRAM_RESTOCK_TOPIC'),
@@ -516,6 +529,101 @@ async function sendRestockSummary(sets, totalCount) {
     console.error('[telegram] could not record restock post:', err.message);
   }
   return { ok: true };
+}
+
+// Telegram's limit for a photo caption, counted on the text as it reads (tags and link
+// addresses don't count). Kept under it so "N of M sold" and SOLD marks fit later too.
+const CAPTION_MAX = 1024;
+const CAPTION_ROOM = 70;
+const UPLOAD_ROOT = process.env.UPLOAD_DIR ? path.resolve(process.env.UPLOAD_DIR) : path.join(__dirname, '..', 'uploads');
+
+const visibleLength = (html) =>
+  String(html)
+    .replace(/<[^>]+>/g, '')
+    .replace(/&(amp|lt|gt|quot|#39);/g, '_').length;
+
+/** "$1.00–$45.00" across every card, or "$5.00" when they're all one price. */
+function priceSpan(cards) {
+  const prices = cards.map((c) => c.price);
+  const lo = Math.min(...prices);
+  const hi = Math.max(...prices);
+  return Math.abs(lo - hi) < 0.005 ? money(lo) : `${money(lo)}–${money(hi)}`;
+}
+
+/**
+ * The restock post as a picture (cardImages.restockImage: the most valuable cards in a
+ * grid) with the summary as its caption: the heading, set lines, top picks (struck
+ * through as they sell) and the shop links. Returns { ok } once sent, or null when no
+ * card has a picture. Throws when making or sending the picture fails, so the caller
+ * posts the text version instead.
+ */
+async function sendRestockPhoto(chatId, groups, payload, emojis) {
+  const all = groups.flatMap((g) => g.cards);
+  const byValue = all
+    .map((c, i) => ({ c, i }))
+    .sort((a, b) => b.c.price - a.c.price || a.i - b.i)
+    .map((x) => x.c);
+  const pictured = byValue.filter((c) => c.image);
+  if (!pictured.length) return null;
+
+  const n = payload.totalCount;
+  const names = groups.map((g) => g.setName).filter(Boolean);
+  const where = names.length <= 2 ? names.join(' · ') : `${names.slice(0, 2).join(' · ')} +${names.length - 2} more`;
+  const image = await require('./cardImages').restockImage({
+    title: `${n} new card${n === 1 ? '' : 's'}`,
+    subtitle: [where, priceSpan(all)].filter(Boolean).join('  ·  '),
+    cards: pictured.slice(0, 12).map((c) => ({
+      name: c.name,
+      price: c.price,
+      image: c.image,
+      imageFile: c.image.startsWith('/uploads/') ? path.join(UPLOAD_ROOT, path.basename(c.image)) : '',
+    })),
+  });
+
+  // Caption: every card for a handful, otherwise the top picks, as many as fit.
+  let capPayload = { ...payload, photo: true };
+  if (!(n <= 6 && visibleLength(hub.renderRestock({ ...capPayload, mode: 'full' }, new Set(), emojis)) <= CAPTION_MAX - CAPTION_ROOM)) {
+    for (let k = Math.min(6, byValue.length); k >= 0; k--) {
+      capPayload = { ...payload, photo: true, mode: 'picks', blocks: [{ setName: '', setLink: '', total: k, cards: byValue.slice(0, k) }] };
+      if (visibleLength(hub.renderRestock(capPayload, new Set(), emojis)) <= CAPTION_MAX - CAPTION_ROOM) break;
+    }
+  } else {
+    capPayload.mode = 'full';
+  }
+  const caption = hub.renderRestock(capPayload, new Set(), emojis);
+  if (visibleLength(caption) > CAPTION_MAX) throw new Error('caption too long');
+
+  const form = new FormData();
+  form.append('chat_id', String(chatId));
+  const thread = threadId('TELEGRAM_RESTOCK_TOPIC');
+  if (thread) form.append('message_thread_id', String(thread));
+  form.append('caption', caption);
+  form.append('parse_mode', 'HTML');
+  form.append('photo', new Blob([image], { type: 'image/jpeg' }), 'restock.jpg');
+  const result = await postForm('sendPhoto', form);
+  if (!result.ok) throw new Error(result.reason);
+  try {
+    hub.recordRestockPost(chatId, result.result && result.result.message_id, capPayload, emojis);
+  } catch (err) {
+    console.error('[telegram] could not record restock post:', err.message);
+  }
+  return { ok: true };
+}
+
+/** post() for a multipart body (a photo upload). */
+async function postForm(method, form, timeoutMs = 60_000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${API_ROOT}/bot${process.env.TELEGRAM_BOT_TOKEN}/${method}`, { method: 'POST', body: form, signal: controller.signal });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok || payload.ok === false) return { ok: false, reason: payload.description || `HTTP ${res.status}` };
+    return { ok: true, result: payload.result };
+  } catch (err) {
+    return { ok: false, reason: err.name === 'AbortError' ? 'timed out' : err.message };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function isForwardConfigured() {
