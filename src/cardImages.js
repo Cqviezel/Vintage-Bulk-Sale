@@ -182,18 +182,18 @@ function pill(w, h, fill) {
 const SPARK = (x, y, s, c, r = 0) =>
   `<g transform="translate(${x} ${y}) rotate(${r}) scale(${s / 24})"><path fill="${c}" d="M12 0c1 7 5 11 12 12-7 1-11 5-12 12-1-7-5-11-12-12 7-1 11-5 12-12z"/></g>`;
 
-function background(leftover) {
+function background(leftover, W = 1200, H = 630) {
   const stops = leftover
     ? ['#ffe0c7', '#ffd6e8', '#fff1b0']
     : ['#ffd6e8', '#e3d7ff', '#c9f2e3'];
   let dots = '';
-  for (let y = 17; y < 630; y += 34) for (let x = 17; x < 1200; x += 34) dots += `<circle cx="${x}" cy="${y}" r="3" fill="#fff" fill-opacity=".55"/>`;
-  return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630">
+  for (let y = 17; y < H; y += 34) for (let x = 17; x < W; x += 34) dots += `<circle cx="${x}" cy="${y}" r="3" fill="#fff" fill-opacity=".55"/>`;
+  return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">
   <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2=".55">
     <stop offset="0" stop-color="${stops[0]}"/><stop offset=".48" stop-color="${stops[1]}"/><stop offset="1" stop-color="${stops[2]}"/>
   </linearGradient></defs>
-  <rect width="1200" height="630" fill="url(#g)"/>${dots}
-  ${SPARK(620, 52, 34, '#ff5fa2')}${SPARK(30, 560, 30, '#7b5cff', 20)}${SPARK(1140, 560, 30, '#7b5cff', 10)}${SPARK(1150, 40, 26, '#ff5fa2', -10)}
+  <rect width="${W}" height="${H}" fill="url(#g)"/>${dots}
+  ${SPARK(Math.round(W * 0.517), 52, 34, '#ff5fa2')}${SPARK(30, H - 70, 30, '#7b5cff', 20)}${SPARK(W - 60, H - 70, 30, '#7b5cff', 10)}${SPARK(W - 50, 40, 26, '#ff5fa2', -10)}
 </svg>`);
 }
 
@@ -312,6 +312,108 @@ function shareImage(p) {
   return cached(`share-${String(p.id).replace(/[^A-Za-z0-9_-]/g, '')}-${sig}.jpg`, () => makeShareImage(p));
 }
 
+/* ------------------------------------------------------ restock picture --- */
+
+/** A small card for the restock picture: white border, rounded corners, soft shadow, tilt. */
+async function smallCard(scanPng, W, H, tilt) {
+  const B = 8;
+  const inner = await sharp(scanPng).resize({ width: W - 2 * B, height: H - 2 * B, fit: 'cover' }).png().toBuffer();
+  const mask = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${W - 2 * B}" height="${H - 2 * B}"><rect width="100%" height="100%" rx="10" fill="#fff"/></svg>`);
+  const rounded = await sharp(inner).composite([{ input: mask, blend: 'dest-in' }]).png().toBuffer();
+  const frame = Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${W + 24}" height="${H + 32}"><rect x="12" y="22" width="${W}" height="${H}" rx="16" fill="rgba(43,35,80,.18)"/><rect x="12" y="12" width="${W}" height="${H}" rx="16" fill="#fff"/></svg>`
+  );
+  const flat = await sharp(frame).composite([{ input: rounded, left: 12 + B, top: 12 + B }]).png().toBuffer();
+  return sharp(flat)
+    .rotate(tilt, { background: { r: 0, g: 0, b: 0, alpha: 0 } })
+    .png()
+    .toBuffer({ resolveWithObject: true });
+}
+
+/**
+ * The picture for a Telegram restock post: the shop's name, "<title>" and "<subtitle>"
+ * on the candy background, then up to 8 cards (most valuable first) in rows of four,
+ * each with its price. `cards`: [{ name, price, image, imageFile }], where image is a
+ * Pokémon TCG API scan URL and imageFile an uploaded photo on disk. Cards whose picture
+ * can't be had are skipped; with none left this throws, and the caller posts text instead.
+ * JPEG buffer.
+ */
+async function restockImage({ title, subtitle, cards }) {
+  const pics = [];
+  await Promise.all(
+    cards.slice(0, 12).map(async (c, i) => {
+      try {
+        const scan = scanPath(c.image);
+        const buf = scan ? await fetchScan(scan, false) : c.imageFile ? await fs.promises.readFile(c.imageFile) : null;
+        if (buf) pics.push({ i, c, buf });
+      } catch { /* this card's picture isn't reachable; leave it out */ }
+    })
+  );
+  pics.sort((a, b) => a.i - b.i);
+  const shown = pics.slice(0, 8);
+  if (!shown.length) throw new Error('no card pictures');
+
+  const W = 1200;
+  const CW = 228;
+  const CH = 318;
+  const GAP = 44;
+  const PRICE_H = 50;
+  const ROW_H = CH + 24 + PRICE_H;
+  const ROW_GAP = 26;
+  const layers = [];
+
+  // header: logo, shop name, address; then the title and subtitle
+  const logo = await sharp(LOGO_FILE).resize(56, 56).composite([{
+    input: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="56" height="56"><rect width="56" height="56" rx="16" fill="#fff"/></svg>'),
+    blend: 'dest-in',
+  }]).png().toBuffer();
+  layers.push({ input: logo, left: 70, top: 50 });
+  const brand = await textImage('<span foreground="#2b2350">Crazed TCG</span>', { dpi: 170 });
+  layers.push({ input: brand.data, left: 140, top: 78 - Math.round(brand.info.height / 2) });
+  const site = await textImage('<span foreground="#4b4470">crazedtcg.com</span>', { bold: false, dpi: 130 });
+  layers.push({ input: site.data, left: W - 70 - site.info.width, top: 78 - Math.round(site.info.height / 2) });
+
+  const head = await textImage(`<span foreground="#2b2350">${escMarkup(title)}</span>`, { width: W - 140, dpi: 380 });
+  const headTop = 132;
+  const headH = Math.min(head.info.height, 150);
+  layers.push({ input: head.data, left: 66, top: headTop });
+  let y = headTop + headH + 10;
+  if (subtitle) {
+    const sub = await textImage(`<span foreground="#4b4470">${escMarkup(subtitle)}</span>`, { width: W - 140, bold: false, dpi: 150 });
+    layers.push({ input: sub.data, left: 70, top: y });
+    y += Math.min(sub.info.height, 90);
+  }
+  const gridTop = y + 44;
+
+  // cards in rows of four, each row centred
+  const rows = Math.ceil(shown.length / 4);
+  const H = gridTop + rows * ROW_H + (rows - 1) * ROW_GAP + 60;
+  const TILTS = [-3, 2, -2, 3];
+  for (let r = 0; r < rows; r++) {
+    const inRow = shown.slice(r * 4, r * 4 + 4);
+    const rowW = inRow.length * CW + (inRow.length - 1) * GAP;
+    let x = Math.round((W - rowW) / 2);
+    const top = gridTop + r * (ROW_H + ROW_GAP);
+    for (let k = 0; k < inRow.length; k++) {
+      const { c, buf } = inRow[k];
+      const card = await smallCard(buf, CW, CH, TILTS[(r * 4 + k) % 4]);
+      // rotating grows the image; keep its centre where the unrotated card would be
+      const cx = x + CW / 2;
+      const cy = top + CH / 2;
+      layers.push({ input: card.data, left: Math.round(cx - card.info.width / 2), top: Math.round(cy - card.info.height / 2) });
+      const price = await textImage(`<span foreground="#ffffff">${escMarkup(money(c.price))}</span>`, { dpi: 130 });
+      const pw = price.info.width + 36;
+      const px = Math.round(cx - pw / 2);
+      const py = top + CH + 24;
+      layers.push({ input: pill(pw, PRICE_H - 6, '#2b2350'), left: px, top: py });
+      layers.push({ input: price.data, left: px + 18, top: py + Math.round((PRICE_H - 6) / 2 - price.info.height / 2) });
+      x += CW + GAP;
+    }
+  }
+
+  return sharp(background(false, W, H)).composite(layers).jpeg({ quality: 86, mozjpeg: true }).toBuffer();
+}
+
 /* --------------------------------------------------------- upkeep --- */
 
 /** Makes the grid-tile WebPs for these image URLs that aren't cached yet, two at a time,
@@ -360,4 +462,4 @@ async function prune() {
   }
 }
 
-module.exports = { init, scanPath, cardWebp, shareImage, warm, prune };
+module.exports = { init, scanPath, cardWebp, shareImage, restockImage, warm, prune };

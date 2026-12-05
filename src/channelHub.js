@@ -152,7 +152,65 @@ const RESTOCK_TRACK_DAYS = 21;
  * setCount, setNames, part, parts, last, blocks: [{ setName, setLink, total, partLabel,
  * cards: [{ id, name, tags, price, link }] }] }. `sold` is a Set of product ids now sold.
  */
-function renderRestock(payload, sold = new Set(), { headerEmoji = '', footerEmoji = '' } = {}) {
+function renderRestock(payload, sold = new Set(), emojis = {}) {
+  return payload.v === 2 ? renderRestockV2(payload, sold, emojis) : renderRestockV1(payload, sold, emojis);
+}
+
+const priceRange = (min, max) => (Math.abs(min - max) < 0.005 ? money(min) : `${money(min)}–${money(max)}`);
+
+/**
+ * The single-message restock post (payload v2, from sendRestockSummary): a heading, one
+ * line per set with its count and price range, then either every card (mode 'full') or
+ * the most valuable few (mode 'picks') with "+N more in the shop", the sold count, and
+ * the shop links. Cards that sell are struck through when the post is edited.
+ */
+function renderRestockV2(payload, sold = new Set(), { headerEmoji = '', footerEmoji = '' } = {}) {
+  const ids = payload.allIds || [];
+  const soldHere = ids.filter((id) => sold.has(id)).length;
+  const n = payload.totalCount;
+  const out = [`${headerEmoji ? headerEmoji + ' ' : ''}<b>Restocked: ${n} new card${n === 1 ? '' : 's'}</b>`];
+
+  const sets = payload.sets || [];
+  for (const s of sets.slice(0, 6)) {
+    const name = s.setName ? (s.setLink ? link(appLink(s.setLink), s.setName) : esc(s.setName)) : 'Other cards';
+    out.push(`📦 ${name} · ${s.total} card${s.total === 1 ? '' : 's'} · ${priceRange(s.min, s.max)}`);
+  }
+  if (sets.length > 6) out.push(`<i>+ ${sets.length - 6} more sets</i>`);
+
+  if (soldHere) {
+    out.push(
+      soldHere === ids.length
+        ? `✅ <b>All ${ids.length === 1 ? 'sold' : `${ids.length} sold`}!</b> Turn on notifications to catch the next drop.`
+        : `🔥 <b>${soldHere} of ${ids.length} already sold</b>`
+    );
+  }
+
+  const line = (c) => {
+    const name = c.link ? link(appLink(c.link), c.name) : esc(c.name);
+    const text = `${name} · ${esc(c.tags)} · ${money(c.price)}`;
+    return c.id && sold.has(c.id) ? `• <s>${text}</s> SOLD` : `• ${text}`;
+  };
+  out.push('');
+  if (payload.mode === 'picks') {
+    const picks = payload.blocks.flatMap((b) => b.cards);
+    out.push('⭐ <b>Top picks</b>', ...picks.map(line));
+    const rest = n - picks.length;
+    if (rest > 0) out.push(`<i>+ ${rest} more in the shop</i>`);
+  } else {
+    payload.blocks.forEach((b, i) => {
+      if (payload.blocks.length > 1) {
+        if (i) out.push('');
+        out.push(`<b>${b.setName ? esc(b.setName) : 'Other cards'}</b>`);
+      }
+      out.push(...b.cards.map(line));
+    });
+  }
+  out.push('', restockLinks(payload, footerEmoji));
+  return out.join('\n');
+}
+
+/** Restock posts from before v2 (several "part N/M" messages), still edited as cards sell. */
+function renderRestockV1(payload, sold = new Set(), { headerEmoji = '', footerEmoji = '' } = {}) {
   const cards = payload.blocks.flatMap((b) => b.cards);
   const soldHere = cards.filter((c) => c.id && sold.has(c.id)).length;
   const heading =
@@ -183,7 +241,8 @@ const link = (href, text) => `<a href="${escAttr(href)}">${esc(text)}</a>`;
 /** The links at the foot of a restock post (its last part only), in place of buttons. */
 function restockLinks(payload, footerEmoji = '') {
   const first = [`${footerEmoji || '🛒'} ${link(appLink(siteLink('/?sort=new')), 'Shop the new cards')}`];
-  const only = payload.setCount === 1 && payload.blocks[0] && payload.blocks[0].setName ? payload.blocks[0] : null;
+  const first0 = (payload.sets || payload.blocks)[0];
+  const only = payload.setCount === 1 && first0 && first0.setName ? first0 : null;
   if (only && only.setLink) first.push(`📦 ${link(appLink(only.setLink), `All ${only.setName}`)}`);
   const lines = [first.join('  ·  ')];
   if (wishlistLink()) lines.push(`🔔 ${link(wishlistLink(), 'Get alerts for cards you want')}`);
@@ -241,6 +300,55 @@ function soldIds(ids) {
   return out;
 }
 
+/* ------------------------------------------- redoing the last restock post --- */
+
+// The newest restock announcement: every message of it (an older post could be several
+// "part N/M" messages sent within a minute or two of each other).
+const newestRestock = db.prepare("SELECT * FROM channel_posts WHERE kind = 'restock' ORDER BY id DESC LIMIT 1");
+const restockBatchAround = db.prepare(
+  `SELECT * FROM channel_posts WHERE kind = 'restock' AND chat_id = ?
+   AND created_at BETWEEN datetime(?, '-5 minutes') AND datetime(?, '+5 minutes') ORDER BY id`
+);
+const deletePostRow = db.prepare('DELETE FROM channel_posts WHERE id = ?');
+
+/** The newest restock post: { rows, cardIds, setNames, createdAt, messages }, or null. */
+function lastRestockBatch() {
+  const newest = newestRestock.get();
+  if (!newest) return null;
+  const rows = restockBatchAround.all(newest.chat_id, newest.created_at, newest.created_at);
+  const cardIds = [];
+  const setNames = new Set();
+  for (const row of rows) {
+    let p;
+    try {
+      p = JSON.parse(row.payload);
+    } catch {
+      continue;
+    }
+    for (const id of p.allIds || p.blocks.flatMap((b) => b.cards.map((c) => c.id))) if (id && !cardIds.includes(id)) cardIds.push(id);
+    for (const s of p.sets || p.blocks) if (s.setName) setNames.add(s.setName);
+  }
+  return { rows, cardIds, setNames: [...setNames], createdAt: rows[rows.length - 1].created_at, messages: rows.length, photo: rows.some((r) => /"photo":true/.test(r.payload)) };
+}
+
+/**
+ * Deletes a restock post's messages from the channel and forgets them. Telegram only lets
+ * a bot delete a message within 48 hours of sending it, so older ones are reported back
+ * for the seller to remove by hand. Returns { deleted, failed: [message ids] }.
+ */
+async function deleteRestockRows(rows) {
+  let deleted = 0;
+  const failed = [];
+  for (const row of rows) {
+    const result = await api('deleteMessage', { chat_id: row.chat_id, message_id: row.message_id });
+    if (result.ok || /message to delete not found/i.test(result.reason)) deleted++;
+    else failed.push(row.message_id);
+    // Either way it's no longer this post: stop editing it as cards sell.
+    deletePostRow.run(row.id);
+  }
+  return { deleted, failed };
+}
+
 let sweeping = false;
 /** Edits every recent restock post whose sold cards changed since it was last shown. */
 async function sweepRestocks() {
@@ -255,17 +363,22 @@ async function sweepRestocks() {
         setFailed.run(99, row.id);
         continue;
       }
-      const ids = payload.blocks.flatMap((b) => b.cards.map((c) => c.id)).filter(Boolean);
+      // v2 posts show only some cards but count every card in the batch as it sells.
+      const ids = (payload.allIds || payload.blocks.flatMap((b) => b.cards.map((c) => c.id))).filter(Boolean);
       const sold = soldIds(ids);
       const sig = [...sold].sort().join(',');
       if (sig === row.shown) continue;
-      const result = await api('editMessageText', {
-        chat_id: row.chat_id,
-        message_id: row.message_id,
-        text: renderRestock(payload, sold, payload.emojis || {}),
-        parse_mode: 'HTML',
-        disable_web_page_preview: true,
-      });
+      const body = renderRestock(payload, sold, payload.emojis || {});
+      // A picture post (payload.photo) carries its text as the caption.
+      const result = payload.photo
+        ? await api('editMessageCaption', { chat_id: row.chat_id, message_id: row.message_id, caption: body, parse_mode: 'HTML' })
+        : await api('editMessageText', {
+            chat_id: row.chat_id,
+            message_id: row.message_id,
+            text: body,
+            parse_mode: 'HTML',
+            disable_web_page_preview: true,
+          });
       if (result.ok || /not modified/i.test(result.reason)) setShown.run(sig, row.id);
       else {
         console.error(`[hub] editing restock post ${row.message_id} failed: ${result.reason}`);
@@ -572,6 +685,8 @@ module.exports = {
   parseTopicLink,
   renderRestock,
   recordRestockPost,
+  lastRestockBatch,
+  deleteRestockRows,
   sweepRestocks,
   setBotUsername,
   postHub,

@@ -524,6 +524,19 @@
         </section>
 
         <section class="settings-section">
+          <div class="section-intro"><h3>Restock Posts</h3><p>New cards are announced in the channel as one picture of the best cards, with the list and shop links underneath. You can redo the last announcement in this style; the old messages are deleted.</p></div>
+          <div class="form-grid">
+            <div class="full" data-no-dirty>
+              <div class="notice" id="lastRestockBox"><span class="small muted">Checking the last restock post…</span></div>
+              <div class="hub-actions" style="margin-top:10px">
+                <button class="btn" type="button" id="redoRestockBtn" disabled>Redo Last Restock Post</button>
+              </div>
+              <p class="small muted" id="redoRestockResult" style="margin:6px 0 0"></p>
+            </div>
+          </div>
+        </section>
+
+        <section class="settings-section">
           <div class="section-intro"><h3>Claim Sale Scan</h3><p>What happens to cards nobody claims. The scan's live status and the Load This Sale tool are under <a href="#" data-goto="scan">Orders → Telegram Scan</a>.</p></div>
           <div class="form-grid">
             <div><label for="settingAutoLeftovers">Claim Sale Leftovers</label><select id="settingAutoLeftovers" aria-describedby="settingAutoLeftoversHelp"><option value="on">List unclaimed cards automatically</option><option value="off">Off (don't list leftovers)</option></select>
