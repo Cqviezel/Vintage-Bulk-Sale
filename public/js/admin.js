@@ -2798,6 +2798,7 @@ window.addEventListener('beforeunload', (e) => {
 /* -------------------------------------------------------- telegram hub --- */
 
 async function loadHub() {
+  loadLastRestock();
   const box = $('#hubStatus');
   try {
     const h = await api('/api/admin/hub');
@@ -2874,6 +2875,67 @@ $('#hubRefreshBtn').onclick = async () => {
     out.textContent = 'Hub post updated.';
   } catch (err) {
     out.textContent = err.message;
+  }
+};
+
+/* ------------------------------------------------- redo last restock post --- */
+
+let lastRestock = null;
+
+async function loadLastRestock() {
+  const box = $('#lastRestockBox');
+  const btn = $('#redoRestockBtn');
+  try {
+    const { last } = await api('/api/admin/hub/last-restock');
+    lastRestock = last;
+    if (!last) {
+      box.innerHTML = '<span class="small muted">No restock post yet. The next cards you add as Live are announced in the new style.</span>';
+      btn.disabled = true;
+      return;
+    }
+    const when = placedLabel(last.createdAt);
+    const sets = last.setNames.length ? last.setNames.slice(0, 3).join(', ') + (last.setNames.length > 3 ? ` +${last.setNames.length - 3} more` : '') : 'cards';
+    box.innerHTML =
+      `<b>Last restock post:</b> ${esc(sets)} · ${last.cards} card${last.cards === 1 ? '' : 's'} · ${esc(when)}` +
+      `<div class="small muted" style="margin-top:4px">${
+        last.photo ? 'Already a picture post.' : `Sent the old way, as ${last.messages} message${last.messages === 1 ? '' : 's'}.`
+      }</div>`;
+    btn.disabled = !last.cards;
+  } catch (err) {
+    box.innerHTML = `<span class="small muted">${esc(err.message)}</span>`;
+    btn.disabled = true;
+  }
+}
+
+$('#redoRestockBtn').onclick = async () => {
+  const l = lastRestock;
+  if (!l) return;
+  if (
+    !confirm(
+      `Post the last restock again as a picture?\n\n${l.cards} card${l.cards === 1 ? '' : 's'} (${l.setNames.join(', ') || 'no set'}). ` +
+        `The new post goes out first, then the old ${l.messages} message${l.messages === 1 ? '' : 's'} ${l.messages === 1 ? 'is' : 'are'} deleted from the channel.`
+    )
+  )
+    return;
+  const btn = $('#redoRestockBtn');
+  const out = $('#redoRestockResult');
+  btn.disabled = true;
+  btn.textContent = 'Posting…';
+  out.textContent = '';
+  try {
+    const r = await api('/api/admin/hub/redo-restock', { method: 'POST' });
+    out.textContent =
+      `Posted ${r.cards} card${r.cards === 1 ? '' : 's'} in the new style and deleted ${r.deleted} old message${r.deleted === 1 ? '' : 's'}.` +
+      (r.notDeleted
+        ? ` ${r.notDeleted} old message${r.notDeleted === 1 ? '' : 's'} couldn't be deleted (Telegram only lets bots delete their posts within 48 hours); delete ${r.notDeleted === 1 ? 'it' : 'them'} by hand in the channel.`
+        : '');
+    toast('Restock post redone');
+  } catch (err) {
+    out.textContent = err.message;
+    toast(err.message, true);
+  } finally {
+    btn.textContent = 'Redo Last Restock Post';
+    loadLastRestock();
   }
 };
 

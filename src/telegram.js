@@ -1,5 +1,6 @@
 'use strict';
 
+const path = require('path');
 const { db, getSettings } = require('./db');
 const orders = require('./orders');
 const events = require('./events');
@@ -377,7 +378,8 @@ function queueRestock(setName, liveRows) {
     .filter((r) => r.status === 'live')
     .map((r) => {
       const row = listingFor(r);
-      return { id: row ? row.id : '', name: r.name, price: r.price, condition: r.condition, variant: r.variant, link: cardLink(r, row) };
+      const image = String((row && row.image) || r.image || '');
+      return { id: row ? row.id : '', name: r.name, price: r.price, condition: r.condition, variant: r.variant, link: cardLink(r, row), image };
     });
   if (!cards.length) return;
 
@@ -421,110 +423,255 @@ async function flushRestocks() {
 }
 
 /**
- * Each set gets its own expandable blockquote — a bold heading + one line per card
- * name — rather than one shared block for the whole batch, so a big set collapsing
- * doesn't drag a small one along with it and each can be opened independently. The
- * always-visible heading above them still names every set and gives the total either
- * way. Whole set-blocks are packed into as few messages as fit (never splitting a
- * block's own open/close tags across messages); a single set large enough to blow past
- * one message's budget on its own falls back to chunkLines, same as the out-of-stock
- * roll-up, producing "part N/M" blocks for just that set.
+ * One restock announcement per batch, always a single message (channelHub.renderRestock,
+ * payload v2). When every card fits, every card is listed; a big batch (a whole set
+ * imported at once) gets a short summary instead: each set with its count and price
+ * range, the most valuable cards as top picks, and "+N more in the shop". It used to post
+ * every card across several "part N/M" messages with collapsed lists, which read as
+ * noise in the channel. Lines are measured as they read once struck through as SOLD,
+ * since the bot edits the post as cards sell and an edit can't make it too long.
  */
+const RESTOCK_TOP_PICKS = 8;
+const RESTOCK_MAX_SET_LINES = 6;
+
 async function sendRestockSummary(sets, totalCount) {
-  // Packed under a smaller budget than TELEGRAM_MAX_LEN itself: the heading (count + set
-  // names), the sold count and the footer link added around the blocks need headroom,
-  // and every line is measured as it reads once marked SOLD (struck through), since the
-  // bot edits these posts as cards sell and an edit can't make a message too long.
-  // The footer's links (shop, the set, restock alerts) carry long URLs, hence 600.
-  const CONTENT_BUDGET = TELEGRAM_MAX_LEN - 600;
-  const SOLD_EXTRA = '<s></s> <b>SOLD</b>'.length;
-
+  const SOLD_EXTRA = '<s></s> SOLD'.length;
+  // Room for the heading, the set lines, the sold count and the footer links (long URLs).
+  const footerRoom = 700;
   const lineLen = (c) =>
-    `• <a href="${escapeAttr(c.link)}">${escapeHtml(c.name)}</a> — ${escapeHtml(c.tags)} — ${money(c.price)}`.length + SOLD_EXTRA;
-  const blockLen = (b) => 60 + escapeHtml(b.setName).length * 2 + b.setLink.length + b.cards.reduce((n, c) => n + lineLen(c) + 1, 0);
+    `• <a href="${escapeAttr(c.link)}">${escapeHtml(c.name)}</a> · ${escapeHtml(c.tags)} · ${money(c.price)}`.length + SOLD_EXTRA;
 
-  const blocks = [];
-  for (const s of sets) {
-    const cards = s.cards.map((c) => ({
-      id: c.id || '',
-      name: c.name,
-      tags: [c.condition, c.variant && c.variant !== 'Normal' ? c.variant : null].filter(Boolean).join(' '),
-      price: c.price,
-      link: c.link || '',
-    }));
-    const base = { setName: s.setName || '', setLink: s.setName ? setLink(s.setName) : '', total: cards.length };
-    const whole = { ...base, cards };
-    if (blockLen(whole) <= CONTENT_BUDGET) {
-      blocks.push(whole);
-      continue;
-    }
-    // One set too big for a message on its own: "part N/M" blocks for just that set.
-    const parts = [];
-    let cur = [];
-    let len = blockLen({ ...base, cards: [] }) + 20;
-    for (const c of cards) {
-      if (cur.length && len + lineLen(c) + 1 > CONTENT_BUDGET) {
-        parts.push(cur);
-        cur = [];
-        len = blockLen({ ...base, cards: [] }) + 20;
-      }
-      cur.push(c);
+  const norm = (c) => ({
+    id: c.id || '',
+    name: c.name,
+    tags: [c.condition, c.variant && c.variant !== 'Normal' ? c.variant : null].filter(Boolean).join(' '),
+    price: Number(c.price) || 0,
+    link: c.link || '',
+    image: c.image || '',
+  });
+  const groups = sets.map((s) => ({
+    setName: s.setName || '',
+    setLink: s.setName ? setLink(s.setName) : '',
+    cards: s.cards.map(norm),
+  }));
+  const summaries = groups.map((g) => {
+    const prices = g.cards.map((c) => c.price);
+    return { setName: g.setName, setLink: g.setLink, total: g.cards.length, min: Math.min(...prices), max: Math.max(...prices) };
+  });
+  const setLinesLen = summaries
+    .slice(0, RESTOCK_MAX_SET_LINES)
+    .reduce((n, s) => n + 80 + escapeHtml(s.setName).length + s.setLink.length, 0);
+  const budget = TELEGRAM_MAX_LEN - footerRoom - setLinesLen;
+
+  const all = groups.flatMap((g) => g.cards);
+  const fullLen = groups.reduce((n, g) => n + (groups.length > 1 ? 40 + escapeHtml(g.setName).length : 0) + g.cards.reduce((m, c) => m + lineLen(c) + 1, 0), 0);
+
+  let mode = 'full';
+  let blocks = groups.map((g) => ({ setName: g.setName, setLink: g.setLink, total: g.cards.length, cards: g.cards }));
+  if (fullLen > budget) {
+    mode = 'picks';
+    // Most valuable first; equal prices keep the order they were added in.
+    const picks = all
+      .map((c, i) => ({ c, i }))
+      .sort((a, b) => b.c.price - a.c.price || a.i - b.i)
+      .map((x) => x.c);
+    const chosen = [];
+    let len = 0;
+    for (const c of picks) {
+      if (chosen.length >= RESTOCK_TOP_PICKS || len + lineLen(c) + 1 > budget) break;
+      chosen.push(c);
       len += lineLen(c) + 1;
     }
-    if (cur.length) parts.push(cur);
-    parts.forEach((p, idx) =>
-      blocks.push({ ...base, cards: p, partLabel: parts.length > 1 ? ` — part ${idx + 1}/${parts.length}` : '' })
-    );
+    blocks = [{ setName: '', setLink: '', total: chosen.length, cards: chosen }];
   }
 
-  const messageGroups = [];
-  let current = [];
-  let currentLen = 0;
-  for (const block of blocks) {
-    const len = blockLen(block);
-    if (current.length && currentLen + len + 2 > CONTENT_BUDGET) {
-      messageGroups.push(current);
-      current = [];
-      currentLen = 0;
-    }
-    current.push(block);
-    currentLen += len + 2;
-  }
-  if (current.length) messageGroups.push(current);
+  const payload = {
+    v: 2,
+    mode,
+    totalCount,
+    setCount: groups.length,
+    sets: summaries,
+    blocks,
+    // Every card in the batch, so "N of M already sold" counts them all, not only the picks.
+    allIds: all.map((c) => c.id).filter(Boolean),
+    part: 1,
+    parts: 1,
+    last: true,
+  };
 
   const chatId = process.env.TELEGRAM_RESTOCK_CHANNEL;
   const emojis = { headerEmoji: RESTOCK_HEADER_EMOJI, footerEmoji: STOREFRONT_LINK_EMOJI };
-  let allOk = true;
-  for (let i = 0; i < messageGroups.length; i++) {
-    const payload = {
-      totalCount,
-      setCount: sets.length,
-      setNames: sets.map((x) => x.setName).join(', '),
-      part: i + 1,
-      parts: messageGroups.length,
-      last: i === messageGroups.length - 1,
-      blocks: messageGroups[i],
-    };
-    const result = await post('sendMessage', {
-      chat_id: chatId,
-      message_thread_id: threadId('TELEGRAM_RESTOCK_TOPIC'),
-      text: hub.renderRestock(payload, new Set(), emojis),
-      parse_mode: 'HTML',
-      disable_web_page_preview: true,
-    });
-    if (!result.ok) {
-      console.error(`[telegram] restock summary failed: ${result.reason}`);
-      allOk = false;
-      continue;
-    }
-    // Remembered card by card, so the post can be edited as they sell (channelHub.js).
-    try {
-      hub.recordRestockPost(chatId, result.result && result.result.message_id, payload, emojis);
-    } catch (err) {
-      console.error('[telegram] could not record restock post:', err.message);
-    }
+
+  // A picture of the best cards with the summary as its caption; the text post below if
+  // the picture can't be made or sent.
+  try {
+    const photo = await sendRestockPhoto(chatId, groups, payload, emojis);
+    if (photo) return photo;
+  } catch (err) {
+    console.error('[telegram] restock picture failed, posting text instead:', err.message);
   }
-  return { ok: allOk };
+
+  const result = await post('sendMessage', {
+    chat_id: chatId,
+    message_thread_id: threadId('TELEGRAM_RESTOCK_TOPIC'),
+    text: hub.renderRestock(payload, new Set(), emojis),
+    parse_mode: 'HTML',
+    disable_web_page_preview: true,
+  });
+  if (!result.ok) {
+    console.error(`[telegram] restock summary failed: ${result.reason}`);
+    return { ok: false };
+  }
+  // Remembered card by card, so the post can be edited as they sell (channelHub.js).
+  try {
+    hub.recordRestockPost(chatId, result.result && result.result.message_id, payload, emojis);
+  } catch (err) {
+    console.error('[telegram] could not record restock post:', err.message);
+  }
+  return { ok: true };
+}
+
+// Telegram's limit for a photo caption, counted on the text as it reads (tags and link
+// addresses don't count). Kept under it so "N of M sold" and SOLD marks fit later too.
+const CAPTION_MAX = 1024;
+const CAPTION_ROOM = 70;
+const UPLOAD_ROOT = process.env.UPLOAD_DIR ? path.resolve(process.env.UPLOAD_DIR) : path.join(__dirname, '..', 'uploads');
+
+const visibleLength = (html) =>
+  String(html)
+    .replace(/<[^>]+>/g, '')
+    .replace(/&(amp|lt|gt|quot|#39);/g, '_').length;
+
+/** "$1.00–$45.00" across every card, or "$5.00" when they're all one price. */
+function priceSpan(cards) {
+  const prices = cards.map((c) => c.price);
+  const lo = Math.min(...prices);
+  const hi = Math.max(...prices);
+  return Math.abs(lo - hi) < 0.005 ? money(lo) : `${money(lo)}–${money(hi)}`;
+}
+
+/**
+ * The restock post as a picture (cardImages.restockImage: the most valuable cards in a
+ * grid) with the summary as its caption: the heading, set lines, top picks (struck
+ * through as they sell) and the shop links. Returns { ok } once sent, or null when no
+ * card has a picture. Throws when making or sending the picture fails, so the caller
+ * posts the text version instead.
+ */
+async function sendRestockPhoto(chatId, groups, payload, emojis) {
+  const all = groups.flatMap((g) => g.cards);
+  const byValue = all
+    .map((c, i) => ({ c, i }))
+    .sort((a, b) => b.c.price - a.c.price || a.i - b.i)
+    .map((x) => x.c);
+  const pictured = byValue.filter((c) => c.image);
+  if (!pictured.length) return null;
+
+  const n = payload.totalCount;
+  const names = groups.map((g) => g.setName).filter(Boolean);
+  const where = names.length <= 2 ? names.join(' · ') : `${names.slice(0, 2).join(' · ')} +${names.length - 2} more`;
+  const image = await require('./cardImages').restockImage({
+    title: `${n} new card${n === 1 ? '' : 's'}`,
+    subtitle: [where, priceSpan(all)].filter(Boolean).join('  ·  '),
+    cards: pictured.slice(0, 12).map((c) => ({
+      name: c.name,
+      price: c.price,
+      image: c.image,
+      imageFile: c.image.startsWith('/uploads/') ? path.join(UPLOAD_ROOT, path.basename(c.image)) : '',
+    })),
+  });
+
+  // Caption: every card for a handful, otherwise the top picks, as many as fit.
+  let capPayload = { ...payload, photo: true };
+  if (!(n <= 6 && visibleLength(hub.renderRestock({ ...capPayload, mode: 'full' }, new Set(), emojis)) <= CAPTION_MAX - CAPTION_ROOM)) {
+    for (let k = Math.min(6, byValue.length); k >= 0; k--) {
+      capPayload = { ...payload, photo: true, mode: 'picks', blocks: [{ setName: '', setLink: '', total: k, cards: byValue.slice(0, k) }] };
+      if (visibleLength(hub.renderRestock(capPayload, new Set(), emojis)) <= CAPTION_MAX - CAPTION_ROOM) break;
+    }
+  } else {
+    capPayload.mode = 'full';
+  }
+  const caption = hub.renderRestock(capPayload, new Set(), emojis);
+  if (visibleLength(caption) > CAPTION_MAX) throw new Error('caption too long');
+
+  const form = new FormData();
+  form.append('chat_id', String(chatId));
+  const thread = threadId('TELEGRAM_RESTOCK_TOPIC');
+  if (thread) form.append('message_thread_id', String(thread));
+  form.append('caption', caption);
+  form.append('parse_mode', 'HTML');
+  form.append('photo', new Blob([image], { type: 'image/jpeg' }), 'restock.jpg');
+  const result = await postForm('sendPhoto', form);
+  if (!result.ok) throw new Error(result.reason);
+  try {
+    hub.recordRestockPost(chatId, result.result && result.result.message_id, capPayload, emojis);
+  } catch (err) {
+    console.error('[telegram] could not record restock post:', err.message);
+  }
+  return { ok: true };
+}
+
+/** post() for a multipart body (a photo upload). */
+async function postForm(method, form, timeoutMs = 60_000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${API_ROOT}/bot${process.env.TELEGRAM_BOT_TOKEN}/${method}`, { method: 'POST', body: form, signal: controller.signal });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok || payload.ok === false) return { ok: false, reason: payload.description || `HTTP ${res.status}` };
+    return { ok: true, result: payload.result };
+  } catch (err) {
+    return { ok: false, reason: err.name === 'AbortError' ? 'timed out' : err.message };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const productFull = db.prepare('SELECT * FROM products WHERE id = ?');
+
+/** What "Redo Last Restock Post" would redo, for the admin to see first; null if none. */
+function lastRestockInfo() {
+  const batch = hub.lastRestockBatch();
+  if (!batch) return null;
+  const cards = batch.cardIds.filter((id) => productFull.get(String(id))).length;
+  return { createdAt: batch.createdAt, messages: batch.messages, cards, setNames: batch.setNames, photo: batch.photo };
+}
+
+/**
+ * Posts the newest restock announcement again in the current style (a picture with the
+ * summary, or the tidy text post), with the same cards, then deletes the old messages.
+ * The new post goes out first, so a failure never leaves the channel with neither.
+ * Cards deleted since are left out; sold ones are struck through straight away.
+ */
+async function redoLastRestock() {
+  if (!isRestockChannelConfigured()) return { ok: false, error: 'The restock channel isn\'t set up on the server (TELEGRAM_RESTOCK_CHANNEL).' };
+  const batch = hub.lastRestockBatch();
+  if (!batch) return { ok: false, error: 'There is no restock post to redo yet.' };
+
+  const bySet = new Map();
+  for (const id of batch.cardIds) {
+    const row = productFull.get(String(id));
+    if (!row) continue;
+    const setName = row.set_name || '';
+    if (!bySet.has(setName)) bySet.set(setName, []);
+    bySet.get(setName).push({
+      id: row.id,
+      name: row.name,
+      price: row.price,
+      condition: row.condition,
+      variant: row.variant,
+      link: cardLink(row, row),
+      image: row.image || '',
+    });
+  }
+  const sets = [...bySet.entries()].map(([setName, cards]) => ({ setName, cards }));
+  const total = sets.reduce((n, s) => n + s.cards.length, 0);
+  if (!total) return { ok: false, error: 'None of that post\'s cards are in the shop any more.' };
+
+  const sent = await sendRestockSummary(sets, total);
+  if (!sent || !sent.ok) return { ok: false, error: 'Telegram didn\'t accept the new post, so the old one was left as it is.' };
+  const removed = await hub.deleteRestockRows(batch.rows);
+  hub.sweepRestocks().catch(() => {});
+  return { ok: true, cards: total, deleted: removed.deleted, notDeleted: removed.failed.length };
 }
 
 function isForwardConfigured() {
@@ -1527,6 +1674,8 @@ module.exports = {
   notifyOutOfStock,
   queueRestock,
   flushRestocks,
+  lastRestockInfo,
+  redoLastRestock,
   sendTest,
   notifyAdmin,
   isConfigured,
