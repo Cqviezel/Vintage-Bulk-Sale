@@ -952,6 +952,32 @@ const pickupCounts = db.prepare(
    FROM orders WHERE delivery = 'Self-Pickup' AND pickup_show <> '' AND status <> 'cancelled' GROUP BY pickup_show`
 );
 const COLLECTED = new Set(['mailed', 'completed']);
+// Buyers who chose a show on their My Claims page. With no unpaid bill at the time, that
+// choice only sets aside claims billed later, so it leaves no Self-Pickup order behind.
+const choicesForShow = db.prepare('SELECT * FROM collect_choices WHERE show_id = ?');
+// A buyer's bills not handed over or shipped yet, whatever their delivery.
+const unshippedFor = db.prepare(
+  `SELECT * FROM orders WHERE status IN ('awaiting payment', 'paid', 'packed')
+   AND ((@uid > 0 AND telegram_user_id = @uid) OR (@handle <> '' AND lower(telegram) = lower(@handle)))
+   ORDER BY created_at`
+);
+const lastOrderOf = db.prepare(
+  `SELECT buyer, telegram FROM orders
+   WHERE (@uid > 0 AND telegram_user_id = @uid) OR (@handle <> '' AND lower(telegram) = lower(@handle))
+   ORDER BY created_at DESC LIMIT 1`
+);
+const moveToPickup = db.prepare(
+  `UPDATE orders SET delivery = 'Self-Pickup', pickup_show = @show, pickup_label = @label,
+     fee = @fee, total = subtotal - discount + @fee,
+     billed_at = CASE WHEN fee <> @fee THEN '' ELSE billed_at END, updated_at = datetime('now')
+   WHERE id = @id AND status IN ('awaiting payment', 'paid', 'packed')`
+);
+
+const pickupItems = (o) =>
+  orders.getOrderItems(o.id).map((i) => ({
+    label: i.label || [i.name, i.number, i.set_name].filter(Boolean).join(' '),
+    price: i.price,
+  }));
 
 router.get('/pickups', (req, res) => {
   const counts = new Map(pickupCounts.all().map((r) => [r.show, r]));
@@ -969,20 +995,72 @@ router.get('/pickups', (req, res) => {
   const buyers = new Map();
   for (const o of id ? pickupOrdersFor.all(id) : []) {
     const key = o.telegram_user_id ? 'id:' + o.telegram_user_id : (o.telegram || o.buyer || o.id).toLowerCase();
-    if (!buyers.has(key)) buyers.set(key, { key, buyer: o.buyer, telegram: o.telegram, orders: [] });
+    if (!buyers.has(key)) buyers.set(key, { key, buyer: o.buyer, telegram: o.telegram, uid: o.telegram_user_id || 0, orders: [], waiting: [] });
     buyers.get(key).orders.push({
       id: o.id,
       source: o.source || 'store',
       status: o.status,
       total: o.total,
       collected: COLLECTED.has(o.status),
-      items: orders.getOrderItems(o.id).map((i) => ({
-        label: i.label || [i.name, i.number, i.set_name].filter(Boolean).join(' '),
-        price: i.price,
-      })),
+      items: pickupItems(o),
     });
   }
-  res.json({ shows, show: id, buyers: [...buyers.values()] });
+
+  // Everyone who chose this show but isn't listed yet (nothing set aside for it).
+  if (id) {
+    const listed = (uid, handle) =>
+      [...buyers.values()].find(
+        (b) => (uid > 0 && b.uid === uid) || (handle && String(b.telegram || '').toLowerCase() === handle.toLowerCase())
+      );
+    for (const c of choicesForShow.all(id)) {
+      const uid = Number(c.telegram_user_id) || 0;
+      const handle = c.username ? '@' + c.username : '';
+      const b = listed(uid, handle);
+      if (b) {
+        b.chose = true;
+        continue;
+      }
+      const last = lastOrderOf.get({ uid, handle }) || {};
+      buyers.set('id:' + uid, {
+        key: 'id:' + uid,
+        buyer: last.buyer || c.username || '',
+        telegram: last.telegram || handle,
+        uid,
+        chose: true,
+        orders: [],
+        waiting: [],
+      });
+    }
+    // Each listed buyer's other bills still to go out (mailing or on hold), so cards
+    // they meant to collect aren't left behind; "Collect here" moves one to this show.
+    const listedIds = new Set([...buyers.values()].flatMap((b) => b.orders.map((o) => o.id)));
+    for (const b of buyers.values()) {
+      const handle = b.telegram && b.telegram.startsWith('@') ? b.telegram : '';
+      for (const o of unshippedFor.all({ uid: b.uid || 0, handle })) {
+        if (listedIds.has(o.id)) continue;
+        // Set aside for a different show: that show's list has it.
+        if (o.delivery === 'Self-Pickup' && o.pickup_show && o.pickup_show !== id) continue;
+        listedIds.add(o.id);
+        b.waiting.push({ id: o.id, source: o.source || 'store', status: o.status, delivery: o.delivery, fee: o.fee, total: o.total, items: pickupItems(o) });
+      }
+    }
+  }
+  res.json({ shows, show: id, buyers: [...buyers.values()].map(({ uid, ...b }) => b) });
+});
+
+// Sets one of a buyer's bills aside for collection at this show (from the pickup list).
+// An unpaid bill drops its mailing fee; a paid one keeps what was paid (refund or credit
+// it yourself if you want to).
+router.post('/pickups/:id/move', (req, res) => {
+  const row = orders.findOrder(req.params.id);
+  if (!row || !['awaiting payment', 'paid', 'packed'].includes(row.status)) {
+    return res.status(404).json({ error: 'That bill has already gone out or was cancelled.' });
+  }
+  const show = pickup.resolveEvent(String((req.body && req.body.show) || ''));
+  if (!show) return res.status(400).json({ error: 'That show is over or no longer listed.' });
+  const fee = row.status === 'awaiting payment' ? 0 : Number(row.fee) || 0;
+  moveToPickup.run({ id: row.id, show: show.id, label: show.label, fee });
+  res.json({ ok: true });
 });
 
 // Handed over at the table. Unpaid: paid first (marks the cards sold, as Paid always does),

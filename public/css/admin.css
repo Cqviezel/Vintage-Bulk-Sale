@@ -724,6 +724,12 @@ tr.hold-filter-row>td{padding:10px 16px;background:var(--subtle)}
 .pk-cards li{display:flex;justify-content:space-between;gap:10px}
 .pk-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:auto;padding-top:8px;border-top:1px solid var(--border, #eee)}
 .pk-foot .btn{flex:none;height:38px}
+.pk-badge:not(.ok):not(.paid):not(.due){background:#f1eef8;color:#6b6386}
+.pk-buyer>p{margin:0}
+.pk-waiting{display:grid;gap:8px;padding:10px 12px;border-radius:10px;background:#fff6f0;border:1px dashed #f3c4a4}
+.pk-wait{display:grid;gap:6px}
+.pk-wait+.pk-wait{padding-top:8px;border-top:1px solid #f6dccb}
+.pk-wait .btn{justify-self:start}
 
 /* Post a Sale */
 #bsChannel .notice,.bs-status .notice{margin-bottom:14px}
