@@ -2396,18 +2396,26 @@ function renderPickups() {
       : `Choices closed at ${show.closesLabel}, so this list is final. Tap Collected as you hand cards over.`
     : '';
   const q = $('#pickupSearch').value.trim().toLowerCase().replace(/^@/, '');
-  const isDone = (b) => b.orders.every((o) => o.collected);
-  // Still to collect first; collected ones sink to the bottom.
+  const waitingOf = (b) => b.waiting || [];
+  const isDone = (b) => b.orders.length > 0 && !waitingOf(b).length && b.orders.every((o) => o.collected);
+  // Still to collect first, then buyers with nothing set aside; collected ones sink.
+  const rank = (b) => (isDone(b) ? 2 : b.orders.length || waitingOf(b).length ? 0 : 1);
   const buyers = d.buyers
-    .filter((b) => !q || [b.buyer, b.telegram, ...b.orders.map((o) => o.id)].some((v) => String(v || '').toLowerCase().replace(/^@/, '').includes(q)))
-    .sort((a, b) => isDone(a) - isDone(b));
+    .filter((b) =>
+      !q || [b.buyer, b.telegram, ...b.orders.map((o) => o.id), ...waitingOf(b).map((o) => o.id)].some((v) => String(v || '').toLowerCase().replace(/^@/, '').includes(q))
+    )
+    .sort((a, b) => rank(a) - rank(b));
   const all = d.buyers.flatMap((b) => b.orders);
   const cards = all.reduce((n, o) => n + o.items.length, 0);
   const unpaid = all.filter((o) => o.status === 'awaiting payment');
-  const done = d.buyers.filter((b) => b.orders.every((o) => o.collected)).length;
+  const done = d.buyers.filter(isDone).length;
+  const notSetAside = d.buyers.filter((b) => waitingOf(b).length).length;
+  const nothing = d.buyers.filter((b) => !b.orders.length && !waitingOf(b).length).length;
   $('#pickupSummary').innerHTML = d.buyers.length
     ? `<b>${d.buyers.length}</b> buyer${d.buyers.length === 1 ? '' : 's'} · <b>${cards}</b> card${cards === 1 ? '' : 's'} · <b>${done}</b> collected` +
-      (unpaid.length ? ` · <span class="pk-due">${unpaid.length} unpaid (${money(unpaid.reduce((n, o) => n + o.total, 0))})</span>` : '')
+      (unpaid.length ? ` · <span class="pk-due">${unpaid.length} unpaid (${money(unpaid.reduce((n, o) => n + o.total, 0))})</span>` : '') +
+      (notSetAside ? ` · <span class="pk-due">${notSetAside} with bills not set aside yet</span>` : '') +
+      (nothing ? ` · ${nothing} with nothing to collect` : '')
     : '';
   const user = (t) => String(t || '').replace(/^@/, '');
   $('#pickupList').innerHTML = !d.buyers.length
@@ -2416,27 +2424,54 @@ function renderPickups() {
       ? '<div class="empty small muted">No match.</div>'
       : buyers
           .map((b) => {
-            const collected = b.orders.every((o) => o.collected);
+            const has = b.orders.length > 0;
+            const waiting = waitingOf(b);
+            const collected = has && b.orders.every((o) => o.collected);
             const due = b.orders.filter((o) => o.status === 'awaiting payment').reduce((n, o) => n + o.total, 0);
-            const status = collected
-              ? '<span class="pk-badge ok">Collected</span>'
-              : due
-                ? `<span class="pk-badge due">Unpaid ${money(due)}</span>`
-                : '<span class="pk-badge paid">Paid</span>';
-            return `<div class="pk-buyer${collected ? ' done' : ''}" data-buyer="${esc(b.key)}">
+            const status = !has
+              ? waiting.length
+                ? '<span class="pk-badge due">Not set aside</span>'
+                : '<span class="pk-badge">Nothing to collect</span>'
+              : collected
+                ? '<span class="pk-badge ok">Collected</span>'
+                : due
+                  ? `<span class="pk-badge due">Unpaid ${money(due)}</span>`
+                  : '<span class="pk-badge paid">Paid</span>';
+            const statusWord = (o) =>
+              o.status === 'awaiting payment' ? `unpaid ${money(o.total)}` : `${o.status}${o.fee > 0 ? `, ${money(o.fee)} mailing paid` : ''}`;
+            const waitingHtml = waiting.length
+              ? `<div class="pk-waiting">
+                  <div class="small"><b>Not set aside for this show yet</b></div>
+                  ${waiting
+                    .map(
+                      (o) => `<div class="pk-wait" data-wait="${esc(o.id)}">
+                        <div class="small"><b>${esc(o.id)}</b>${o.source === 'claim' ? '' : ' (shop)'} · ${esc(o.delivery)} · ${esc(statusWord(o))}</div>
+                        <ul class="pk-cards">${o.items.map((i) => `<li><span>${esc(i.label)}</span><span class="muted">${money(i.price)}</span></li>`).join('')}</ul>
+                        <button type="button" class="btn small" data-move="${esc(o.id)}">Collect here</button>
+                      </div>`
+                    )
+                    .join('')}
+                </div>`
+              : '';
+            const note =
+              !has && !waiting.length
+                ? `<p class="small muted">Chose to collect here, but has no claims waiting. Anything they win before the show is set aside for it automatically.</p>`
+                : '';
+            return `<div class="pk-buyer${collected && !waiting.length ? ' done' : ''}" data-buyer="${esc(b.key)}">
               <div class="pk-head">
                 <div><b>${esc(b.buyer || user(b.telegram) || 'Buyer')}</b>${
                   b.telegram ? ` <a href="https://t.me/${esc(encodeURIComponent(user(b.telegram)))}" target="_blank" rel="noopener">@${esc(user(b.telegram))}</a>` : ''
                 }</div>
                 ${status}
               </div>
-              <ul class="pk-cards">${b.orders
+              ${has ? `<ul class="pk-cards">${b.orders
                 .map((o) => o.items.map((i) => `<li><span>${esc(i.label)}</span><span class="muted">${money(i.price)}</span></li>`).join(''))
-                .join('')}</ul>
-              <div class="pk-foot">
+                .join('')}</ul>` : ''}
+              ${note}${waitingHtml}
+              ${has ? `<div class="pk-foot">
                 <span class="small muted">${b.orders.map((o) => `${esc(o.id)}${o.source === 'claim' ? '' : ' (shop)'}`).join(' · ')}</span>
                 <button type="button" class="btn${collected ? '' : ' primary'}" data-collect="${collected ? 'undo' : 'yes'}">${collected ? 'Undo' : 'Collected'}</button>
-              </div>
+              </div>` : ''}
             </div>`;
           })
           .join('');
@@ -2445,6 +2480,28 @@ function renderPickups() {
 $('#pickupShow').addEventListener('change', () => loadPickups());
 $('#pickupSearch').addEventListener('input', renderPickups);
 $('#pickupList').addEventListener('click', async (e) => {
+  const move = e.target.closest('[data-move]');
+  if (move) {
+    const b = pickupData.buyers.find((x) => x.key === move.closest('[data-buyer]').dataset.buyer);
+    const o = b && (b.waiting || []).find((x) => x.id === move.dataset.move);
+    if (!o) return;
+    const who = b.buyer || b.telegram || 'this buyer';
+    const msg =
+      o.status === 'awaiting payment'
+        ? `Set ${o.id} aside for ${who} to collect at this show?${o.fee > 0 ? `\n\nIts ${money(o.fee)} mailing fee is removed.` : ''}`
+        : `Set ${o.id} aside for ${who} to collect at this show?${
+            o.fee > 0 ? `\n\nThey already paid ${money(o.fee)} for mailing on it. That stays as paid, so refund or credit it yourself if you want to.` : ''
+          }`;
+    if (!confirm(msg)) return;
+    move.disabled = true;
+    try {
+      await api(`/api/admin/pickups/${encodeURIComponent(o.id)}/move`, { method: 'POST', body: JSON.stringify({ show: pickupData.show }) });
+      toast(`${o.id} set aside for collection.`);
+    } catch (err) {
+      toast(err.message, true);
+    }
+    return loadPickups(pickupData.show);
+  }
   const btn = e.target.closest('[data-collect]');
   if (!btn) return;
   const b = pickupData.buyers.find((x) => x.key === btn.closest('[data-buyer]').dataset.buyer);
