@@ -960,7 +960,7 @@ router.get('/pickups', (req, res) => {
     label: s.label,
     startDate: s.startDate,
     closes: s.closes,
-    closesLabel: pickup.shortDay(s.closes),
+    closesLabel: pickup.closeLabel(s.closes),
     open: s.open,
     orders: (counts.get(s.id) || {}).orders || 0,
     collected: (counts.get(s.id) || {}).collected || 0,
@@ -982,7 +982,7 @@ router.get('/pickups', (req, res) => {
       })),
     });
   }
-  res.json({ shows, show: id, cutoffDays: Number(getSettings().collectCutoffDays) || 0, buyers: [...buyers.values()] });
+  res.json({ shows, show: id, buyers: [...buyers.values()] });
 });
 
 // Handed over at the table. Unpaid: paid first (marks the cards sold, as Paid always does),
@@ -1013,7 +1013,6 @@ router.get('/collect-link', (req, res) => {
     website: channelHub.siteLink('/collect').replace(/[?&]src=[^&#]*/, ''),
     telegram: channelHub.appLink(channelHub.siteLink('/account#claims')),
     upcoming: pickup.upcomingEvents().length,
-    cutoffDays: Number(getSettings().collectCutoffDays) || 0,
   });
 });
 
@@ -1692,13 +1691,6 @@ router.put('/settings', (req, res) => {
   }
 
   if (body.hubIntro !== undefined) patch.hubIntro = String(body.hubIntro).trim().slice(0, 300);
-  if (body.collectCutoffDays !== undefined) {
-    const n = Number(body.collectCutoffDays);
-    if (!Number.isInteger(n) || n < 0 || n > 30) {
-      return res.status(400).json({ error: 'Self-collect cut-off should be a whole number of days, 0 to 30.' });
-    }
-    patch.collectCutoffDays = String(n);
-  }
   const alertsChanged = body.restockAlerts !== undefined && (body.restockAlerts === 'on' ? 'on' : 'off') !== getSettings().restockAlerts;
   if (body.restockAlerts !== undefined) patch.restockAlerts = body.restockAlerts === 'on' ? 'on' : 'off';
   const appChanged = body.miniApp !== undefined && (body.miniApp === 'on' ? 'on' : 'off') !== getSettings().miniApp;

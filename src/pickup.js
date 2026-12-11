@@ -55,20 +55,20 @@ function addDays(ymd, n) {
   return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
 }
 
-/** Days before a show that self-collect choices close (Admin → Trade Shows). */
-function cutoffDays() {
-  const n = Number(getSettings().collectCutoffDays);
-  return Number.isInteger(n) && n >= 0 ? n : 1;
-}
-
-/** The last day (YYYY-MM-DD) buyers can choose to collect at this show. */
+/** The last day (YYYY-MM-DD) buyers can choose to collect at this show: the day before it.
+    Choices stay open until 11:59pm (Singapore) that night. */
 function closesOn(show) {
-  return addDays(show.start_date, -cutoffDays());
+  return addDays(show.start_date, -1);
 }
 
 /** "Thu 10 Dec" */
 function shortDay(ymd) {
   return dayLabel(ymd);
+}
+
+/** When choices close: "11:59pm, Thu 10 Dec" */
+function closeLabel(ymd) {
+  return `11:59pm, ${dayLabel(ymd)}`;
 }
 
 /** Shows not over yet, soonest first; `open` while buyers can still choose them. */
@@ -83,6 +83,7 @@ function upcomingEvents() {
     tableNo: s.table_no,
     label: labelFor(s),
     closes: closesOn(s),
+    closesLabel: closeLabel(closesOn(s)),
     open: today <= closesOn(s),
   }));
 }
@@ -169,7 +170,7 @@ function claimDeliveryState(customer) {
     eventLabel: pickup ? pickup.pickup_label : standing ? standing.label : '',
     locked: Boolean(at && !at.open),
     closes: at ? at.closes : '',
-    closesLabel: at ? shortDay(at.closes) : '',
+    closesLabel: at ? closeLabel(at.closes) : '',
     mailing: Math.round(Number(getSettings().mailing || 0) * 100) / 100,
     events: upcomingEvents(),
   };
@@ -190,14 +191,14 @@ const chooseClaimDelivery = db.transaction((customer, choice, eventId) => {
     ? resolveEvent(current.pickup_show)
     : open.length ? null : standingChoice(customer.id, customer.username);
   if (currentShow && !currentShow.open) {
-    return { ok: false, status: 409, error: `Self-collect choices for this show closed on ${shortDay(currentShow.closes)}. Please message us to change it.` };
+    return { ok: false, status: 409, error: `Self-collect choices for this show closed at ${closeLabel(currentShow.closes)}. Please message us to change it.` };
   }
 
   let event = null;
   if (choice === 'pickup') {
     const show = resolveEvent(eventId);
     if (show && !show.open) {
-      return { ok: false, status: 400, error: `Self-collect for that show closed on ${shortDay(show.closes)}. Please pick a later show.` };
+      return { ok: false, status: 400, error: `Self-collect for that show closed at ${closeLabel(show.closes)}. Please pick a later show.` };
     }
     event = show;
     if (!event) return { ok: false, status: 400, error: 'Please pick one of the upcoming events.' };
@@ -253,6 +254,7 @@ module.exports = {
   openEvent,
   closesOn,
   shortDay,
+  closeLabel,
   standingChoice,
   standingChoiceOpen,
   claimDeliveryState,
