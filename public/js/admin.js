@@ -2393,7 +2393,7 @@ function renderPickups() {
   $('#pickupSub').textContent = show
     ? show.open
       ? `Buyers can still choose this show until ${show.closesLabel}. Tap Collected as you hand cards over.`
-      : `Choices closed on ${show.closesLabel}, so this list is final. Tap Collected as you hand cards over.`
+      : `Choices closed at ${show.closesLabel}, so this list is final. Tap Collected as you hand cards over.`
     : '';
   const q = $('#pickupSearch').value.trim().toLowerCase().replace(/^@/, '');
   const isDone = (b) => b.orders.every((o) => o.collected);
@@ -2479,23 +2479,12 @@ function renderCollectLink(c) {
   box.innerHTML =
     (c.telegram !== c.website ? row('In Telegram', c.telegram, 'Opens the shop app in Telegram, already logged in') : '') +
     row('In a browser', c.website, 'Opens My Claims; they log in with Telegram') +
-    `<div class="collect-cutoff"><label for="collectCutoff">Choices close</label>
-      <input type="number" id="collectCutoff" min="0" max="30" step="1" value="${esc(c.cutoffDays)}"> <span>days before each show, so you have time to pack.</span>
-      <button class="btn" type="button" id="saveCollectCutoff">Save</button></div>` +
+    `<div class="collect-cutoff"><span><b>Choices close at 11:59pm the night before each show</b>, so you have time to pack.</span></div>` +
     `<div class="small muted" style="margin-top:8px">${
       c.upcoming
         ? `Buyers pick one of your ${c.upcoming === 1 ? 'upcoming show' : c.upcoming + ' upcoming shows'}. Their unpaid claim bills switch to free self-collect, and so do new claims until the cut-off. After that, the show's pickup list above is final and new claims are mailed. You get a Telegram message each time a buyer chooses.`
         : 'No upcoming shows right now: add one, or buyers will only see mailing.'
     }</div>`;
-  $('#saveCollectCutoff').onclick = async () => {
-    try {
-      await api('/api/admin/settings', { method: 'PUT', body: JSON.stringify({ collectCutoffDays: $('#collectCutoff').value }) });
-      toast('Saved.');
-      loadPickups();
-    } catch (err) {
-      toast(err.message, true);
-    }
-  };
   box.querySelectorAll('[data-copy-link]').forEach(
     (b) => (b.onclick = async () => toast((await copyToClipboard(b.dataset.copyLink)) ? 'Link copied.' : 'Could not copy. Select it by hand.'))
   );

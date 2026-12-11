@@ -71,8 +71,9 @@ router.get('/trade-shows', (req, res) => {
       startDate: row.start_date,
       endDate: row.end_date || '',
       tableNo: row.table_no,
-      // Self-collect at checkout closes a few days before the show (src/pickup.js).
+      // Self-collect at checkout closes at 11:59pm the night before the show (src/pickup.js).
       collectOpen: pickup.sgToday() <= pickup.closesOn(row),
+      collectCloses: pickup.closeLabel(pickup.closesOn(row)),
     }))
   );
 });

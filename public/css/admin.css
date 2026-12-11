@@ -703,8 +703,6 @@ tr.hold-filter-row>td{padding:10px 16px;background:var(--subtle)}
 
 /* Shows: self-collect cut-off */
 .collect-cutoff{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:14px;font-size:13.5px}
-.collect-cutoff label{font-weight:650}
-.collect-cutoff input{width:64px;height:36px;padding:0 8px;border:1px solid var(--border, #ddd);border-radius:8px;font:inherit}
 /* Shows: show-day pickup list (made for a phone at the table) */
 .pk-panel .panel-body{padding:16px 20px}
 .pk-tools{display:flex;flex-wrap:wrap;gap:10px}

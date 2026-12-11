@@ -35,7 +35,7 @@ let products = [];
 let catalog = [];
 let settings = { mailing: 0, minimum: 0, telegram: '', paynow: '' };
 let tradeShows = [];
-// Shows buyers can still pick for self-collect (it closes a few days before each show).
+// Shows buyers can still pick for self-collect (it closes at 11:59pm the night before each show).
 const collectShows = () => tradeShows.filter((s) => s.collectOpen !== false);
 let cart = new Map(loadCart()); // id -> quantity
 let appliedPromo = null; // { code, discount } — cleared whenever the cart contents change
@@ -1094,12 +1094,22 @@ function syncPickupEvents() {
       .map((s) => `<option value="${esc(s.id)}">${esc([s.venue, showDayRange(s.startDate, s.endDate), s.tableNo && 'Table ' + s.tableNo].filter(Boolean).join(' · '))}</option>`)
       .join('');
   if (shows.some((s) => s.id === chosen)) select.value = chosen;
+  syncPickupDeadline();
+  select.onchange = syncPickupDeadline;
   $('#deliveryPickupOpt').classList.toggle('hidden', !shows.length);
   $('#showsCollect').classList.toggle('hidden', !shows.length);
   if (!shows.length && $('#buyerDelivery').value === 'Self-Pickup') {
     $('#buyerDelivery').value = 'Tracked Mailing';
     syncDeliveryFields();
   }
+}
+
+/** Under "Collect at": when self-collect for the chosen show closes. */
+function syncPickupDeadline() {
+  const hint = $('#pickupDeadline');
+  if (!hint) return;
+  const s = collectShows().find((x) => x.id === $('#buyerPickupEvent').value);
+  hint.textContent = s && s.collectCloses ? `Self-collect for this show closes at ${s.collectCloses}.` : 'Self-collect closes at 11:59pm the night before each show.';
 }
 
 function renderTradeShows() {

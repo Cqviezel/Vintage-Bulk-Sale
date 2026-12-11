@@ -382,7 +382,7 @@ function creditPanel() {
 /** Mail or self-collect, for every unpaid claim bill the buyer may still change. */
 function deliveryPanel() {
   const d = state.claimDelivery;
-  // Shows buyers can still choose (choices close a few days before each show).
+  // Shows buyers can still choose (choices close at 11:59pm the night before each show).
   const events = ((d && d.events) || []).filter((e) => e.open !== false);
   const collecting = d && d.choice === 'pickup' && d.eventId;
   if (!d || (!events.length && !collecting)) return '';
@@ -392,7 +392,7 @@ function deliveryPanel() {
       <div class="panel-head"><div><h3>Self-Collect at a Show</h3><p>Your claims will be waiting at our table. Show your order ID when you collect.</p></div><span class="kpi-ico">${icon('pin')}</span></div>
       <div class="panel-body">
         <p class="dlv-now">${icon('checkCircle', 'i-sm')}<span>You're collecting at <b>${esc(d.eventLabel)}</b></span></p>
-        <p class="dlv-note">Choices for this show closed on ${esc(d.closesLabel)} so we could pack your cards. Need a change? Message ${contactLink()}.</p>
+        <p class="dlv-note">Choices for this show closed at ${esc(d.closesLabel)} so we could pack your cards. Need a change? Message ${contactLink()}.</p>
       </div>
     </section>`;
   }
@@ -404,7 +404,7 @@ function deliveryPanel() {
     : '';
   return `
     <section class="panel dlv-panel" id="deliveryPanel">
-      <div class="panel-head"><div><h3>Self-Collect at a Show?</h3><p>Free. Pick the show and your claims will be waiting at our table. You can change this until you pay.</p></div><span class="kpi-ico">${icon('pin')}</span></div>
+      <div class="panel-head"><div><h3>Self-Collect at a Show?</h3><p>Free. Pick the show and your claims will be waiting at our table. You can change this until you pay, up to 11:59pm the night before the show.</p></div><span class="kpi-ico">${icon('pin')}</span></div>
       <div class="panel-body">
         ${now}
         <div class="dlv-event">
