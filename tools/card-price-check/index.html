@@ -62,6 +62,7 @@ label input,label select{margin-top:4px}
 .bar s{display:block;height:12px;border-radius:6px;background:var(--line);overflow:hidden}
 .bar s span{display:block;height:100%;background:var(--red)}
 .bar em{font-style:normal;text-align:right;font-weight:600}
+.out td{opacity:.55}
 .verdict{border-radius:12px;padding:12px 14px;font-size:15px;background:var(--panel);margin:0}
 .verdict b{display:block;font:600 19px/1.2 Fredoka,system-ui,sans-serif;margin-bottom:2px}
 .verdict.go{background:color-mix(in srgb,var(--ok) 16%,var(--bg))}.verdict.go b{color:var(--ok)}
@@ -197,6 +198,8 @@ footer{color:var(--mute);font-size:14px;border-top:1px solid var(--line)}
       <input type="number" id="s-fx" min="0.5" max="3" step="0.01" inputmode="decimal" placeholder="Live rate"></label>
     <label>Rounding
       <select id="s-round"><option value="1">Clean prices (S$4.50, S$12, S$85)</option><option value="0">Exact to the cent</option></select></label>
+    <label>Only count eBay sales from the last … days
+      <input type="number" id="s-days" min="7" max="365" step="1" inputmode="numeric"></label>
     <label>Grading cost per card in S$ (PSA fee, shipping both ways, agent)
       <input type="number" id="s-gc" min="0" max="2000" step="1" inputmode="numeric"></label>
     <p class="note">Condition discounts off Near Mint: LP 80%, MP 65%, HP 45%, Damaged 30%. Graded cards use the price for that grade.</p>
@@ -212,7 +215,11 @@ const num = v => (typeof v === 'number' && isFinite(v) && v > 0) ? v : null;
 const safeUrl = u => /^https:\/\//i.test(String(u || '')) ? String(u) : '';
 const COND = [['NM','Near Mint',1],['LP','Lightly Played',.8],['MP','Moderately Played',.65],['HP','Heavily Played',.45],['DMG','Damaged',.3]];
 const VARIANTS = ['Normal','Holofoil','Reverse Holofoil','1st Edition Holofoil','1st Edition','Shadowless','Unlimited','Full Art','Secret Rare','Promo','Other'];
-const DEF = {pct:90, w:50, fx:'', round:1, gc:50};
+const DEF = {pct:90, w:50, fx:'', round:1, gc:50, days:45};
+const ymd = d => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+const ago = n => ymd(new Date(Date.now() - n*864e5));
+const maxDays = () => Math.min(365, Math.max(7, +S.days || 45));
+const shortDate = t => new Date(t).toLocaleDateString(undefined, {day:'numeric', month:'short'});
 const FX_FALLBACK = 1.30;
 const use = n => (self.claude && self.claude.use) ? Promise.resolve(self.claude.use(n)).catch(() => null) : Promise.resolve(null);
 
@@ -232,7 +239,7 @@ const EXAMPLE = {id:'ex', example:true, conf:'high', note:'Unlimited print, ligh
     centering:{score:8, note:'Front about 60/40 left to right; back about 65/35.'}, corners:{score:7, note:'Light whitening on two back corners.'},
     edges:{score:7, note:'Small nicks along the back right edge.'}, surface:{score:8, note:'No scratches visible; glare hides part of the art.'},
     limits:'Photos can hide fine scratches and print lines, so the real grade may be a step lower.'},
-  price:{tcgplayer:{market:3.10, low:2.25}, ebaySold:{sales:[{date:'2026-12-14',price:3.75,title:'Pikachu 58/102 Base Set Unlimited NM',condition:'NM'},{date:'2026-12-11',price:2.80,title:'Pikachu Base Set 58/102 LP red cheeks',condition:'LP'},{date:'2026-12-09',price:3.20,title:'Pokemon Pikachu 58/102 Base Set',condition:'unknown'},{date:'2026-12-04',price:4.10,title:'Pikachu 58/102 Base Unlimited Near Mint',condition:'NM'},{date:'2026-11-29',price:2.50,title:'Pikachu 58/102 played',condition:'MP'}]}, ebayActive:{lowest:2.99},
+  price:{tcgplayer:{market:3.10, low:2.25}, ebaySold:{sales:[{date:ago(4),price:3.75,title:'Pikachu 58/102 Base Set Unlimited NM',condition:'NM'},{date:ago(7),price:2.80,title:'Pikachu Base Set 58/102 LP red cheeks',condition:'LP'},{date:ago(9),price:3.20,title:'Pokemon Pikachu 58/102 Base Set',condition:'unknown'},{date:ago(14),price:4.10,title:'Pikachu 58/102 Base Unlimited Near Mint',condition:'NM'},{date:ago(19),price:2.50,title:'Pikachu 58/102 played',condition:'MP'}]}, ebayActive:{lowest:2.99},
     pricecharting:{ungraded:3.40, psa7:14, psa8:20, psa9:38, psa10:180}, fxUsdSgd:1.30, trend:'flat', trendNote:'Steady over the last 3 months.', notes:'', sources:[]}};
 
 /* ---------- pricing maths ---------- */
@@ -249,23 +256,28 @@ function median(a){ const v = a.slice().sort((x, y) => x - y), n = v.length; ret
 /* The eBay figure, worked out here from the individual sales Claude listed, so it can be checked. */
 function ebayData(c){
   const p = c.price || {}, es = p.ebaySold || {}, graded = (c.f.graded || '').trim();
-  const sales = (Array.isArray(es.sales) ? es.sales : []).filter(x => x && num(+x.price)).map(x => {
+  const now = Date.now(), lim = maxDays();
+  const all = (Array.isArray(es.sales) ? es.sales : []).filter(x => x && num(+x.price)).map(x => {
     const price = +x.price, bo = x.bestOffer === true, cond = CM[x.condition] ? x.condition : 'unknown';
     const paid = bo ? price * .85 : price;
-    return {date: String(x.date || ''), title: String(x.title || ''), price, bestOffer: bo, cond, url: safeUrl(x.url),
-      nm: graded ? paid : paid / (CM[cond] ?? .9)};
-  });
-  if (!sales.length){
-    if (num(es.median) && (+es.count || 0) >= 3) return {nm: es.median, n: +es.count, sales: [], conf: 'low', why: 'a summary figure with no individual sales listed'};
-    return null;
-  }
+    const raw = String(x.date || '').trim();
+    let t = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? new Date(raw + 'T12:00:00').getTime() : Date.parse(raw);
+    const age = isFinite(t) ? (now - t) / 864e5 : null;
+    const out = age == null ? 'no sold date, not counted' : age > lim ? `older than ${lim} days, not counted` : age < -2 ? 'date in the future, not counted' : '';
+    return {t: isFinite(t) ? t : 0, date: isFinite(t) ? shortDate(t) : (raw || 'No date'), title: String(x.title || ''), price, bestOffer: bo, cond, url: safeUrl(x.url),
+      out, nm: graded ? paid : paid / (CM[cond] ?? .9)};
+  }).sort((a, b) => b.t - a.t);
+  if (!all.length) return null;
+  const sales = all.filter(x => !x.out);
+  const dropped = all.length - sales.length;
+  if (!sales.length) return {nm: null, n: 0, all, sales, dropped, conf: 'none', why: `no sales in the last ${lim} days`};
   const nm = median(sales.map(x => x.nm));
   const refs = [num(p.tcgplayer && p.tcgplayer.market), graded ? null : num(p.pricecharting && p.pricecharting.ungraded)].filter(Boolean);
   const ref = refs.length ? median(refs) : null;
   const off = ref && (nm > ref * 1.6 || nm < ref / 1.6);
   const conf = sales.length >= 5 && !off ? 'high' : sales.length >= 3 && !off ? 'medium' : 'low';
-  const why = off ? `it is far from TCGplayer/PriceCharting (${usd(ref)})` : sales.length < 3 ? `only ${sales.length} sale${sales.length > 1 ? 's' : ''} found` : '';
-  return {nm, n: sales.length, sales, conf, why, low: Math.min(...sales.map(x => x.price)), high: Math.max(...sales.map(x => x.price))};
+  const why = off ? `it is far from TCGplayer/PriceCharting (${usd(ref)})` : sales.length < 3 ? `only ${sales.length} recent sale${sales.length > 1 ? 's' : ''}` : '';
+  return {nm, n: sales.length, all, sales, dropped, conf, why, newest: sales[0].t, low: Math.min(...sales.map(x => x.price)), high: Math.max(...sales.map(x => x.price))};
 }
 function calc(c){
   const p = c.price; if (!p) return null;
@@ -346,15 +358,15 @@ Only the front was photographed. Grade from the front alone, widen the low-high 
 
 function pricePrompt(c){
   const f = c.f, graded = (f.graded || '').trim();
-  return `Find current market prices for this Pokémon card. Search the web now; do not answer from memory.
+  return `Today is ${ymd(new Date())}. Find current market prices for this Pokémon card. Search the web now; do not answer from memory.
 Card: ${f.name} | Set: ${f.set || 'unknown'} | Number: ${f.number || 'unknown'} | Variant: ${f.variant || 'unknown'} | Language: ${f.language || 'English'} | Year: ${f.year || 'unknown'}
 ${graded ? `This copy is graded ${graded}. Price THAT grade.` : 'Price a raw (ungraded) Near Mint copy.'}
-Look up: the TCGplayer market price for this exact variant; individual recent eBay SOLD sales (not asking prices), newest first, from about the last 90 days. Good places: 130point.com sold search (it shows the real price of Best Offer sales), the PriceCharting page for this card (it lists recent eBay sales with titles and dates), and eBay sold results. Run several searches, e.g. the card name with number and set, plus "sold" or "130point"; the lowest current eBay listing; PriceCharting ungraded, PSA 7, PSA 8, PSA 9 and PSA 10 prices (or the same grades from eBay sold slabs); and today's USD to SGD exchange rate.
+Look up: the TCGplayer market price for this exact variant; individual eBay SOLD sales (not asking prices), newest first, sold on or after ${ago(maxDays())}. Older sales are useless: skip them, even if they are all you find, and return an empty list rather than old sales. Search pages and snippets are often cached, so read the sold date shown beside each sale and never assume a sale is recent. Good places: 130point.com sold search (it shows the real price of Best Offer sales), the PriceCharting page for this card (it lists recent eBay sales with titles and dates), and eBay sold results. Run several searches, e.g. the card name with number and set, plus "sold" or "130point"; the lowest current eBay listing; PriceCharting ungraded, PSA 7, PSA 8, PSA 9 and PSA 10 prices (or the same grades from eBay sold slabs); and today's USD to SGD exchange rate.
 List up to 12 individual sales you actually saw, each with its own date, price and title. Never list asking prices, never repeat a sale, never estimate a sale. If the price shown is a Best Offer that was accepted and the real price is not shown, set bestOffer true. For each raw sale give the condition stated in the title (NM, LP, MP, HP, DMG) or "unknown".
 Only count this exact card and variant. Exclude lots, bundles, proxies, damaged copies${graded ? ', and other grades' : ', and graded slabs'}.
 All prices in US dollars as numbers. Use null for anything you could not find. Never invent a number.
 Reply with JSON only, no prose, in this exact shape:
-{"tcgplayer":{"market":null,"low":null,"mid":null,"url":""},"ebaySold":{"sales":[{"date":"YYYY-MM-DD","price":0,"title":"","condition":"NM|LP|MP|HP|DMG|unknown","bestOffer":false,"url":""}],"median":null,"count":null,"period":"","url":""},"ebayActive":{"lowest":null,"url":""},"pricecharting":{"ungraded":null,"psa7":null,"psa8":null,"psa9":null,"psa10":null,"url":""},"graded":{"price":null,"notes":""},"fxUsdSgd":null,"trend":"up|flat|down|unknown","trendNote":"","notes":"one or two short lines a seller should know (e.g. variant confusion, demand)","sources":[{"title":"","url":""}]}`;
+{"tcgplayer":{"market":null,"low":null,"mid":null,"url":""},"ebaySold":{"sales":[{"date":"YYYY-MM-DD sold date","price":0,"title":"","condition":"NM|LP|MP|HP|DMG|unknown","bestOffer":false,"url":""}],"median":null,"count":null,"period":"","url":""},"ebayActive":{"lowest":null,"url":""},"pricecharting":{"ungraded":null,"psa7":null,"psa8":null,"psa9":null,"psa10":null,"url":""},"graded":{"price":null,"notes":""},"fxUsdSgd":null,"trend":"up|flat|down|unknown","trendNote":"","notes":"one or two short lines a seller should know (e.g. variant confusion, demand)","sources":[{"title":"","url":""}]}`;
 }
 
 function errText(e){
@@ -524,7 +536,7 @@ function priceHtml(c){
   const es = p.ebaySold || {}, tp = p.tcgplayer || {}, pc = p.pricecharting || {}, ea = p.ebayActive || {};
   const rows = [
     ['TCGplayer market', usd(tp.market), num(tp.low) ? `low ${usd(tp.low)}` : '', tp.url],
-    ['eBay sold', eb ? usd(eb.nm) : '–', eb ? [`${{high:'Good data', medium:'Fair data', low:'Low confidence'}[eb.conf]}: ${eb.n} sales`, eb.sales.length ? `${usd(eb.low)}–${usd(eb.high)}` : '', eb.why ? `less weight: ${eb.why}` : '', graded ? '' : 'NM equivalent'].filter(Boolean).join(' · ') : 'No real sales found, so TCGplayer is used', es.url],
+    ['eBay sold', eb && eb.nm ? usd(eb.nm) : '–', !eb ? 'No real sales found, so TCGplayer is used' : !eb.nm ? `No sales in the last ${maxDays()} days, so TCGplayer is used` : [`${{high:'Good data', medium:'Fair data', low:'Low confidence'}[eb.conf]}: ${eb.n} sales in the last ${maxDays()} days`, `newest ${shortDate(eb.newest)}`, `${usd(eb.low)}–${usd(eb.high)}`, eb.why ? `less weight: ${eb.why}` : '', eb.dropped ? `${eb.dropped} older or undated ignored` : '', graded ? '' : 'NM equivalent'].filter(Boolean).join(' · '), es.url],
     ['eBay lowest listing', usd(ea.lowest), 'asking price', ea.url],
     ['PriceCharting ungraded', usd(pc.ungraded), [num(pc.psa8)?`PSA 8 ${usd(pc.psa8)}`:'', num(pc.psa9)?`PSA 9 ${usd(pc.psa9)}`:'', num(pc.psa10)?`PSA 10 ${usd(pc.psa10)}`:''].filter(Boolean).join(' · '), pc.url]
   ];
@@ -544,7 +556,7 @@ function priceHtml(c){
       ${trend ? `<tr><td>Trend</td><td class="n">${trend}</td><td>${esc(p.trendNote || '')}</td></tr>` : ''}
     </tbody></table>
     ${p.notes ? `<p class="note">${esc(p.notes)}</p>` : ''}
-    ${eb && eb.sales.length ? `<details class="sales"><summary>The ${eb.n} eBay sales behind this price</summary><div class="scroll"><table class="stack"><thead><tr><th>Sold</th><th class="n">Price</th><th>Cond.</th><th>Listing</th></tr></thead><tbody>${eb.sales.map(x => `<tr><td>${esc(x.date)}</td><td class="n">${usd(x.price)}${x.bestOffer ? '<br><span class="note">Best Offer, counted at 85%</span>' : ''}</td><td>${graded ? esc(graded) : x.cond === 'unknown' ? 'Not stated' : esc(x.cond)}</td><td>${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener" style="color:var(--blue)">${esc(x.title || 'Listing')}</a>` : esc(x.title)}</td></tr>`).join('')}</tbody></table></div><p class="note">Each sale is adjusted to its Near Mint equivalent using its stated condition (Not stated counts as 90%), then the median is taken.</p></details>` : ''}
+    ${eb && eb.all.length ? `<details class="sales"><summary>${eb.n ? `The ${eb.n} eBay sales behind this price` : 'eBay sales found (none recent enough)'}${eb.dropped ? `, plus ${eb.dropped} ignored` : ''}</summary><div class="scroll"><table class="stack"><thead><tr><th>Sold</th><th class="n">Price</th><th>Cond.</th><th>Listing</th></tr></thead><tbody>${eb.all.map(x => `<tr${x.out ? ' class="out"' : ''}><td>${esc(x.date)}${x.out ? `<br><span class="note">${esc(x.out)}</span>` : ''}</td><td class="n">${usd(x.price)}${x.bestOffer ? '<br><span class="note">Best Offer, counted at 85%</span>' : ''}</td><td>${graded ? esc(graded) : x.cond === 'unknown' ? 'Not stated' : esc(x.cond)}</td><td>${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener" style="color:var(--blue)">${esc(x.title || 'Listing')}</a>` : esc(x.title)}</td></tr>`).join('')}</tbody></table></div><p class="note">Each sale is adjusted to its Near Mint equivalent using its stated condition (Not stated counts as 90%), then the median is taken.</p></details>` : ''}
     <div class="links">${links(c).map(l=>`<a href="${esc(l[1])}" target="_blank" rel="noopener">${l[0]}</a>`).join('')}</div>
     ${c.example ? '' : `<div class="save"><label>Your price (S$)<input id="mine-${c.id}" data-mine="${c.id}" inputmode="decimal" type="number" step="0.1" min="0" value="${esc(c.mine)}" placeholder="${r ? r.fair : ''}"></label><button type="button" class="yel" data-act="save" data-id="${c.id}" ${r||c.mine?'':'disabled'}>${c.saved ? 'Saved ✓ — save again' : 'Save to my list'}</button></div>`}
     ${srcs.length ? `<details><summary>Sources Claude used (${srcs.length})</summary><ul>${srcs.map(s=>`<li><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title || s.url)}</a></li>`).join('')}</ul></details>` : ''}`;
@@ -621,7 +633,7 @@ function csv(){
 }
 
 /* ---------- settings ---------- */
-function fillSettings(){ $('#s-pct').value = S.pct; $('#s-w').value = S.w; $('#s-fx').value = S.fx; $('#s-round').value = String(+S.round ? 1 : 0); $('#s-gc').value = S.gc; }
+function fillSettings(){ $('#s-pct').value = S.pct; $('#s-w').value = S.w; $('#s-fx').value = S.fx; $('#s-round').value = String(+S.round ? 1 : 0); $('#s-gc').value = S.gc; $('#s-days').value = S.days; }
 let setTimer = 0;
 function saveSettings(){
   try { localStorage.setItem('cpc.settings', JSON.stringify(S)); } catch {}
@@ -635,6 +647,7 @@ function readSettings(){
   if (w >= 0 && w <= 100) S.w = w;
   S.fx = fx && +fx > 0 ? +fx : '';
   S.round = +$('#s-round').value;
+  const dy = +$('#s-days').value; if (dy >= 7 && dy <= 365) S.days = dy;
   const gc = $('#s-gc').value.trim(); if (gc !== '' && +gc >= 0) S.gc = +gc;
   saveSettings();
 }
