@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Card price check</title>
-<meta name="claude:search" content="A Pokémon card pricing tool: take or upload a photo of one or more cards, and Claude identifies each card, searches TCGplayer, eBay sold listings and PriceCharting, and suggests a selling price in Singapore dollars. Condition and grading change the suggestion, and priced cards are saved to a running list that copies out as CSV. Looks like a red and white card scanner app with a bold yellow price tag.">
+<meta name="claude:search" content="A Pokémon card pricing tool: take or upload a photo of one or more cards, and Claude identifies each card, estimates its PSA grade from front and back photos, searches TCGplayer, eBay sold listings and PriceCharting, and suggests a selling price in Singapore dollars. It also says whether grading is worth it. Condition and grading change the suggestion, and priced cards are saved to a running list that copies out as CSV. Looks like a red and white card scanner app with a bold yellow price tag.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
@@ -35,17 +35,36 @@ header .ghost{border-color:rgba(255,255,255,.6);color:#fff}
 input,select{font:16px Inter,system-ui,sans-serif;width:100%;min-height:44px;padding:8px 12px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink)}
 label{display:block;font-size:14px;color:var(--mute);font-weight:500}
 label input,label select{margin-top:4px}
-.drop{border:3px dashed var(--line);border-radius:22px;display:grid;grid-template-columns:minmax(0,200px) minmax(0,1fr);gap:clamp(16px,3vw,36px);align-items:center;padding:clamp(18px,3vw,32px);background:var(--panel)}
+.drop{border:3px dashed var(--line);border-radius:22px;display:grid;grid-template-columns:minmax(0,360px) minmax(0,1fr);gap:clamp(16px,3vw,36px);align-items:center;padding:clamp(18px,3vw,32px);background:var(--panel)}
 .drop.over{border-color:var(--red)}
-.drop svg{width:100%;height:auto;max-height:260px}
 .drop h2{font-size:clamp(26px,3.4vw,38px)}
 .drop p{margin:8px 0 16px;color:var(--mute)}
+.slots{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+.slot{display:grid;gap:8px}
+.frame{--c:var(--red);position:relative;aspect-ratio:5/7;border-radius:12px;display:grid;place-items:center;overflow:hidden;color:var(--mute);font-weight:600;text-align:center;padding:10px;background:linear-gradient(var(--c),var(--c)) 0 0/28px 5px,linear-gradient(var(--c),var(--c)) 0 0/5px 28px,linear-gradient(var(--c),var(--c)) 100% 0/28px 5px,linear-gradient(var(--c),var(--c)) 100% 0/5px 28px,linear-gradient(var(--c),var(--c)) 0 100%/28px 5px,linear-gradient(var(--c),var(--c)) 0 100%/5px 28px,linear-gradient(var(--c),var(--c)) 100% 100%/28px 5px,linear-gradient(var(--c),var(--c)) 100% 100%/5px 28px,var(--bg);background-repeat:no-repeat}
+.frame span{font:600 22px/1.1 Fredoka,system-ui,sans-serif;color:var(--ink)}
+.frame small{display:block;font:500 13px/1.3 Inter,system-ui,sans-serif;color:var(--mute);margin-top:6px}
+.frame img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#16171b}
+.sm{gap:6px}.sm .btn{flex:1 1 0;padding:0 8px;font-size:15px}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .vis{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 #status{margin-top:14px;min-height:24px;font-weight:500}
 #status.err{color:var(--red)}
-.prev{display:flex;gap:16px;align-items:center;margin-top:16px}
-.prev img{width:96px;height:96px;object-fit:cover;border-radius:12px;border:1px solid var(--line)}
+.thumbs{display:flex;gap:8px}.thumbs img{width:64px;aspect-ratio:5/7;object-fit:cover;border-radius:6px;border:1px solid var(--line);background:#16171b}
+.grade{border:1.5px solid var(--line);border-radius:16px;padding:16px;display:grid;gap:12px}
+.gtop{display:grid;grid-template-columns:auto minmax(0,1fr);gap:18px;align-items:center}
+.gnum span{font-size:14px;color:var(--mute);font-weight:600;display:block}
+.gnum b{display:block;font:600 clamp(52px,7vw,68px)/1 Fredoka,system-ui,sans-serif;color:var(--red)}
+.gnum small{display:block;font-size:14px;color:var(--mute)}
+.bars{display:grid;gap:5px}
+.bar{display:grid;grid-template-columns:5.2em minmax(0,1fr) 2.8em;gap:8px;align-items:center;font-size:13px}
+.bar i{font-style:normal;color:var(--mute)}
+.bar s{display:block;height:12px;border-radius:6px;background:var(--line);overflow:hidden}
+.bar s span{display:block;height:100%;background:var(--red)}
+.bar em{font-style:normal;text-align:right;font-weight:600}
+.verdict{border-radius:12px;padding:12px 14px;font-size:15px;background:var(--panel);margin:0}
+.verdict b{display:block;font:600 19px/1.2 Fredoka,system-ui,sans-serif;margin-bottom:2px}
+.verdict.go{background:color-mix(in srgb,var(--ok) 16%,var(--bg))}.verdict.go b{color:var(--ok)}
 .spin{width:18px;height:18px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--red);display:inline-block;animation:sp 1s linear infinite;vertical-align:-3px;margin-right:8px}
 @keyframes sp{to{transform:rotate(1turn)}}
 @media (prefers-reduced-motion:reduce){.spin{animation:none}}
@@ -95,7 +114,7 @@ dialog form{padding:22px;display:grid;gap:14px}
 dialog h2{font-size:28px}
 #csvbox{width:100%;min-height:140px;font:13px ui-monospace,monospace;display:none;margin-top:10px}
 footer{color:var(--mute);font-size:14px;border-top:1px solid var(--line)}
-@media(max-width:760px){.card{grid-template-columns:minmax(0,1fr)}.drop{grid-template-columns:minmax(0,1fr)}.drop svg{max-height:150px}}
+@media(max-width:760px){.card{grid-template-columns:minmax(0,1fr)}.drop{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
@@ -105,7 +124,7 @@ footer{color:var(--mute);font-size:14px;border-top:1px solid var(--line)}
   <div class="wrap">
     <div>
       <h1>Card price check</h1>
-      <p>Snap a Pokémon card. Claude identifies it, checks TCGplayer, eBay sold listings and PriceCharting, and suggests what to ask in S$.</p>
+      <p>Photograph a Pokémon card front and back. Claude estimates its PSA grade, checks TCGplayer, eBay sold listings and PriceCharting, and tells you what to ask in S$ and whether it’s worth grading.</p>
     </div>
     <button type="button" class="ghost" id="setbtn">Pricing settings</button>
   </div>
@@ -115,34 +134,26 @@ footer{color:var(--mute);font-size:14px;border-top:1px solid var(--line)}
   <section class="band">
     <div class="wrap">
       <div class="drop" id="drop">
-        <svg viewBox="0 0 200 240" aria-hidden="true">
-          <rect x="34" y="22" width="140" height="196" rx="12" fill="#1d1f26" opacity=".18" transform="rotate(6 104 120)"/>
-          <rect x="24" y="14" width="140" height="196" rx="12" fill="#ffcb05"/>
-          <rect x="34" y="24" width="120" height="176" rx="7" fill="#fff6c9"/>
-          <rect x="42" y="44" width="104" height="72" rx="4" fill="#d7261e"/>
-          <circle cx="94" cy="80" r="22" fill="#fff"/><path d="M72 80h44" stroke="#15171c" stroke-width="5"/>
-          <circle cx="94" cy="80" r="8" fill="#fff" stroke="#15171c" stroke-width="5"/>
-          <rect x="42" y="30" width="62" height="8" rx="4" fill="#15171c" opacity=".75"/>
-          <rect x="42" y="128" width="104" height="7" rx="3.5" fill="#15171c" opacity=".35"/>
-          <rect x="42" y="144" width="80" height="7" rx="3.5" fill="#15171c" opacity=".35"/>
-          <rect x="42" y="160" width="92" height="7" rx="3.5" fill="#15171c" opacity=".35"/>
-          <rect x="110" y="184" width="36" height="8" rx="4" fill="#15171c" opacity=".6"/>
-          <g fill="none" stroke="#d7261e" stroke-width="6" stroke-linecap="round">
-            <path d="M8 40V8h32"/><path d="M148 8h32v32"/><path d="M180 200v32h-32"/><path d="M40 232H8v-32"/>
-          </g>
-        </svg>
+        <div class="slots">
+          <div class="slot">
+            <div class="frame" id="fr-f"><div><span>Front</span><small>card number visible</small></div></div>
+            <div class="row sm"><label class="btn yel" for="cam-f">Camera</label><input class="vis" type="file" id="cam-f" accept="image/*" capture="environment"><label class="btn ghost" for="pick-f">Upload</label><input class="vis" type="file" id="pick-f" accept="image/*"></div>
+          </div>
+          <div class="slot">
+            <div class="frame" id="fr-b"><div><span>Back</span><small>for the grade estimate</small></div></div>
+            <div class="row sm"><label class="btn yel" for="cam-b">Camera</label><input class="vis" type="file" id="cam-b" accept="image/*" capture="environment"><label class="btn ghost" for="pick-b">Upload</label><input class="vis" type="file" id="pick-b" accept="image/*"></div>
+          </div>
+        </div>
         <div>
-          <h2>Take a photo of your card</h2>
-          <p>Lay it flat in good light, card number visible. A binder page or a spread of several cards works too: each card gets its own price.</p>
+          <h2>Photograph the front and back</h2>
+          <p>Take the card out of its sleeve, lay it on a plain dark surface and shoot straight down with no glare, filling the frame. Claude identifies the card, estimates its PSA grade from centering, corners, edges and surface, then finds prices.</p>
           <div class="row">
-            <label class="btn yel" for="cam">Take photo</label>
-            <input class="vis" type="file" id="cam" accept="image/*" capture="environment">
-            <label class="btn ghost" for="pick">Upload photo</label>
-            <input class="vis" type="file" id="pick" accept="image/*">
+            <button type="button" class="pri" id="scan" disabled>Grade &amp; price</button>
             <button type="button" class="ghost" id="manual">Type a card in</button>
+            <button type="button" class="ghost" id="reset" hidden>Start over</button>
           </div>
           <div id="status" role="status" aria-live="polite"></div>
-          <div class="prev" id="prev" hidden><img id="previmg" alt="Your photo"><p class="note">Your photo is sent to Claude only to read the card. It is not saved.</p></div>
+          <p class="note">Photos go to Claude only to read and grade the card, and are not saved. Quick pricing of a binder page also works: front photo only.</p>
         </div>
       </div>
     </div>
@@ -172,7 +183,7 @@ footer{color:var(--mute);font-size:14px;border-top:1px solid var(--line)}
   </section>
 </main>
 
-<footer class="band"><div class="wrap">Prices come from a live web search each time and can be incomplete. Always tap the eBay sold link to sanity-check pricey cards. Conditions read from a photo are estimates.</div></footer>
+<footer class="band"><div class="wrap">Prices come from a live web search each time and can be incomplete. Always tap the eBay sold link to sanity-check pricey cards. Conditions and PSA grades read from photos are estimates: photos hide fine scratches and print lines, so treat the grade as a guide before paying to grade.</div></footer>
 
 <dialog id="setdlg">
   <form method="dialog" id="setform">
@@ -186,6 +197,8 @@ footer{color:var(--mute);font-size:14px;border-top:1px solid var(--line)}
       <input type="number" id="s-fx" min="0.5" max="3" step="0.01" inputmode="decimal" placeholder="Live rate"></label>
     <label>Rounding
       <select id="s-round"><option value="1">Clean prices (S$4.50, S$12, S$85)</option><option value="0">Exact to the cent</option></select></label>
+    <label>Grading cost per card in S$ (PSA fee, shipping both ways, agent)
+      <input type="number" id="s-gc" min="0" max="2000" step="1" inputmode="numeric"></label>
     <p class="note">Condition discounts off Near Mint: LP 80%, MP 65%, HP 45%, Damaged 30%. Graded cards use the price for that grade.</p>
     <div class="row"><button class="pri" value="ok">Done</button><button type="button" class="ghost" id="s-reset">Reset to defaults</button></div>
   </form>
@@ -199,7 +212,7 @@ const num = v => (typeof v === 'number' && isFinite(v) && v > 0) ? v : null;
 const safeUrl = u => /^https:\/\//i.test(String(u || '')) ? String(u) : '';
 const COND = [['NM','Near Mint',1],['LP','Lightly Played',.8],['MP','Moderately Played',.65],['HP','Heavily Played',.45],['DMG','Damaged',.3]];
 const VARIANTS = ['Normal','Holofoil','Reverse Holofoil','1st Edition Holofoil','1st Edition','Shadowless','Unlimited','Full Art','Secret Rare','Promo','Other'];
-const DEF = {pct:90, w:50, fx:'', round:1};
+const DEF = {pct:90, w:50, fx:'', round:1, gc:50};
 const FX_FALLBACK = 1.30;
 const use = n => (self.claude && self.claude.use) ? Promise.resolve(self.claude.use(n)).catch(() => null) : Promise.resolve(null);
 
@@ -215,8 +228,12 @@ try { hist = JSON.parse(localStorage.getItem('cpc.hist') || '[]'); } catch {}
 const EXAMPLE = {id:'ex', example:true, conf:'high', note:'Unlimited print, light edge wear on the back.',
   f:{name:'Pikachu', set:'Base Set', number:'58/102', variant:'Unlimited', language:'English', year:'1999', condition:'LP', graded:''},
   status:'priced', mine:'',
+  grade:{estimate:7, low:6, high:8, chances:{'10':0,'9':5,'8':30,'7':45,'6':20},
+    centering:{score:8, note:'Front about 60/40 left to right; back about 65/35.'}, corners:{score:7, note:'Light whitening on two back corners.'},
+    edges:{score:7, note:'Small nicks along the back right edge.'}, surface:{score:8, note:'No scratches visible; glare hides part of the art.'},
+    limits:'Photos can hide fine scratches and print lines, so the real grade may be a step lower.'},
   price:{tcgplayer:{market:3.10, low:2.25}, ebaySold:{median:3.50, low:2.20, high:5.00, count:42, period:'last 30 days'}, ebayActive:{lowest:2.99},
-    pricecharting:{ungraded:3.40, psa9:38, psa10:180}, fxUsdSgd:1.30, trend:'flat', trendNote:'Steady over the last 3 months.', notes:'', sources:[]}};
+    pricecharting:{ungraded:3.40, psa7:14, psa8:20, psa9:38, psa10:180}, fxUsdSgd:1.30, trend:'flat', trendNote:'Steady over the last 3 months.', notes:'', sources:[]}};
 
 /* ---------- pricing maths ---------- */
 function nice(x){
@@ -278,24 +295,39 @@ function links(c){
 }
 
 /* ---------- Claude ---------- */
-const ID_PROMPT = `You are an expert Pokémon TCG grader and identifier. Identify every Pokémon trading card visible in this photo.
+const ID_PROMPT = `You are an expert Pokémon TCG identifier and a strict, experienced PSA grader.
+Identify every Pokémon trading card visible in the first photo.
 For each card read the printed name, the collector number exactly as printed (e.g. "4/102", "SV107/SV122", "SWSH050"), and work out the set from the set symbol, number format, copyright years and card design.
 Vintage clues: a black "Edition 1" stamp left of the art box means 1st Edition; Base Set cards with no drop shadow on the right edge of the art box are Shadowless; WotC-era holo cards have a foil art box; reverse holos have foil outside the art box.
-Estimate condition from what is visible (whitening on edges and corners, scratches, creases, centering) as NM, LP, MP, HP or DMG. If the card is in a graded slab, give the company and grade.
+If the card is already in a graded slab, give the company and grade in "graded" and set "grade" to null.
+Otherwise estimate the PSA grade the way PSA graders do, judging four things:
+- Centering: compare opposite border widths and give ratios (left/right, top/bottom) for the front, and the back if shown. PSA 10 needs about 55/45 or better on the front and 75/25 on the back; PSA 9 about 60/40 front, 90/10 back; PSA 8 about 65/35; PSA 7 about 70/30; PSA 6 about 80/20.
+- Corners: sharp vs. any whitening, fraying or rounding. Any visible whitening usually rules out a 10; several worn corners point to 7 or lower.
+- Edges: whitening, nicks or chipping along the borders, which shows most on the blue back.
+- Surface: scratches (especially on holo foil), print lines, dents, indentations, stains, creases. Any crease caps the grade at about 5.
+The final grade is held down by the weakest area. Photos hide fine scratches, print lines and soft corners, so be conservative: when unsure, lean lower, and mention what the photo cannot show.
+Also give the raw condition as NM, LP, MP, HP or DMG.
 Reply with JSON only, no prose, in this exact shape:
-{"cards":[{"name":"","set":"","number":"","year":"","language":"English","variant":"one of: ${VARIANTS.join(', ')}","condition":"NM|LP|MP|HP|DMG","graded":"e.g. PSA 9, or empty string","confidence":"high|medium|low","note":"one short line: what you are unsure of, or visible wear"}],"photoIssue":"empty string, or a short tip if the photo is too blurry, dark or cropped to read"}
+{"cards":[{"name":"","set":"","number":"","year":"","language":"English","variant":"one of: ${VARIANTS.join(', ')}","condition":"NM|LP|MP|HP|DMG","graded":"e.g. PSA 9, or empty string","confidence":"high|medium|low","note":"one short line: what you are unsure of about the identification",
+"grade":{"estimate":8,"low":7,"high":9,"chances":{"10":0,"9":0,"8":0,"7":0,"6":0},"centering":{"score":8,"note":"front L/R and T/B ratios, back ratio"},"corners":{"score":8,"note":""},"edges":{"score":8,"note":""},"surface":{"score":8,"note":""},"limits":"one short line on what the photos cannot show"}}],
+"photoIssue":"empty string, or a short tip if the photos are too blurry, dark, angled, glary or cropped to grade well"}
+"chances" are your percentage chances of each PSA grade and must add up to 100; "6" means 6 or lower. Scores are out of 10.
 If there is no Pokémon card in the photo return {"cards":[],"photoIssue":"No Pokémon card found in this photo."}`;
+const BACK_NOTE = `
+Two photos are attached. Photo 1 is the FRONT. Photo 2 is the BACK of the same card: use it for back centering and for corner and edge wear, which shows most on the back. Return exactly one card.`;
+const FRONT_NOTE = `
+Only the front was photographed. Grade from the front alone, widen the low-high range, and say in "limits" that the back was not checked.`;
 
 function pricePrompt(c){
   const f = c.f, graded = (f.graded || '').trim();
   return `Find current market prices for this Pokémon card. Search the web now; do not answer from memory.
 Card: ${f.name} | Set: ${f.set || 'unknown'} | Number: ${f.number || 'unknown'} | Variant: ${f.variant || 'unknown'} | Language: ${f.language || 'English'} | Year: ${f.year || 'unknown'}
 ${graded ? `This copy is graded ${graded}. Price THAT grade.` : 'Price a raw (ungraded) Near Mint copy.'}
-Look up: the TCGplayer market price for this exact variant; recent eBay SOLD / completed listings (not asking prices) from about the last 30-90 days, via eBay, 130point, PriceCharting or similar; the lowest current eBay listing; PriceCharting ungraded, PSA 9 and PSA 10 prices; and today's USD to SGD exchange rate.
+Look up: the TCGplayer market price for this exact variant; recent eBay SOLD / completed listings (not asking prices) from about the last 30-90 days, via eBay, 130point, PriceCharting or similar; the lowest current eBay listing; PriceCharting ungraded, PSA 7, PSA 8, PSA 9 and PSA 10 prices (or the same grades from eBay sold slabs); and today's USD to SGD exchange rate.
 Only count this exact card and variant. Exclude lots, bundles, proxies, damaged copies${graded ? ', and other grades' : ', and graded slabs'}.
 All prices in US dollars as numbers. Use null for anything you could not find. Never invent a number.
 Reply with JSON only, no prose, in this exact shape:
-{"tcgplayer":{"market":null,"low":null,"mid":null,"url":""},"ebaySold":{"median":null,"low":null,"high":null,"count":null,"period":"","url":""},"ebayActive":{"lowest":null,"url":""},"pricecharting":{"ungraded":null,"psa9":null,"psa10":null,"url":""},"graded":{"price":null,"notes":""},"fxUsdSgd":null,"trend":"up|flat|down|unknown","trendNote":"","notes":"one or two short lines a seller should know (e.g. variant confusion, demand)","sources":[{"title":"","url":""}]}`;
+{"tcgplayer":{"market":null,"low":null,"mid":null,"url":""},"ebaySold":{"median":null,"low":null,"high":null,"count":null,"period":"","url":""},"ebayActive":{"lowest":null,"url":""},"pricecharting":{"ungraded":null,"psa7":null,"psa8":null,"psa9":null,"psa10":null,"url":""},"graded":{"price":null,"notes":""},"fxUsdSgd":null,"trend":"up|flat|down|unknown","trendNote":"","notes":"one or two short lines a seller should know (e.g. variant confusion, demand)","sources":[{"title":"","url":""}]}`;
 }
 
 function errText(e){
@@ -308,7 +340,7 @@ function errText(e){
 /* ---------- photo ---------- */
 async function shrink(file){
   const bmp = await createImageBitmap(file);
-  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const k = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
   const cv = document.createElement('canvas');
   cv.width = Math.round(bmp.width*k); cv.height = Math.round(bmp.height*k);
   cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
@@ -316,32 +348,71 @@ async function shrink(file){
 }
 function status(html, err){ const s = $('#status'); s.innerHTML = html; s.className = err ? 'err' : ''; }
 
-async function handleFile(file){
+const shots = {f:null, b:null};
+const pics = new Map();
+let FR = {};
+function shotStatus(){
+  $('#scan').disabled = !shots.f || busy; $('#reset').hidden = !(shots.f || shots.b);
+  if (shots.f && shots.b) status('Both sides ready. Tap Grade &amp; price.');
+  else if (shots.f) status('Add the back for a better grade estimate, or tap Grade &amp; price now.');
+  else if (shots.b) status('Now add the front.');
+  else status('');
+}
+async function setShot(side, file){
   if (!file || busy) return;
+  try {
+    const blob = await shrink(file);
+    shots[side] = blob;
+    const img = new Image(); img.alt = side === 'f' ? 'Front of your card' : 'Back of your card'; img.src = URL.createObjectURL(blob);
+    $('#fr-' + side).replaceChildren(img);
+  } catch { status('Couldn’t open that photo. Try another one.', true); return; }
+  shotStatus();
+}
+function resetShots(){
+  shots.f = shots.b = null;
+  for (const k of ['f','b']) $('#fr-' + k).innerHTML = FR[k];
+  shotStatus();
+}
+function cleanGrade(g){
+  if (!g || typeof g !== 'object' || !isFinite(+g.estimate)) return null;
+  const cl = v => Math.min(10, Math.max(1, Math.round(+v || 0)));
+  const est = cl(g.estimate);
+  const ch = {}; let sum = 0;
+  for (const k of ['10','9','8','7','6']){ ch[k] = Math.max(0, +(g.chances && g.chances[k]) || 0); sum += ch[k]; }
+  if (sum > 0) for (const k in ch) ch[k] = Math.round(ch[k] * 100 / sum);
+  else ch[String(Math.max(6, est))] = 100;
+  const sub = o => (o && typeof o === 'object') ? {score: isFinite(+o.score) && +o.score > 0 ? cl(o.score) : null, note: String(o.note || '')} : null;
+  return {estimate: est, low: cl(g.low || est), high: cl(g.high || est), chances: ch,
+    centering: sub(g.centering), corners: sub(g.corners), edges: sub(g.edges), surface: sub(g.surface), limits: String(g.limits || '')};
+}
+async function scan(){
+  if (!shots.f || busy) return;
   if (!sample){ status('Connecting to Claude… try again in a moment, or type the card in.', true); return; }
   if (!limits.images){ status('This view can’t send photos to Claude. Use “Type a card in” instead.', true); return; }
-  busy = true;
+  busy = true; $('#scan').disabled = true;
+  const imgs = shots.b ? [shots.f, shots.b] : [shots.f];
+  const urls = ['f','b'].map(k => shots[k] && $('#fr-' + k + ' img')?.src).filter(Boolean);
   try {
-    status('<span class="spin"></span>Preparing photo…');
-    const blob = await shrink(file);
-    $('#previmg').src = URL.createObjectURL(blob); $('#prev').hidden = false;
-    status('<span class="spin"></span>Claude is reading your card…');
-    const out = await sample.json(ID_PROMPT, {images:[blob]});
+    status('<span class="spin"></span>Claude is identifying and grading your card… about 20–40 seconds.');
+    const out = await sample.json(ID_PROMPT + (shots.b ? BACK_NOTE : FRONT_NOTE), {images: imgs});
     const found = (out && Array.isArray(out.cards)) ? out.cards : [];
     if (!found.length){ status(esc((out && out.photoIssue) || 'No card found. Try a closer, brighter photo.'), true); return; }
     cards = cards.filter(c => !c.example);
     for (const k of found.slice().reverse()){
-      cards.unshift({id: Math.random().toString(36).slice(2,9), conf: ['high','medium','low'].includes(k.confidence) ? k.confidence : 'medium',
-        note: String(k.note || ''), status:'ready', mine:'', price:null,
+      const id = Math.random().toString(36).slice(2,9);
+      if (found.length === 1) pics.set(id, urls);
+      cards.unshift({id, conf: ['high','medium','low'].includes(k.confidence) ? k.confidence : 'medium',
+        note: String(k.note || ''), status:'ready', mine:'', price:null, grade: cleanGrade(k.grade),
         f:{name:String(k.name||''), set:String(k.set||''), number:String(k.number||''), year:String(k.year||''), language:String(k.language||'English'),
            variant:VARIANTS.includes(k.variant) ? k.variant : (k.variant ? 'Other' : 'Normal'), condition: COND.some(x=>x[0]===k.condition) ? k.condition : 'NM', graded:String(k.graded||'')}});
     }
-    const tip = out.photoIssue ? ' ' + esc(out.photoIssue) : '';
-    status(`Found ${found.length} card${found.length>1?'s':''}. Check the details, then price ${found.length>1?'them':'it'}.${tip}`);
+    busy = false; resetShots();
+    const tip = out.photoIssue ? ' Photo tip: ' + esc(out.photoIssue) : '';
+    status(`Found ${found.length} card${found.length>1?'s':''}.${found.length>1 ? ' Check the details, then price them.' : ' Finding prices now.'}${tip}`);
     render();
     if (found.length === 1) priceCard(cards[0].id);
   } catch (e) { status(esc(errText(e)), true); }
-  finally { busy = false; }
+  finally { busy = false; $('#scan').disabled = !shots.f; }
 }
 
 async function priceCard(id){
@@ -369,6 +440,7 @@ function leftHtml(c){
   const confTxt = {high:'Confident match', medium:'Check the details', low:'Unsure — please check'}[c.conf] || 'Typed in';
   const variants = VARIANTS.includes(c.f.variant) ? VARIANTS : [c.f.variant, ...VARIANTS];
   return `<div class="hd">${c.example ? '<span class="tag ex">Example card, sample numbers</span>' : `<span class="tag ${esc(c.conf)}">${confTxt}</span><button type="button" class="ghost x" data-act="del" data-id="${c.id}">Remove</button>`}</div>
+    ${pics.has(c.id) ? `<div class="thumbs">${pics.get(c.id).map((u, i) => `<img src="${esc(u)}" alt="${i ? 'Back' : 'Front'} photo">`).join('')}</div>` : ''}
     ${field(c,'name','Card name')}
     <div class="g2">${field(c,'set','Set')}${field(c,'number','Number','placeholder="e.g. 4/102"')}</div>
     <div class="g2">${sel(c,'variant','Variant',variants.map(v=>[v,v]))}${field(c,'language','Language')}</div>
@@ -376,7 +448,46 @@ function leftHtml(c){
     ${c.note ? `<p class="note">${esc(c.note)}</p>` : ''}
     ${c.example ? '' : `<button type="button" class="pri" data-act="price" data-id="${c.id}" ${c.status==='pricing'?'disabled':''}>${c.status==='priced'||c.status==='error'?'Price again':'Find prices'}</button>`}`;
 }
+function gradeValue(c){
+  const g = c.grade, p = c.price, r = calc(c);
+  if (!g || !p || !r || r.graded) return null;
+  const pc = p.pricecharting || {}, raw = r.base;
+  const v10 = num(pc.psa10), v9 = num(pc.psa9);
+  if (!v10 || !v9) return null;
+  const val = {'10':v10, '9':v9, '8':num(pc.psa8) ?? (raw + v9)/2, '7':num(pc.psa7) ?? raw, '6':raw*.8};
+  let ev = 0; for (const k in val) ev += (g.chances[k] || 0)/100 * val[k];
+  const sell = x => x * r.fx * r.pct / 100;
+  const evS = sell(ev) - (+S.gc || 0);
+  const rawS = c.mine && +c.mine > 0 ? +c.mine : r.fair;
+  const atEst = val[String(Math.max(6, Math.min(10, g.estimate)))];
+  return {evS, rawS, diff: evS - rawS, atEstS: sell(atEst)};
+}
+function verdictHtml(c){
+  const v = gradeValue(c);
+  if (!v){
+    if (c.grade && c.price && !(c.f.graded||'').trim()) return `<p class="verdict"><b>Grade or sell raw?</b>Not enough graded sales were found to tell. Check the PriceCharting link below.</p>`;
+    return '';
+  }
+  const go = v.diff > Math.max(15, v.rawS * .2), mid = !go && v.diff > 0;
+  const head = go ? 'Worth grading' : mid ? 'Borderline: grade only if the surface is clean' : 'Sell it raw';
+  return `<p class="verdict ${go ? 'go' : ''}"><b>${head}</b>Graded, you can expect about ${money(nice(Math.max(0, v.evS)))} after ${money(+S.gc || 0)} grading costs, weighing the chances above, against ${money(v.rawS)} selling raw. A PSA ${esc(c.grade.estimate)} alone sells for about ${money(nice(v.atEstS))}.</p>`;
+}
+function gradeHtml(c){
+  const g = c.grade; if (!g || (c.f.graded||'').trim()) return '';
+  const keys = ['10','9','8','7','6'];
+  const bars = keys.map(k => `<div class="bar"><i>${k === '6' ? '6 or less' : 'PSA ' + k}</i><s><span style="width:${g.chances[k] || 0}%"></span></s><em>${g.chances[k] || 0}%</em></div>`).join('');
+  const subs = [['Centering', g.centering], ['Corners', g.corners], ['Edges', g.edges], ['Surface', g.surface]].filter(x => x[1]);
+  return `<div class="grade">
+    <div class="gtop"><div class="gnum"><span>Estimated PSA</span><b>${esc(g.estimate)}</b><small>${g.low === g.high ? 'from photos' : `likely ${esc(g.low)}–${esc(g.high)}`}</small></div><div class="bars">${bars}</div></div>
+    ${subs.length ? `<table><tbody>${subs.map(([n, x]) => `<tr><td>${n}</td><td class="n">${x.score ? esc(x.score) + '/10' : '–'}</td><td>${esc(x.note)}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${g.limits ? `<p class="note">${esc(g.limits)}</p>` : ''}
+    ${verdictHtml(c)}
+  </div>`;
+}
 function rightHtml(c){
+  return gradeHtml(c) + priceHtml(c);
+}
+function priceHtml(c){
   if (c.status === 'ready') return `<div class="wait">Check the details on the left, then tap Find prices.</div>`;
   if (c.status === 'pricing') return `<div class="wait"><span class="spin"></span>Searching TCGplayer, eBay sold listings and PriceCharting… this takes 20–60 seconds.</div>`;
   if (c.status === 'error') return `<p class="hint">${esc(c.err)}</p><div class="links">${links(c).map(l=>`<a href="${esc(l[1])}" target="_blank" rel="noopener">${l[0]}</a>`).join('')}</div>`;
@@ -387,13 +498,11 @@ function rightHtml(c){
     ['TCGplayer market', usd(tp.market), num(tp.low) ? `low ${usd(tp.low)}` : '', tp.url],
     ['eBay sold median', usd(es.median), [num(es.count) ? `${es.count} sales` : '', es.period || '', num(es.low)&&num(es.high) ? `${usd(es.low)}–${usd(es.high)}` : ''].filter(Boolean).join(' · '), es.url],
     ['eBay lowest listing', usd(ea.lowest), 'asking price', ea.url],
-    ['PriceCharting ungraded', usd(pc.ungraded), [num(pc.psa9)?`PSA 9 ${usd(pc.psa9)}`:'', num(pc.psa10)?`PSA 10 ${usd(pc.psa10)}`:''].filter(Boolean).join(' · '), pc.url]
+    ['PriceCharting ungraded', usd(pc.ungraded), [num(pc.psa8)?`PSA 8 ${usd(pc.psa8)}`:'', num(pc.psa9)?`PSA 9 ${usd(pc.psa9)}`:'', num(pc.psa10)?`PSA 10 ${usd(pc.psa10)}`:''].filter(Boolean).join(' · '), pc.url]
   ];
   if ((c.f.graded||'').trim()) rows.unshift([`${c.f.graded} price`, usd(p.graded && p.graded.price), (p.graded && p.graded.notes) || '', '']);
   const trend = {up:'Rising', down:'Falling', flat:'Steady'}[p.trend];
   const nm = r && !r.graded ? r.base * r.fx : null;
-  const gradeHint = r && !r.graded && r.cond === 'NM' && num(pc.psa10) && pc.psa10 > Math.max(60, (r.base * 3) + 25)
-    ? `<p class="hint">Grading could pay off: PSA 10 copies sell for about ${usd(pc.psa10)} against ${usd(r.base)} raw. Worth a closer look at centering and surface before you sell it raw.</p>` : '';
   const bulk = r && r.fair < 1 ? `<p class="hint">Under S$1: this is a bulk-bin card. Sell it in a lot or bundle instead of on its own.</p>` : '';
   const srcs = Array.isArray(p.sources) ? p.sources.filter(s => safeUrl(s && s.url)).slice(0, 10) : [];
   return `${stale ? `<p class="hint">You changed the card details. Tap Price again to search for the new card.</p>` : ''}
@@ -401,7 +510,7 @@ function rightHtml(c){
     <div class="tiers"><div>Quick sale<b>${money(r.quick)}</b></div><div class="on">Suggested<b>${money(r.fair)}</b></div><div>Patient<b>${money(r.top)}</b></div></div>
     <p class="how">${usd(r.base)}${r.graded?'':' NM'} × ${r.graded || r.cond==='NM' ? '' : `${esc(r.cond)} ${r.cm} × `}${r.fx.toFixed(2)} ${esc(r.fxSrc)} × ${r.pct}% = ${money(Math.round(r.raw*r.pct)/100)}, rounded.${nm && r.cond!=='NM' ? ` A Near Mint copy would be about ${money(nice(nm*r.pct/100))}.` : ''}</p>`
       : `<p class="hint">No reliable price was found for this card. Use the links below to check by hand.</p>`}
-    ${gradeHint}${bulk}
+    ${bulk}
     <table><thead><tr><th>Source</th><th class="n">Price</th><th>Detail</th></tr></thead><tbody>
       ${rows.map(x=>`<tr><td>${safeUrl(x[3]) ? `<a href="${esc(x[3])}" target="_blank" rel="noopener" style="color:var(--blue)">${esc(x[0])}</a>` : esc(x[0])}</td><td class="n">${x[1]}</td><td>${esc(x[2])}</td></tr>`).join('')}
       ${trend ? `<tr><td>Trend</td><td class="n">${trend}</td><td>${esc(p.trendNote || '')}</td></tr>` : ''}
@@ -483,7 +592,7 @@ function csv(){
 }
 
 /* ---------- settings ---------- */
-function fillSettings(){ $('#s-pct').value = S.pct; $('#s-w').value = S.w; $('#s-fx').value = S.fx; $('#s-round').value = String(+S.round ? 1 : 0); }
+function fillSettings(){ $('#s-pct').value = S.pct; $('#s-w').value = S.w; $('#s-fx').value = S.fx; $('#s-round').value = String(+S.round ? 1 : 0); $('#s-gc').value = S.gc; }
 let setTimer = 0;
 function saveSettings(){
   try { localStorage.setItem('cpc.settings', JSON.stringify(S)); } catch {}
@@ -497,17 +606,24 @@ function readSettings(){
   if (w >= 0 && w <= 100) S.w = w;
   S.fx = fx && +fx > 0 ? +fx : '';
   S.round = +$('#s-round').value;
+  const gc = $('#s-gc').value.trim(); if (gc !== '' && +gc >= 0) S.gc = +gc;
   saveSettings();
 }
 
 /* ---------- events ---------- */
-$('#cam').addEventListener('change', e => { handleFile(e.target.files[0]); e.target.value = ''; });
-$('#pick').addEventListener('change', e => { handleFile(e.target.files[0]); e.target.value = ''; });
+for (const side of ['f','b']) for (const k of ['cam','pick']) $(`#${k}-${side}`).addEventListener('change', e => { setShot(side, e.target.files[0]); e.target.value = ''; });
+async function takeFiles(list){
+  const fs = [...list].filter(f => f.type.startsWith('image/')).slice(0, 2);
+  if (fs.length === 2){ await setShot('f', fs[0]); await setShot('b', fs[1]); }
+  else if (fs.length === 1) await setShot(shots.f && !shots.b ? 'b' : 'f', fs[0]);
+}
 const drop = $('#drop');
 drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
 drop.addEventListener('dragleave', () => drop.classList.remove('over'));
-drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); const f = [...e.dataTransfer.files].find(f => f.type.startsWith('image/')); if (f) handleFile(f); });
-document.addEventListener('paste', e => { const f = [...(e.clipboardData?.files || [])].find(f => f.type.startsWith('image/')); if (f) handleFile(f); });
+drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); takeFiles(e.dataTransfer.files); });
+document.addEventListener('paste', e => { if (e.clipboardData?.files?.length) takeFiles(e.clipboardData.files); });
+$('#scan').addEventListener('click', scan);
+$('#reset').addEventListener('click', resetShots);
 $('#manual').addEventListener('click', () => {
   cards = cards.filter(c => !c.example);
   const c = {id: Math.random().toString(36).slice(2,9), conf:'typed', note:'', status:'ready', mine:'', price:null,
@@ -519,7 +635,7 @@ $('#all').addEventListener('click', async e => {
   for (const c of cards.filter(c => !c.example && c.status !== 'priced')){ await priceCard(c.id); if (c.status === 'error' && /busy|limit/.test(c.err)) break; }
   b.disabled = false;
 });
-$('#clearc').addEventListener('click', () => { cards = []; $('#prev').hidden = true; status(''); render(); });
+$('#clearc').addEventListener('click', () => { cards = []; pics.clear(); render(); });
 $('#cards').addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const id = b.dataset.id;
@@ -549,6 +665,7 @@ addEventListener('claude:export', e => e.detail.setRows('#hist', hist.map(h => (
 
 /* ---------- boot ---------- */
 function start(d){
+  FR = {f: $('#fr-f').innerHTML, b: $('#fr-b').innerHTML};
   if (d && Array.isArray(d.cards)) cards = d.cards.map(c => c.status === 'pricing' ? {...c, status: c.price ? 'priced' : 'ready'} : c);
   render(); renderHist(); fillSettings();
 }
