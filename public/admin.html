@@ -299,10 +299,13 @@
 
       <div class="panel">
         <div class="panel-head">
-          <div><h2>1. Cards</h2><div class="small muted">One photo per card, in the order they'll be posted. Type each card as <b>name, number, set</b>, with Holo or Reverse Holo at the end if it is one, e.g. <i>Togetic 16 Neo Genesis Holo</i>.</div></div>
-          <div class="actions"><label class="btn primary" id="bsAddLabel"><input type="file" id="bsAdd" accept="image/*" multiple hidden>Add Photos</label></div>
+          <div><h2>1. Cards</h2><div class="small muted">Cards post in this order. <b>Add Photos</b>: one photo per card (bulk). <b>Add Front + Back</b>: pick each hit's front then its back, and each pair posts together as one album. Type each card as <b>name, number, set</b>, with Holo or Reverse Holo at the end if it is one, e.g. <i>Togetic 16 Neo Genesis Holo</i>.</div></div>
+          <div class="actions">
+            <label class="btn" id="bsAddPairLabel"><input type="file" id="bsAddPair" accept="image/*" multiple hidden>Add Front + Back</label>
+            <label class="btn primary" id="bsAddLabel"><input type="file" id="bsAdd" accept="image/*" multiple hidden>Add Photos</label>
+          </div>
         </div>
-        <div class="panel-body"><div id="bsSummary" class="bs-summary"></div><div id="bsCards" class="bs-cards"></div></div>
+        <div class="panel-body"><div id="bsSummary" class="bs-summary"></div><div id="bsCards" class="bs-cards"></div><input type="file" id="bsBackFile" accept="image/*" hidden></div>
       </div>
 
       <div class="panel" style="margin-top:20px">

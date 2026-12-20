@@ -737,7 +737,7 @@ tr.hold-filter-row>td{padding:10px 16px;background:var(--subtle)}
 .bs-progress{height:6px;margin-top:8px;border-radius:99px;background:rgba(0,0,0,.08);overflow:hidden}
 .bs-progress span{display:block;height:100%;background:#2f9e5b;transition:width .4s}
 .bs-cards{display:grid;gap:10px}
-.bs-card{display:grid;grid-template-columns:28px 72px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px;border:1px solid var(--border, #e5e5e5);border-radius:12px;background:var(--surface, #fff)}
+.bs-card{display:grid;grid-template-columns:28px 148px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px;border:1px solid var(--border, #e5e5e5);border-radius:12px;background:var(--surface, #fff)}
 .bs-card.posted{opacity:.6}
 .bs-n{font-weight:700;color:var(--text-3, #888);text-align:center}
 .bs-card img{width:72px;height:96px;object-fit:cover;border-radius:8px;background:#f3f3f3}
@@ -768,10 +768,19 @@ tr.hold-filter-row>td{padding:10px 16px;background:var(--subtle)}
 .bs-actions{display:flex;justify-content:flex-end;gap:10px;margin:20px 0 40px}
 .btn.danger{color:#b42318;border-color:#f1c4c0}
 label.btn.disabled{opacity:.5;pointer-events:none}
+.bs-photos{display:grid;gap:4px;justify-items:start;align-content:start}
+.bs-photos.two{grid-template-columns:72px 72px}
+.bs-photo-btns{grid-column:1/-1;display:flex;gap:10px;justify-content:center;font-size:12px}
+.bs-photo-btns .link,.bs-addback{background:none;border:0;padding:0;color:var(--brand, #6b4ee6);font:inherit;font-weight:650;cursor:pointer}
+.bs-addback{width:72px;padding:3px 0;border:1px dashed #cbbff5;border-radius:6px;font-size:12px}
+.bs-addback:hover{background:#f4f0ff}
+.bs-card.pair{border-left:4px solid var(--brand, #6b4ee6);padding-left:7px}
 @media (max-width:640px){
-  .bs-card{grid-template-columns:56px minmax(0,1fr);grid-template-areas:"img fields" "btns btns"}
+  .bs-card{grid-template-columns:auto minmax(0,1fr);grid-template-areas:"img fields" "btns btns"}
   .bs-n{display:none}
-  .bs-card img{grid-area:img;width:56px;height:76px}
+  .bs-photos{grid-area:img}
+  .bs-card img{width:56px;height:76px}
+  .bs-photos.two{grid-template-columns:56px 56px}
   .bs-fields{grid-area:fields}
   .bs-btns{grid-area:btns;justify-content:flex-start}
   .bs-actions{flex-wrap:wrap}

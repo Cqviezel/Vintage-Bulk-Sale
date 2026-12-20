@@ -912,8 +912,14 @@ router.get('/bot-sale', async (req, res) => {
 });
 router.post('/bot-sale/new', (req, res) => res.json(claimPoster.newSale()));
 router.patch('/bot-sale', (req, res) => sendResult(res, claimPoster.updateSale(req.body || {})));
-router.post('/bot-sale/cards', (req, res) => sendResult(res, claimPoster.addCard((req.body || {}).photo)));
-router.patch('/bot-sale/cards/:id', (req, res) => sendResult(res, claimPoster.updateCard(req.params.id, req.body || {})));
+router.post('/bot-sale/cards', (req, res) => sendResult(res, claimPoster.addCard((req.body || {}).photo, (req.body || {}).back || '')));
+router.patch('/bot-sale/cards/:id', (req, res) => {
+  const body = req.body || {};
+  if (body.back !== undefined) return sendResult(res, claimPoster.setBackPhoto(req.params.id, body.back));
+  sendResult(res, claimPoster.updateCard(req.params.id, body));
+});
+router.post('/bot-sale/cards/:id/swap', (req, res) => sendResult(res, claimPoster.swapPhotos(req.params.id)));
+router.post('/bot-sale/cards/:id/merge-up', (req, res) => sendResult(res, claimPoster.mergeIntoAbove(req.params.id)));
 router.delete('/bot-sale/cards/:id', (req, res) => sendResult(res, claimPoster.removeCard(req.params.id)));
 router.post('/bot-sale/cards/:id/move', (req, res) => sendResult(res, claimPoster.moveCard(req.params.id, Number((req.body || {}).dir))));
 router.post('/bot-sale/cards/:id/test', async (req, res) => sendResult(res, await claimPoster.testCard(req.params.id)));
