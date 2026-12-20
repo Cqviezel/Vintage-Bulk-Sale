@@ -4394,15 +4394,34 @@ function renderBotSale() {
   // Cards
   $('#bsAddLabel').classList.toggle('disabled', running);
   $('#bsAdd').disabled = running;
+  $('#bsAddPairLabel').classList.toggle('disabled', running);
+  $('#bsAddPair').disabled = running;
   $('#bsCards').innerHTML = cards.length
     ? cards
         .map((c, i) => {
           const posted = c.status === 'posted';
           const sug = bsSuggest.get(c.id);
           const miss = bsMissingText(c);
-          return `<div class="bs-card${posted ? ' posted' : ''}${miss ? ' incomplete' : ''}" data-card="${c.id}">
+          const above = cards[i - 1];
+          // "Back of the card above": for a hit's back photo added as a card of its own
+          // (offered until the card is named, so a long bulk sale isn't full of these buttons).
+          const canMerge = !posted && !running && !c.backPhoto && !String(c.title || '').trim() && above && above.status === 'queued' && !above.backPhoto;
+          const photos = c.backPhoto
+            ? `<div class="bs-photos two">
+                <img src="${esc(c.photo)}" alt="Front" loading="lazy">
+                <img src="${esc(c.backPhoto)}" alt="Back" loading="lazy">
+                ${posted || running ? '' : `<div class="bs-photo-btns">
+                  <button type="button" class="link" data-swap title="Swap front and back">⇄ Swap</button>
+                  <button type="button" class="link" data-unback title="Remove the back photo">✕ Back</button>
+                </div>`}
+              </div>`
+            : `<div class="bs-photos">
+                <img src="${esc(c.photo)}" alt="" loading="lazy">
+                ${posted || running ? '' : '<button type="button" class="bs-addback" data-addback title="Add a photo of the back (posts the card as a 2-photo album)">+ Back</button>'}
+              </div>`;
+          return `<div class="bs-card${posted ? ' posted' : ''}${miss ? ' incomplete' : ''}${c.backPhoto ? ' pair' : ''}" data-card="${c.id}">
             <span class="bs-n">${i + 1}</span>
-            <img src="${esc(c.photo)}" alt="" loading="lazy">
+            ${photos}
             <div class="bs-fields">
               <input class="bs-title" value="${esc(c.title)}" placeholder="Card name, number, set" aria-label="Card ${i + 1} name"${posted ? ' disabled' : ''}>
               <div class="bs-price"><span>$</span><input type="number" min="0" step="0.5" class="bs-pr" value="${c.price > 0 ? esc(c.price) : ''}" placeholder="Price" aria-label="Card ${i + 1} price"${posted ? ' disabled' : ''}></div>
@@ -4414,6 +4433,7 @@ function renderBotSale() {
                 ? '<span class="status order-completed">Posted</span>'
                 : `<button type="button" class="btn" data-move="-1" title="Move up" aria-label="Move up"${i === 0 ? ' disabled' : ''}>↑</button>
                    <button type="button" class="btn" data-move="1" title="Move down" aria-label="Move down">↓</button>
+                   ${canMerge ? `<button type="button" class="btn" data-merge title="This photo is the back of card ${i}: attach it there">Back of ${i}</button>` : ''}
                    <button type="button" class="btn" data-test title="Send this card to your admin chat to see how it looks">Test</button>
                    <button type="button" class="btn" data-remove title="Remove" aria-label="Remove">✕</button>`
             }</div>
@@ -4472,6 +4492,7 @@ function bsSummary(cards) {
     `<span><b>${money(total)}</b> total</span>`,
     ...['Holo', 'Reverse Holo', '1st Edition'].filter((v) => count(v)).map((v) => `<span>${count(v)} ${v}</span>`),
     `<span>${n - count('Holo') - count('Reverse Holo') - count('1st Edition')} Normal</span>`,
+    ...(cards.some((c) => c.backPhoto) ? [`<span>${cards.filter((c) => c.backPhoto).length} with front + back</span>`] : []),
     need
       ? `<span class="bs-bad">${need} need${need === 1 ? 's' : ''} details</span>`
       : '<span class="bs-good">All cards ready</span>',
@@ -4492,6 +4513,21 @@ async function bsCall(url, opts) {
   }
 }
 
+/** Uploads one photo; resolves to its /uploads/ URL. */
+async function bsUpload(f) {
+  const fd = new FormData();
+  fd.append('image', f);
+  const res = await fetch('/api/admin/upload', { method: 'POST', body: fd, credentials: 'same-origin' });
+  const up = await res.json();
+  if (!res.ok) throw new Error(up.error || 'Upload failed');
+  return up.url;
+}
+
+const bsFocusFirstEmpty = () => {
+  const first = $('#bsCards .bs-card:not(.posted) .bs-title[value=""]');
+  if (first) first.focus();
+};
+
 $('#bsAdd').addEventListener('change', async (e) => {
   const files = [...e.target.files];
   e.target.value = '';
@@ -4499,18 +4535,53 @@ $('#bsAdd').addEventListener('change', async (e) => {
   toast(`Uploading ${files.length} photo${files.length === 1 ? '' : 's'}…`);
   for (const f of files) {
     try {
-      const fd = new FormData();
-      fd.append('image', f);
-      const res = await fetch('/api/admin/upload', { method: 'POST', body: fd, credentials: 'same-origin' });
-      const up = await res.json();
-      if (!res.ok) throw new Error(up.error || 'Upload failed');
-      await bsCall('/api/admin/bot-sale/cards', { method: 'POST', body: JSON.stringify({ photo: up.url }) });
+      await bsCall('/api/admin/bot-sale/cards', { method: 'POST', body: JSON.stringify({ photo: await bsUpload(f) }) });
     } catch (err) {
       toast(`${f.name}: ${err.message}`, true);
     }
   }
-  const first = $('#bsCards .bs-card:not(.posted) .bs-title[value=""]');
-  if (first) first.focus();
+  bsFocusFirstEmpty();
+});
+
+// Hits: photos picked in pairs, front then back, each pair one card (a 2-photo album).
+$('#bsAddPair').addEventListener('change', async (e) => {
+  const files = [...e.target.files];
+  e.target.value = '';
+  if (!files.length) return;
+  const pairs = Math.floor(files.length / 2);
+  const odd = files.length % 2 === 1;
+  if (odd && !confirm(
+    `You picked ${files.length} photos, an odd number, so the last one has no back.\n\n` +
+    `Add ${pairs ? `${pairs} card${pairs === 1 ? '' : 's'} with front + back and ` : ''}the last photo as a front-only card?`
+  )) return;
+  toast(`Uploading ${files.length} photos as ${pairs + (odd ? 1 : 0)} card${pairs + (odd ? 1 : 0) === 1 ? '' : 's'}…`);
+  for (let i = 0; i < files.length; i += 2) {
+    const front = files[i];
+    const back = files[i + 1];
+    try {
+      const photo = await bsUpload(front);
+      const backUrl = back ? await bsUpload(back) : '';
+      await bsCall('/api/admin/bot-sale/cards', { method: 'POST', body: JSON.stringify({ photo, back: backUrl }) });
+    } catch (err) {
+      toast(`${front.name}${back ? ' + ' + back.name : ''}: ${err.message}`, true);
+    }
+  }
+  bsFocusFirstEmpty();
+});
+
+// "+ Back" on one card: the shared file input, pointed at that card.
+let bsBackFor = 0;
+$('#bsBackFile').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  const id = bsBackFor;
+  bsBackFor = 0;
+  if (!f || !id) return;
+  try {
+    await bsCall(`/api/admin/bot-sale/cards/${id}`, { method: 'PATCH', body: JSON.stringify({ back: await bsUpload(f) }) });
+  } catch (err) {
+    toast(err.message, true);
+  }
 });
 
 $('#bsCards').addEventListener('change', async (e) => {
@@ -4541,6 +4612,16 @@ $('#bsCards').addEventListener('click', async (e) => {
   }
   const move = e.target.closest('[data-move]');
   if (move) return bsCall(`/api/admin/bot-sale/cards/${id}/move`, { method: 'POST', body: JSON.stringify({ dir: Number(move.dataset.move) }) });
+  if (e.target.closest('[data-addback]')) {
+    bsBackFor = id;
+    return $('#bsBackFile').click();
+  }
+  if (e.target.closest('[data-swap]')) return bsCall(`/api/admin/bot-sale/cards/${id}/swap`, { method: 'POST' });
+  if (e.target.closest('[data-unback]')) {
+    if (!confirm('Remove the back photo? The card will post with just the front.')) return;
+    return bsCall(`/api/admin/bot-sale/cards/${id}`, { method: 'PATCH', body: JSON.stringify({ back: '' }) });
+  }
+  if (e.target.closest('[data-merge]')) return bsCall(`/api/admin/bot-sale/cards/${id}/merge-up`, { method: 'POST' });
   if (e.target.closest('[data-remove]')) {
     if (!confirm('Remove this card from the sale?')) return;
     return bsCall(`/api/admin/bot-sale/cards/${id}`, { method: 'DELETE' });

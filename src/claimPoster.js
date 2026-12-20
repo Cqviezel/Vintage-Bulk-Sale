@@ -3,7 +3,8 @@
 /**
  * Posts a claim sale to the Claim Sale Channel for the seller, through the bot.
  *
- * The seller prepares the sale in Admin → Orders → Post a Sale: one photo, title and price
+ * The seller prepares the sale in Admin → Orders → Post a Sale: a photo (plus a back photo
+ * for hits, posted together as a 2-photo album), title and price
  * per card, a start time and the gap between cards. From the start time a timer posts one
  * card every `interval_sec`. The seller does their own opening and closing posts.
  * (The intro/outro columns are left over from an earlier version and are no longer used.)
@@ -57,6 +58,11 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_bot_sale_cards_sale ON bot_sale_cards(sale_id, position);
 `);
+// A second photo (the back of a hit): the card then goes out as a two-photo album, front
+// first with the caption, the way the seller posts hits by hand.
+if (!db.prepare('PRAGMA table_info(bot_sale_cards)').all().some((c) => c.name === 'back_photo')) {
+  db.exec("ALTER TABLE bot_sale_cards ADD COLUMN back_photo TEXT NOT NULL DEFAULT ''");
+}
 
 
 const q = {
@@ -68,8 +74,10 @@ const q = {
   card: db.prepare('SELECT * FROM bot_sale_cards WHERE id = ? AND sale_id = ?'),
   nextCard: db.prepare("SELECT * FROM bot_sale_cards WHERE sale_id = ? AND status = 'queued' ORDER BY position, id LIMIT 1"),
   addCard: db.prepare(
-    'INSERT INTO bot_sale_cards (sale_id, position, photo, title, price) VALUES (?, (SELECT COALESCE(MAX(position), 0) + 1 FROM bot_sale_cards WHERE sale_id = ?), ?, ?, ?)'
+    'INSERT INTO bot_sale_cards (sale_id, position, photo, back_photo, title, price) VALUES (?, (SELECT COALESCE(MAX(position), 0) + 1 FROM bot_sale_cards WHERE sale_id = ?), ?, ?, ?, ?)'
   ),
+  setBack: db.prepare("UPDATE bot_sale_cards SET back_photo = ? WHERE id = ? AND status = 'queued'"),
+  setPhotos: db.prepare("UPDATE bot_sale_cards SET photo = @photo, back_photo = @back WHERE id = @id AND status = 'queued'"),
   setCard: db.prepare("UPDATE bot_sale_cards SET title = @title, price = @price WHERE id = @id AND status = 'queued'"),
   setPos: db.prepare('UPDATE bot_sale_cards SET position = ? WHERE id = ?'),
   delCard: db.prepare("DELETE FROM bot_sale_cards WHERE id = ? AND sale_id = ? AND status = 'queued'"),
@@ -125,14 +133,38 @@ function photoFile(photo) {
   return name ? path.join(UPLOAD_DIR, name) : '';
 }
 
+const imageType = (file) => (/\.png$/i.test(file) ? 'image/png' : /\.webp$/i.test(file) ? 'image/webp' : 'image/jpeg');
+const fileBlob = (file) => new Blob([fs.readFileSync(file)], { type: imageType(file) });
+
+/**
+ * Posts one card. With a back photo it's a two-photo album (front first, carrying the
+ * caption), which the claim reader treats as one card, like a hit posted by hand.
+ * On success `result.message_id` is the captioned (front) message.
+ */
 async function sendCard(chatId, card) {
   const file = photoFile(card.photo);
   if (!file || !fs.existsSync(file)) return { ok: false, reason: 'photo file is missing' };
   const form = new FormData();
   form.append('chat_id', String(chatId));
+  if (card.back_photo) {
+    const back = photoFile(card.back_photo);
+    if (!back || !fs.existsSync(back)) return { ok: false, reason: 'back photo file is missing' };
+    form.append(
+      'media',
+      JSON.stringify([
+        { type: 'photo', media: 'attach://front', caption: captionFor(card) },
+        { type: 'photo', media: 'attach://back' },
+      ])
+    );
+    form.append('front', fileBlob(file), path.basename(file));
+    form.append('back', fileBlob(back), path.basename(back));
+    const r = await call('sendMediaGroup', form, 90_000);
+    if (!r.ok) return r;
+    const first = Array.isArray(r.result) ? r.result[0] : null;
+    return { ok: true, result: { message_id: (first && first.message_id) || 0 } };
+  }
   form.append('caption', captionFor(card));
-  const type = /\.png$/i.test(file) ? 'image/png' : /\.webp$/i.test(file) ? 'image/webp' : 'image/jpeg';
-  form.append('photo', new Blob([fs.readFileSync(file)], { type }), path.basename(file));
+  form.append('photo', fileBlob(file), path.basename(file));
   return call('sendPhoto', form, 60_000);
 }
 
@@ -180,6 +212,7 @@ function toSale(row) {
   const cards = q.cards.all(row.id).map((c) => ({
     id: c.id,
     photo: c.photo,
+    backPhoto: c.back_photo || '',
     title: c.title,
     price: c.price,
     status: c.status,
@@ -249,12 +282,65 @@ function updateSale(body) {
   return { ok: true, sale: toSale(saveSale(row, patch)) };
 }
 
-function addCard(photo) {
+const UPLOADED = /^\/uploads\/[A-Za-z0-9._-]+$/;
+
+/** Adds a card from an uploaded photo, with its back photo when it's a hit. */
+function addCard(photo, back = '') {
   const row = currentSale({ create: true });
   if (row.status === 'running') return { ok: false, error: 'Pause the sale before adding cards.' };
-  if (!/^\/uploads\/[A-Za-z0-9._-]+$/.test(String(photo || ''))) return { ok: false, error: 'Upload a photo first.' };
-  q.addCard.run(row.id, row.id, photo, '', 0);
+  if (!UPLOADED.test(String(photo || ''))) return { ok: false, error: 'Upload a photo first.' };
+  if (back && !UPLOADED.test(String(back))) return { ok: false, error: 'Upload the back photo first.' };
+  q.addCard.run(row.id, row.id, photo, back || '', '', 0);
   return { ok: true, sale: toSale(q.one.get(row.id)) };
+}
+
+/** A queued card of the current sale, or an error result. */
+function queuedCard(id) {
+  const row = currentSale();
+  const card = row && q.card.get(Number(id), row.id);
+  if (!card) return { error: { ok: false, status: 404, error: 'Card not found.' } };
+  if (card.status !== 'queued') return { error: { ok: false, error: 'That card has already been posted.' } };
+  if (row.status === 'running') return { error: { ok: false, error: 'Pause the sale before changing photos.' } };
+  return { row, card };
+}
+
+/** Sets (or, with '', removes) a card's back photo. */
+function setBackPhoto(id, back) {
+  const { row, card, error } = queuedCard(id);
+  if (error) return error;
+  if (back && !UPLOADED.test(String(back))) return { ok: false, error: 'Upload the back photo first.' };
+  q.setBack.run(back || '', card.id);
+  return { ok: true, sale: toSale(row) };
+}
+
+/** Swaps a card's front and back photos (the front is the one shown first, with the caption). */
+function swapPhotos(id) {
+  const { row, card, error } = queuedCard(id);
+  if (error) return error;
+  if (!card.back_photo) return { ok: false, error: 'This card has no back photo to swap with.' };
+  q.setPhotos.run({ id: card.id, photo: card.back_photo, back: card.photo });
+  return { ok: true, sale: toSale(row) };
+}
+
+/**
+ * Makes this card's photo the back of the card just above it, and drops this card. For a
+ * hit's back photo that went in with "Add Photos" as a card of its own.
+ */
+function mergeIntoAbove(id) {
+  const { row, card, error } = queuedCard(id);
+  if (error) return error;
+  if (card.back_photo) return { ok: false, error: 'This card already has a back photo.' };
+  const queued = q.cards.all(row.id).filter((c) => c.status === 'queued');
+  const above = queued[queued.findIndex((c) => c.id === card.id) - 1];
+  if (!above) return { ok: false, error: 'There is no card above this one to attach it to.' };
+  if (above.back_photo) return { ok: false, error: 'The card above already has a back photo.' };
+  db.transaction(() => {
+    q.setBack.run(card.photo, above.id);
+    // Keep anything already typed on the back photo's row if the card above is empty.
+    if (!above.title && (card.title || card.price > 0)) q.setCard.run({ id: above.id, title: card.title, price: card.price });
+    q.delCard.run(card.id, row.id);
+  })();
+  return { ok: true, sale: toSale(row) };
 }
 
 function updateCard(id, body) {
@@ -421,6 +507,9 @@ module.exports = {
   newSale: () => toSale(currentSale({ create: true })),
   updateSale,
   addCard,
+  setBackPhoto,
+  swapPhotos,
+  mergeIntoAbove,
   updateCard,
   removeCard,
   moveCard,
