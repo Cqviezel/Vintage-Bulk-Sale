@@ -3393,6 +3393,12 @@ function trackerMessage(o) {
   );
 }
 
+/** "Venue, Place · Sat 12 – Sun 13 Dec · Table B12" -> "Venue · Sat 12 – Sun 13 Dec", for tight spots. */
+function shortShowLabel(label) {
+  const [place, ...rest] = String(label || '').split(' · ');
+  return [place.split(',')[0].trim(), rest[0]].filter(Boolean).join(' · ');
+}
+
 function trackerRow(o) {
   const paid = ['paid', 'packed', 'mailed', 'completed'].includes(o.status);
   const packed = ['packed', 'mailed', 'completed'].includes(o.status);
@@ -3421,10 +3427,10 @@ function trackerRow(o) {
         <div class="trk-buyer">
           <input type="checkbox" class="trk-pick" data-pick${trackerPicked.has(o.id) ? ' checked' : ''}${cancelled ? ' disabled' : ''} aria-label="Select ${esc(o.buyer)}'s order">
           <span class="bill-avatar">${esc((o.buyer || '?').charAt(0))}</span>
-          <div><b>${esc(o.buyer)}</b>
-            <span class="small muted">${user ? `<a href="https://t.me/${esc(encodeURIComponent(user))}" target="_blank" rel="noopener">@${esc(user)}</a>` : 'No username'}${
-              heldOthers ? ` · <span class="trk-held">${heldOthers + 1} held orders</span>` : ''
-            }</span>
+          <div><b title="${esc(o.buyer)}">${esc(o.buyer)}</b>
+            <span class="small muted">${user ? `<a href="https://t.me/${esc(encodeURIComponent(user))}" target="_blank" rel="noopener" title="@${esc(user)}">@${esc(user)}</a>` : 'No username'}</span>${
+              heldOthers ? `<span class="small trk-held">${heldOthers + 1} held orders</span>` : ''
+            }
           </div>
         </div>
       </td>
@@ -3437,7 +3443,7 @@ function trackerRow(o) {
         <option value="hold"${delivery === 'hold' ? ' selected' : ''}>Hold</option>
         <option value="holdpaid"${delivery === 'holdpaid' ? ' selected' : ''} title="Held for a later parcel, mailing already paid">Hold – Paid</option>
         <option value="pickup"${delivery === 'pickup' ? ' selected' : ''}>Pickup</option>
-      </select>${o.pickupLabel && delivery === 'pickup' ? `<div class="small muted trk-collect">📍 ${esc(o.pickupLabel)}</div>` : ''}${trackingLinkHtml(o)}</td>
+      </select>${o.pickupLabel && delivery === 'pickup' ? `<div class="small muted trk-collect" title="${esc(o.pickupLabel)}">📍 ${esc(shortShowLabel(o.pickupLabel))}</div>` : ''}${trackingLinkHtml(o)}</td>
       ${tick('billed', o.billed || paid, 'Billed', cancelled || paid)}
       ${tick('paid', paid, 'Paid', cancelled || packed)}
       ${tick('packed', packed, 'Packed', cancelled || !paid || shipped)}
