@@ -1771,7 +1771,7 @@ function orderRow(o) {
       <div class="small muted">${o.items.length} card${o.items.length === 1 ? '' : 's'}${o.promoCode ? ` · code ${esc(o.promoCode)}` : ''}${o.creditUsed ? ` · ${money(o.creditUsed)} credit` : ''}</div></td>
     <td class="r"><b>${money(o.total)}</b>${o.fee ? `<div class="small muted">incl. ${money(o.fee)} mailing</div>` : ''}</td>
     <td><span class="ord-delivery">${pickup ? 'Pickup' : 'Mail'}</span>${
-      o.pickupLabel ? `<div class="small muted">📍 ${esc(o.pickupLabel)}</div>` : ''
+      o.pickupLabel ? `<div class="small muted trk-collect" title="${esc(o.pickupLabel)}">📍 ${esc(shortShowLabel(o.pickupLabel))}</div>` : ''
     }${trackingLinkHtml(o)}${
       alertBad ? `<div class="small" style="color:var(--red-ink)">Telegram alert ${esc(o.notifyState)}</div>` : ''
     }</td>
