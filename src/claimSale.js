@@ -237,6 +237,11 @@ const CLAIM_WORD = /\bclaim(?:ing)?\b/i;
 const COUNTER_WORD = /\b(?:can do|can go|lowest|best|final|how about|let go|for you)\b|\$\s*\d/i;
 const ACCEPT_WORD = /\b(?:ok|okay|okie|okies|kk|deal|sure|done|yes|yep|yup|can|confirm(?:ed)?|accept(?:ed)?|sold|noted)\b/i;
 const OFFER_WORD = /\b(?:offer|counter|nego|lower|less)\b|\$\s*\d|\b\d+(?:\.\d+)?\b/i;
+// The seller handing the card over: "yours", "yours at 37", "ok its yours". A number in
+// it is the price agreed, not a counter.
+const AWARD_WORD = /\byours\b/i;
+// A refusal never awards or accepts anything ("no, not yours yet", "sorry can't").
+const REFUSE_WORD = /\b(?:no|not|nope|cannot|can't|cant|sorry)\b/i;
 const firstAmount = (text) => {
   const m = String(text).match(/\$?\s*(\d+(?:\.\d{1,2})?)/);
   return m ? Number(m[1]) : null;
@@ -254,6 +259,7 @@ function decideOutcome(comments, listedPrice) {
   const byId = new Map(comments.map((c) => [c.id, c]));
   let lastOffer = null; // most recent buyer offer: { buyerId, buyerName, price }
   let counter = null; // seller's latest counter: { buyerId, price }
+  let lastBuyer = null; // most recent buyer comment of any kind
   const offers = [];
 
   for (const c of comments) {
@@ -263,8 +269,39 @@ function decideOutcome(comments, listedPrice) {
     if (c.isSeller) {
       const repliedTo = c.replyToId ? byId.get(c.replyToId) : null;
       const target = repliedTo && !repliedTo.isSeller ? repliedTo : null;
+      const refused = REFUSE_WORD.test(text);
+      // "Yours at 37": sold to the buyer it answers (or the latest offer, or the latest
+      // buyer to comment), at the price in it, else the price they offered.
+      if (AWARD_WORD.test(text) && !refused) {
+        const to = target || lastOffer || lastBuyer;
+        if (to) {
+          const offered = firstAmount(to.text);
+          const countered = counter && counter.buyerId === to.buyerId ? counter.price : null;
+          const price = firstAmount(text) ?? (OFFER_WORD.test(to.text) ? offered : null) ?? countered ?? listedPrice;
+          return {
+            status: 'claimed',
+            ...buyerOf(to),
+            price,
+            reason: `You sold it to ${to.buyerName}${price !== listedPrice ? ` at $${price}` : ''}`,
+            claimedAt: c.date ?? null,
+          };
+        }
+      }
+      // "Ok 37" answering an offer of 37 accepts it; a different number is a counter.
+      if (target && !refused && ACCEPT_WORD.test(text) && hasDigits(text)) {
+        const offered = firstAmount(target.text);
+        if (offered != null && firstAmount(text) === offered) {
+          return {
+            status: 'claimed',
+            ...buyerOf(target),
+            price: offered,
+            reason: `You accepted ${target.buyerName}'s offer of $${offered}`,
+            claimedAt: c.date ?? null,
+          };
+        }
+      }
       // A plain "Okay" with no number accepts the offer it answers (or the last one).
-      if (ACCEPT_WORD.test(text) && !hasDigits(text)) {
+      if (ACCEPT_WORD.test(text) && !hasDigits(text) && !refused) {
         const offer = target
           ? { ...target, price: firstAmount(target.text) }
           : lastOffer;
@@ -291,6 +328,7 @@ function decideOutcome(comments, listedPrice) {
     }
 
     // Buyer comments.
+    lastBuyer = c;
     // "Is this claimed?" is a question, not a claim.
     if (CLAIM_WORD.test(text) && !text.includes('?')) {
       const agreed = counter && (counter.buyerId == null || counter.buyerId === c.buyerId) ? counter.price : null;
@@ -302,7 +340,7 @@ function decideOutcome(comments, listedPrice) {
         claimedAt: c.date ?? null,
       };
     }
-    if (counter && counter.buyerId === c.buyerId && ACCEPT_WORD.test(text) && !hasDigits(text)) {
+    if (counter && counter.buyerId === c.buyerId && ACCEPT_WORD.test(text) && !hasDigits(text) && !REFUSE_WORD.test(text)) {
       return {
         status: 'claimed',
         ...buyerOf(c),
