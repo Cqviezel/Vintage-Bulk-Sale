@@ -329,17 +329,21 @@ input[type="file"]::file-selector-button:hover{background:var(--border)}
 .tracker-head{align-items:center}
 .tracker-filter{flex-wrap:wrap}
 .tracker-filter button{height:32px;padding:0 11px;font-size:13px}
-table.tracker td{padding:10px 12px}
-table.tracker th{padding:0 12px}
+table.tracker td{padding:10px 9px}
+table.tracker th{padding:0 9px}
 table.tracker .c{text-align:center;width:64px}
 table.tracker .r{text-align:right}
-.trk-buyer{display:flex;align-items:center;gap:10px;min-width:170px}
-.trk-buyer>div b,.trk-buyer>div>span{display:block;white-space:nowrap}
+.trk-buyer{display:flex;align-items:center;gap:10px;min-width:150px}
+.trk-buyer>div{min-width:0}
+.trk-buyer>div b,.trk-buyer>div>span{display:block;white-space:nowrap;max-width:130px;overflow:hidden;text-overflow:ellipsis}
 .trk-buyer a{color:var(--brand-ink)}
-.trk-held{color:var(--gold-ink);font-weight:600}
+.trk-held,.trk-buyer .trk-held{color:var(--gold-ink);font-weight:600}
 .trk-sale{font-weight:600;white-space:nowrap}
 table.tracker td .small.muted{white-space:nowrap}
-.trk-cards{min-width:130px;max-width:280px}
+/* The show a Self-Pickup order collects at: wraps under the Delivery box instead of
+   stretching the column (a long show name pushed the tick columns off screen). */
+table.tracker td .small.muted.trk-collect{white-space:normal;max-width:140px;margin-top:4px;line-height:1.3}
+.trk-cards{min-width:110px;max-width:280px}
 .trk-cards .small:first-child{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 th.sortable{cursor:pointer;user-select:none}
 th.sortable:hover{color:var(--text)}
@@ -379,7 +383,7 @@ tr.trk-detail:hover td{background:var(--subtle)}
 .trk-actions .row-toggle{height:28px}
 .trk-actions>.small{text-align:center}
 .trk-next{height:30px;padding:0 10px;font-size:12.5px}
-table.tracker td.c,table.tracker th.c{width:54px;padding-left:4px;padding-right:4px}
+table.tracker td.c,table.tracker th.c{width:50px;padding-left:3px;padding-right:3px}
 #trackerBody .trk-delivery{width:112px}
 .trk-pick{width:18px!important;height:18px;min-height:0;flex-shrink:0;cursor:pointer}
 .trk-all{display:inline-flex;align-items:center;gap:8px;margin:0;font:inherit;color:inherit;cursor:pointer}
@@ -556,6 +560,7 @@ table.tracker td.c,table.tracker th.c{width:54px;padding-left:4px;padding-right:
   table.tracker .tick{width:24px!important;height:24px}
   .trk-buyer{min-width:0}
   .trk-buyer>div b,.trk-buyer>div>span,.trk-sale{white-space:normal}
+  .trk-buyer>div b,.trk-buyer>div>span{max-width:none;overflow-wrap:anywhere}
   .trk-cards,.ord-items{max-width:none}
   .trk-delivery{width:100%;height:38px;min-height:38px}
   .row-actions button,.row-toggle{height:36px;padding:0 14px}
