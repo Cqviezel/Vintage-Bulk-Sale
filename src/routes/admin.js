@@ -1160,6 +1160,19 @@ router.post('/claim-sales/list-now', async (req, res) => {
   }
 });
 
+// The seller sold a leftover outside the comments (a DM, a deal): onto the buyer's bill,
+// at the price they agreed.
+router.post('/claim-sales/sell-leftover', (req, res) => {
+  const b = req.body || {};
+  try {
+    res.status(201).json(claimSale.sellLeftover({ productId: b.productId, buyer: b.buyer, price: b.price }));
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
+    console.error('[claim-sale] sell leftover failed:', err);
+    res.status(500).json({ error: 'Could not add that claim: ' + err.message });
+  }
+});
+
 router.get('/claim-sales/status', (req, res) => {
   res.json(claimSale.getStatus());
 });

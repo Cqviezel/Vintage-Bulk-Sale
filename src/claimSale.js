@@ -852,6 +852,40 @@ const writeClaim = db.transaction((post, outcome, channel, card) => {
 });
 
 /**
+ * A new claim bill for this buyer and sale (not yet saved), with its delivery worked out
+ * from the buyer's other bills that haven't gone out:
+ * - a buyer whose earlier parcel hasn't shipped yet doesn't pay mailing twice: if they've
+ *   been charged mailing on it, this bill rides along fee-free; if they're holding cards
+ *   for a later parcel, this one is held too (fee-free if that mailing is already paid);
+ * - collecting at a show still to come (chosen with the self-collect link, or earlier
+ *   claims collected there): this one is set aside for it too.
+ * `outcome`: { buyer, buyerUsername, buyerId }.
+ */
+function newClaimOrder(sale, key, outcome) {
+  const others = openClaimOrdersFor.all(key);
+  const holdPaid = others.some((o) => o.delivery === HOLD_PAID);
+  const paidMail = others.some((o) => o.delivery === 'Tracked Mailing' && o.fee > 0);
+  const holding = others.some((o) => o.delivery === 'Hold Mailing');
+  const userId = Number(outcome.buyerId);
+  const collect =
+    pickup.standingChoiceOpen(userId, outcome.buyerUsername) ||
+    others.map((o) => o.delivery === 'Self-Pickup' && pickup.openEvent(o.pickup_show)).find(Boolean);
+  const delivery = holdPaid ? HOLD_PAID : holding ? 'Hold Mailing' : collect ? 'Self-Pickup' : paidMail ? MAIL_PAID : 'Tracked Mailing';
+  return {
+    id: newClaimOrderId(),
+    buyer: String(outcome.buyer || outcome.buyerUsername || 'Telegram buyer').slice(0, 120),
+    telegram: outcome.buyerUsername ? '@' + outcome.buyerUsername : '',
+    telegram_user_id: Number.isSafeInteger(userId) && userId > 0 ? userId : 0,
+    delivery,
+    fee: delivery === 'Tracked Mailing' ? Math.round(Number(getSettings().mailing || 0) * 100) / 100 : 0,
+    claim_sale: sale,
+    buyer_key: key,
+    pickup_show: delivery === 'Self-Pickup' ? collect.id : '',
+    pickup_label: delivery === 'Self-Pickup' ? collect.label : '',
+  };
+}
+
+/**
  * The bill-writing part of writeClaim, without its record check. Only called inside a
  * transaction (writeClaim, decideLateClaim). Returns the order id, or null when this post
  * is already on a bill.
@@ -861,36 +895,8 @@ function insertClaimItemFor(post, outcome, channel, card) {
   const sale = saleDate(post.date);
   const key = buyerKeyOf(outcome);
   let order = openClaimOrderFor.get(sale, key);
-
-  const settings = getSettings();
   if (!order) {
-    // A buyer whose earlier parcel hasn't shipped yet doesn't pay mailing twice: if
-    // they've been charged mailing on it, this order rides along fee-free; if they're
-    // holding cards for a later parcel, this one is held too (and stays fee-free if
-    // the held parcel's mailing is already paid).
-    const others = openClaimOrdersFor.all(key);
-    const holdPaid = others.some((o) => o.delivery === HOLD_PAID);
-    const paidMail = others.some((o) => o.delivery === 'Tracked Mailing' && o.fee > 0);
-    const holding = others.some((o) => o.delivery === 'Hold Mailing');
-    // Collecting at a show that's still to come (chosen with the self-collect link, or
-    // earlier claims collected there): this one is set aside for it too.
-    const userId = Number(outcome.buyerId);
-    const collect =
-      pickup.standingChoiceOpen(userId, outcome.buyerUsername) ||
-      others.map((o) => o.delivery === 'Self-Pickup' && pickup.openEvent(o.pickup_show)).find(Boolean);
-    const delivery = holdPaid ? HOLD_PAID : holding ? 'Hold Mailing' : collect ? 'Self-Pickup' : paidMail ? MAIL_PAID : 'Tracked Mailing';
-    order = {
-      id: newClaimOrderId(),
-      buyer: String(outcome.buyer || outcome.buyerUsername || 'Telegram buyer').slice(0, 120),
-      telegram: outcome.buyerUsername ? '@' + outcome.buyerUsername : '',
-      telegram_user_id: Number.isSafeInteger(userId) && userId > 0 ? userId : 0,
-      delivery,
-      fee: delivery === 'Tracked Mailing' ? Math.round(Number(settings.mailing || 0) * 100) / 100 : 0,
-      claim_sale: sale,
-      buyer_key: key,
-      pickup_show: delivery === 'Self-Pickup' ? collect.id : '',
-      pickup_label: delivery === 'Self-Pickup' ? collect.label : '',
-    };
+    order = newClaimOrder(sale, key, outcome);
     insertClaimOrder.run(order);
   }
   insertClaimItem.run({
@@ -973,6 +979,98 @@ async function unclaimItem(itemId) {
   })();
   return { ...result, productId: id, name: item.name };
 }
+
+/* ------------------------------------------------------ sell a leftover --- */
+
+const claimPostForProduct = db.prepare('SELECT * FROM claim_posts WHERE product_id = ? ORDER BY updated_at DESC LIMIT 1');
+const markPostSoldByHand = db.prepare(
+  `UPDATE claim_posts SET outcome = 'pulled', late_claim = 'billed', checked_at = datetime('now'), updated_at = datetime('now')
+   WHERE channel = ? AND post_id = ? AND outcome IN ('listed', 'expired')`
+);
+const sellProduct = db.prepare(
+  "UPDATE products SET qty = 0, status = 'sold', updated_at = datetime('now') WHERE id = ? AND qty > 0 AND status IN ('live', 'hidden', 'draft')"
+);
+const lastOrderForHandle = db.prepare(
+  "SELECT buyer, telegram, telegram_user_id FROM orders WHERE telegram <> '' AND lower(telegram) = lower(?) ORDER BY created_at DESC LIMIT 1"
+);
+// The buyer's newest unpaid claim bill from any sale: a card sold by hand rides on it.
+const openBillForBuyer = db.prepare(
+  `SELECT * FROM orders WHERE source = 'claim' AND buyer_key = ? AND status = 'awaiting payment'
+   ORDER BY created_at DESC LIMIT 1`
+);
+
+/** Today in Singapore, YYYY-MM-DD (the "sale" a card sold by hand is filed under). */
+const sgToday = () => new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+
+/**
+ * The seller sold a leftover to a buyer outside the comments (a DM, a deal at a show),
+ * maybe at a price they agreed. Takes the card off the site and puts it on the buyer's
+ * newest unpaid claim bill, or a new bill (filed under today) if they have none, with
+ * the same delivery rules as any claim. The card's post is recorded as decided, so a
+ * late claim in its comments doesn't bill someone else for it.
+ *
+ * buyer: "@handle" (or a name, for a buyer with no username). price: what they pay.
+ * Returns { orderId, newBill, buyer, name, price }.
+ */
+const sellLeftover = db.transaction(({ productId, buyer, price }) => {
+  const fail = (message, status = 400) => {
+    throw Object.assign(new Error(message), { status });
+  };
+  const product = productById.get(String(productId || ''));
+  if (!product || product.channel !== 'claim') fail('Leftover not found.', 404);
+  if (!(product.qty > 0) || !['live', 'hidden', 'draft'].includes(product.status)) {
+    fail(product.status === 'reserved' ? 'This card is in a website order right now.' : 'This card has already sold.', 409);
+  }
+
+  const amount = Math.round(Number(price) * 100) / 100;
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 100000) fail('Enter the price they are paying.');
+
+  const raw = String(buyer || '').trim();
+  // "@name" is a Telegram username; so is a bare one-word name a past order used as @name.
+  const bare = /^[A-Za-z0-9_]{3,32}$/.test(raw) && lastOrderForHandle.get('@' + raw);
+  let outcome;
+  if (raw.startsWith('@') || bare) {
+    const username = raw.replace(/^@+/, '');
+    if (!/^[A-Za-z0-9_]{3,32}$/.test(username)) fail('That Telegram username doesn\'t look right.');
+    const known = lastOrderForHandle.get('@' + username) || {};
+    outcome = {
+      buyer: known.buyer || username,
+      buyerUsername: known.telegram ? known.telegram.replace(/^@/, '') : username,
+      buyerId: known.telegram_user_id || 0,
+    };
+  } else {
+    if (!raw) fail('Enter the buyer\'s @username.');
+    outcome = { buyer: raw.slice(0, 120), buyerUsername: '', buyerId: 0 };
+  }
+  const key = buyerKeyOf(outcome);
+
+  if (!sellProduct.run(product.id).changes) fail('This card has already sold.', 409);
+  const rec = claimPostForProduct.get(product.id);
+  if (rec) markPostSoldByHand.run(rec.channel, rec.post_id);
+  // Keep the link to its Telegram post, unless that post is somehow on a bill already.
+  const linkPost = rec && !claimItemFor.get({ post: rec.post_id, channel: rec.channel });
+
+  let order = openBillForBuyer.get(key);
+  const newBill = !order;
+  if (!order) {
+    order = newClaimOrder(sgToday(), key, outcome);
+    insertClaimOrder.run(order);
+  }
+  insertClaimItem.run({
+    order_id: order.id,
+    name: product.name,
+    set_name: product.set_name || '',
+    number: product.number || '',
+    variant: product.variant || 'Normal',
+    price: amount,
+    image: product.image || '',
+    claim_post_id: linkPost ? rec.post_id : 0,
+    claim_channel: linkPost ? rec.channel : '',
+    label: [product.name, product.number, product.set_name].filter(Boolean).join(' ').slice(0, 200),
+  });
+  recalcOrder.run({ id: order.id });
+  return { orderId: order.id, newBill, buyer: outcome.buyerUsername ? '@' + outcome.buyerUsername : outcome.buyer, name: product.name, price: amount };
+});
 
 /* ------------------------------------------------------------ late claims --- */
 
@@ -1392,6 +1490,7 @@ module.exports = {
   resolveLateClaim,
   listNow,
   unclaimItem,
+  sellLeftover,
   autoRun,
   getStatus,
   startAutoRun,

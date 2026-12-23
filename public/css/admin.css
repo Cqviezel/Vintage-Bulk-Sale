@@ -792,3 +792,15 @@ label.btn.disabled{opacity:.5;pointer-events:none}
   .bs-actions .btn{flex:1}
   .bs-foot,.bs-block{flex-basis:100%}
 }
+
+/* Add a claim from leftovers (Claim Sales, and Sell to Buyer on a leftover) */
+.sl-results{display:grid;gap:4px;margin-top:6px;max-height:300px;overflow:auto}
+.sl-results:empty{display:none}
+.sl-result{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:10px;align-items:center;padding:6px 8px;border:1px solid var(--border);border-radius:10px;background:var(--surface);font:inherit;font-size:13.5px;text-align:left;cursor:pointer}
+.sl-result:hover,.sl-result:focus-visible{border-color:var(--brand);background:var(--brand-soft, #f4f0ff)}
+.sl-result img,.sl-noimg{width:36px;height:50px;object-fit:cover;border-radius:4px;background:var(--subtle, #f3f3f3)}
+.sl-result>span:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sl-price{font-weight:700}
+.sl-empty{padding:8px 2px}
+.sl-picked{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px;border:1px solid var(--brand);border-radius:12px;background:var(--brand-soft, #f4f0ff)}
+.sl-picked img{width:48px;height:67px;object-fit:cover;border-radius:6px}

@@ -249,7 +249,7 @@
       <div class="subnav" role="tablist" aria-label="Orders"><button type="button" data-admin-tab="orders">Shop Orders<span class="sub-badge" data-badge="shop" hidden></span></button><button type="button" data-admin-tab="claimLeftovers">Claim Sales<span class="sub-badge" data-badge="claim" hidden></span></button><button type="button" data-admin-tab="scan">Telegram Scan<span class="sub-badge warn" data-badge="scan" hidden></span></button><button type="button" data-admin-tab="postSale">Post a Sale</button></div>
       <div class="admin-top">
         <div><h1>Claim Sales</h1><p>Every buyer from your Telegram claim sales, from billing through to shipping.</p></div>
-        <div class="actions"><button class="btn" id="claimRunNow" type="button">Check Telegram Now</button></div>
+        <div class="actions"><button class="btn" id="claimAddFromLeftovers" type="button" title="A leftover someone bought from you directly: put it on their bill">Add Claim From Leftovers</button><button class="btn" id="claimRunNow" type="button">Check Telegram Now</button></div>
       </div>
 
       <div class="tracker-stats" id="trackerStats"></div>
@@ -813,6 +813,35 @@
       <div class="actions" style="justify-content:flex-end;margin-top:16px">
         <button class="btn modal-close" type="button">Cancel</button>
         <button class="btn primary" id="saveTradeShow" type="button">Save Show</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="sellLeftoverModal">
+  <div class="modal" style="width:min(560px,100%)">
+    <div class="panel-head">
+      <div><h2>Add a Claim From Leftovers</h2></div>
+      <button class="close modal-close" aria-label="Close">&times;</button>
+    </div>
+    <div class="panel-body">
+      <p class="small muted" style="margin:0 0 14px">For a leftover someone bought from you directly. It comes off the site and goes on their bill.</p>
+      <div class="form-grid">
+        <div class="full">
+          <label for="slSearch">Card</label>
+          <div id="slPicked" class="sl-picked hidden"></div>
+          <input id="slSearch" type="search" placeholder="Search leftovers by name, number or set" autocomplete="off">
+          <div id="slResults" class="sl-results"></div>
+        </div>
+        <div><label for="slBuyer">Buyer</label><input id="slBuyer" list="slBuyers" placeholder="@username" autocomplete="off"><datalist id="slBuyers"></datalist>
+          <div class="field-hint">Their Telegram @username (or a name if they have none).</div></div>
+        <div><label for="slPrice">Price</label><input id="slPrice" type="number" min="0.5" step="0.5" inputmode="decimal" placeholder="0.00">
+          <div class="field-hint" id="slPriceHint">Change it if you agreed a different price.</div></div>
+      </div>
+      <div id="slError" class="notice error hidden" style="margin-top:12px"></div>
+      <div class="actions" style="justify-content:flex-end;margin-top:16px">
+        <button class="btn modal-close" type="button">Cancel</button>
+        <button class="btn primary" id="slSave" type="button">Add to Their Bill</button>
       </div>
     </div>
   </div>
