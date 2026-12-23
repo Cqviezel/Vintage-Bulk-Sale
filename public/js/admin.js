@@ -675,7 +675,9 @@ function renderSetFilterOptions() {
 }
 
 function rowActionsHtml(p) {
+  const sellable = p.channel === 'claim' && p.qty > 0 && ['live', 'hidden', 'draft'].includes(p.status);
   return `<div class="row-actions">
+    ${sellable ? `<button data-sell="${esc(p.id)}" title="Someone bought this directly: put it on their bill">Sell to Buyer</button>` : ''}
     <button data-edit="${esc(p.id)}">Edit</button>
     <button data-toggle="${esc(p.id)}">${p.status === 'live' ? 'Hide' : 'Set Live'}</button>
     <button data-delete="${esc(p.id)}">Delete</button>
@@ -683,6 +685,7 @@ function rowActionsHtml(p) {
 }
 
 function wireRowActions() {
+  $$('[data-sell]').forEach((b) => (b.onclick = () => openSellLeftover(b.dataset.sell)));
   $$('[data-edit]').forEach((b) => (b.onclick = () => openProductModal(b.dataset.edit)));
   $$('[data-toggle]').forEach((b) => (b.onclick = () => toggleVisibility(b.dataset.toggle)));
   $$('[data-delete]').forEach((b) => (b.onclick = () => removeProduct(b.dataset.delete)));
@@ -3951,6 +3954,116 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !claimTabActive() || trackerBusy) return;
   if (Date.now() - trackerLoadedAt > 60 * 1000) loadClaimTracker();
 });
+
+/* ------------------------------------------- add a claim from leftovers --- */
+// A leftover someone bought directly (a DM, a deal at a show): onto their bill, at the
+// price agreed (claimSale.sellLeftover).
+
+let slPicked = null;
+const slSellable = (p) => p.channel === 'claim' && p.qty > 0 && ['live', 'hidden', 'draft'].includes(p.status);
+
+function slRenderPicked() {
+  const p = slPicked;
+  $('#slPicked').classList.toggle('hidden', !p);
+  $('#slSearch').classList.toggle('hidden', Boolean(p));
+  $('#slResults').innerHTML = '';
+  if (!p) return;
+  $('#slPicked').innerHTML = `${p.image ? `<img src="${esc(p.image)}" alt="">` : ''}
+    <div><b>${esc(p.name)}</b><div class="small muted">${esc([p.number, p.set, p.variant !== 'Normal' ? p.variant : ''].filter(Boolean).join(' · '))}</div>
+      <div class="small muted">Listed at ${money(p.price)}${p.status === 'live' ? '' : ' · not on the site'}</div></div>
+    <button type="button" class="btn" data-sl-change>Change</button>`;
+  $('#slPriceHint').textContent = `Listed at ${money(p.price)}. Change it if you agreed a different price.`;
+}
+
+function slRenderResults() {
+  const q = $('#slSearch').value.trim().toLowerCase();
+  const words = q.split(/\s+/).filter(Boolean);
+  const list = productCache
+    .filter(slSellable)
+    .filter((p) => !words.length || words.every((w) => [p.name, p.number, p.set, p.variant].join(' ').toLowerCase().includes(w)))
+    .slice(0, 8);
+  $('#slResults').innerHTML = !productCache.some(slSellable)
+    ? '<div class="small muted sl-empty">No leftovers in stock right now.</div>'
+    : list.length
+      ? list
+          .map(
+            (p) => `<button type="button" class="sl-result" data-sl-pick="${esc(p.id)}">
+              ${p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy">` : '<span class="sl-noimg"></span>'}
+              <span><b>${esc(p.name)}</b> <span class="muted">${esc([p.number, p.set].filter(Boolean).join(' · '))}</span></span>
+              <span class="sl-price">${money(p.price)}</span>
+            </button>`
+          )
+          .join('')
+      : '<div class="small muted sl-empty">No leftover matches that.</div>';
+}
+
+/** Opens the form, with `productId` already picked when it came from a leftover's row. */
+async function openSellLeftover(productId = '') {
+  $('#slError').classList.add('hidden');
+  $('#slBuyer').value = '';
+  $('#slSearch').value = '';
+  $('#slPriceHint').textContent = 'Change it if you agreed a different price.';
+  try {
+    if (!productCache.length || productId) productCache = await api('/api/admin/products');
+    if (!trackerOrders.length) trackerOrders = await api('/api/admin/claim-orders');
+  } catch (err) {
+    return toast(err.message, true);
+  }
+  const handles = [...new Set(trackerOrders.map((o) => o.telegram).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  $('#slBuyers').innerHTML = handles.map((h) => `<option value="${esc(h)}">`).join('');
+  slPicked = productId ? productCache.find((p) => p.id === productId && slSellable(p)) || null : null;
+  $('#slPrice').value = slPicked ? slPicked.price : '';
+  slRenderPicked();
+  if (!slPicked) slRenderResults();
+  openModal('#sellLeftoverModal');
+  (slPicked ? $('#slBuyer') : $('#slSearch')).focus();
+}
+
+$('#slSearch').addEventListener('input', slRenderResults);
+$('#sellLeftoverModal').addEventListener('click', (e) => {
+  const pick = e.target.closest('[data-sl-pick]');
+  if (pick) {
+    slPicked = productCache.find((p) => p.id === pick.dataset.slPick) || null;
+    if (slPicked) $('#slPrice').value = slPicked.price;
+    slRenderPicked();
+    $('#slBuyer').focus();
+    return;
+  }
+  if (e.target.closest('[data-sl-change]')) {
+    slPicked = null;
+    slRenderPicked();
+    slRenderResults();
+    $('#slSearch').focus();
+  }
+});
+$('#slSave').addEventListener('click', async () => {
+  const err = (m) => {
+    $('#slError').textContent = m;
+    $('#slError').classList.remove('hidden');
+  };
+  if (!slPicked) return err('Pick the card they bought.');
+  const buyer = $('#slBuyer').value.trim();
+  if (!buyer) return err('Enter the buyer\'s @username.');
+  const price = Number($('#slPrice').value);
+  if (!(price > 0)) return err('Enter the price they are paying.');
+  $('#slSave').disabled = true;
+  try {
+    const r = await api('/api/admin/claim-sales/sell-leftover', {
+      method: 'POST',
+      body: JSON.stringify({ productId: slPicked.id, buyer, price }),
+    });
+    closeModals();
+    toast(`${r.name} (${money(r.price)}) added to ${r.buyer}'s ${r.newBill ? 'new bill' : 'bill'} ${r.orderId}. Send them the updated bill.`);
+    productCache = productCache.filter((p) => p.id !== slPicked.id);
+    if (claimTabActive()) loadClaimTracker();
+    else loadProducts();
+  } catch (e) {
+    err(e.message);
+  } finally {
+    $('#slSave').disabled = false;
+  }
+});
+$('#claimAddFromLeftovers').addEventListener('click', () => openSellLeftover());
 
 /* -------------------------------------------------- claim sale leftovers --- */
 
