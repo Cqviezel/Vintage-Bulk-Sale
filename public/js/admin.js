@@ -702,16 +702,17 @@ function renderInventoryList(list, q) {
   $('#inventoryBody').innerHTML = pageItems.length
     ? pageItems
         .map(
-          (p) => `<tr>
-      <td><img src="${esc(p.image || LOGO)}" alt="" style="width:30px;height:40px;object-fit:contain" onerror="this.onerror=null;this.src='${LOGO}'"></td>
-      <td>${esc(p.name)}<div class="small muted">${esc(p.number)}${p.channel === 'claim' && p.claimSale ? ` &middot; ${esc(claimSaleLabel(p.claimSale))}` : ''}</div></td>
-      <td>${esc(p.set)}</td>
-      <td>${esc(p.condition)}</td>
-      <td>${p.variant && p.variant !== 'Normal' ? esc(p.variant) : '<span class="muted">Normal</span>'}</td>
-      <td>${money(p.price)}</td>
-      <td>${p.qty}</td>
-      <td><span class="status status-${esc(p.status)}">${esc(p.status)}</span></td>
-      <td>${rowActionsHtml(p)}</td>
+          (p) => `<tr class="inv-row">
+      <td class="inv-img"><img src="${esc(p.image || LOGO)}" alt="" style="width:30px;height:40px;object-fit:contain" onerror="this.onerror=null;this.src='${LOGO}'"></td>
+      <td class="inv-name">${esc(p.name)}<div class="small muted">${esc(p.number)}${p.channel === 'claim' && p.claimSale ? ` &middot; ${esc(claimSaleLabel(p.claimSale))}` : ''}</div>
+        <div class="small muted inv-meta">${esc([p.set, p.condition, p.variant && p.variant !== 'Normal' ? p.variant : '', `qty ${p.qty}`].filter(Boolean).join(' · '))}</div></td>
+      <td class="inv-col">${esc(p.set)}</td>
+      <td class="inv-col">${esc(p.condition)}</td>
+      <td class="inv-col">${p.variant && p.variant !== 'Normal' ? esc(p.variant) : '<span class="muted">Normal</span>'}</td>
+      <td class="inv-price">${money(p.price)}</td>
+      <td class="inv-col">${p.qty}</td>
+      <td class="inv-status"><span class="status status-${esc(p.status)}">${esc(p.status)}</span></td>
+      <td class="inv-actions">${rowActionsHtml(p)}</td>
     </tr>`
         )
         .join('')
@@ -3439,7 +3440,7 @@ function trackerRow(o) {
       </td>
       <td><span class="trk-sale">${esc(saleLabel(o.sale))}</span><div class="small muted">${esc(o.id)}</div>${billNote}</td>
       <td class="trk-cards"><span class="small">${esc(o.items.map((i) => i.label).join(', '))}</span><div class="small muted">${o.items.length} card${o.items.length === 1 ? '' : 's'}</div></td>
-      <td class="r"><b>${money(o.total)}</b>${o.fee ? `<div class="small muted">incl. ${money(o.fee)} mailing</div>` : isMailPaid(o) ? '<div class="small muted">mailing already paid</div>' : isHeld(o) ? '<div class="small muted">mailing later</div>' : ''}</td>
+      <td class="r"><b>${money(o.total)}</b>${o.fee ? `<div class="small muted">incl. ${money(o.fee)} mailing</div>` : isMailPaid(o) ? '<div class="small muted" title="Mailing was paid on an earlier order">mailing paid</div>' : isHeld(o) ? '<div class="small muted">mailing later</div>' : ''}</td>
       <td><select class="trk-delivery" data-delivery aria-label="Delivery"${cancelled ? ' disabled' : ''}>
         <option value="mail"${delivery === 'mail' ? ' selected' : ''}>Mail</option>
         <option value="mailpaid"${delivery === 'mailpaid' ? ' selected' : ''} title="Mailed, but the buyer already paid mailing on an earlier order">Mail – Paid</option>
