@@ -46,6 +46,23 @@ function esc(s) {
     .replace(/'/g, '&#39;');
 }
 
+/** Every date the admin shows reads the same way: "6 Jan 2027". A bare "2027-01-06" is
+    taken as that day here, not as midnight UTC. */
+function fmtDay(iso) {
+  if (!iso) return '';
+  const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso + 'T00:00:00' : iso);
+  return isNaN(d) ? '' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+/** "21 – 27 Dec 2026", "28 Nov – 4 Dec 2026", "28 Dec 2026 – 3 Jan 2027". */
+function fmtDayRange(from, to) {
+  const a = fmtDay(from).split(' ');
+  const b = fmtDay(to).split(' ');
+  if (a.length < 3 || b.length < 3) return [fmtDay(from), fmtDay(to)].filter(Boolean).join(' – ');
+  if (a[2] !== b[2]) return `${a.join(' ')} – ${b.join(' ')}`;
+  if (a[1] !== b[1]) return `${a[0]} ${a[1]} – ${b.join(' ')}`;
+  return a[0] === b[0] ? b.join(' ') : `${a[0]} – ${b.join(' ')}`;
+}
+
 function slug(s) {
   return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-');
 }
@@ -58,6 +75,58 @@ function toast(msg, isError, ms) {
   clearTimeout(toast._timer);
   toast._timer = setTimeout(() => t.classList.remove('show'), ms || (isError ? 4500 : 2000));
 }
+
+/**
+ * The admin's own "are you sure?" box, in place of the browser's grey confirm()/prompt().
+ * It sits above any open modal and closes only itself, so asking from inside the order
+ * or product window leaves that window open. Resolves to true (OK) or false (Cancel,
+ * Escape, a click outside). With typed: 'WORD', OK only unlocks once WORD is typed.
+ *   await ask({ title, body, ok: 'Delete', danger: true })
+ */
+let askDone = null;
+function ask(opts) {
+  const o = typeof opts === 'string' ? { title: opts } : opts;
+  if (askDone) askDone(false);
+  const bg = $('#askModal');
+  const okBtn = $('#askOk');
+  const input = $('#askInput');
+  $('#askTitle').textContent = o.title || 'Are you sure?';
+  $('#askBody').textContent = o.body || '';
+  $('#askBody').classList.toggle('hidden', !o.body);
+  okBtn.textContent = o.ok || 'OK';
+  okBtn.className = `btn ${o.danger ? 'danger-solid' : 'primary'}`;
+  $('#askCancel').textContent = o.cancel || 'Cancel';
+  input.classList.toggle('hidden', !o.typed);
+  input.value = '';
+  input.placeholder = o.typed ? `Type ${o.typed}` : '';
+  const unlocked = () => !o.typed || input.value.trim().toUpperCase() === o.typed;
+  okBtn.disabled = !unlocked();
+  input.oninput = () => (okBtn.disabled = !unlocked());
+  const returnFocus = document.activeElement;
+  bg.classList.add('show');
+  trapFocus(bg);
+  (o.typed ? input : o.danger ? $('#askCancel') : okBtn).focus();
+  return new Promise((resolve) => {
+    askDone = (answer) => {
+      askDone = null;
+      bg.classList.remove('show');
+      bg.onkeydown = null;
+      if (returnFocus && typeof returnFocus.focus === 'function') returnFocus.focus();
+      resolve(Boolean(answer));
+    };
+  });
+}
+$('#askOk').onclick = () => askDone && askDone(true);
+$('#askCancel').onclick = () => askDone && askDone(false);
+$('#askModal').onclick = (e) => {
+  if (e.target === e.currentTarget && askDone) askDone(false);
+};
+$('#askInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !$('#askOk').disabled) {
+    e.preventDefault();
+    askDone(true);
+  }
+});
 
 async function api(url, options = {}) {
   const res = await fetch(url, {
@@ -171,15 +240,21 @@ function goTracker(filter) {
   showTab('claimLeftovers');
 }
 
+// Each job, in the order the work happens. "only" rows (overdue) hide when there are none;
+// the rest stay and show a tick, so the page reads as the whole bill → pay → pack → mail flow.
 const TODOS = [
-  { key: 'claimOverdue', tone: 'warn', title: 'Overdue claim payments', sub: 'Billed over 24 hours ago. Open one and Copy Reminder.', go: () => goTracker('overdue') },
-  { key: 'claimBill', title: 'Claim bills to send', sub: 'Copy each bill and send it to the buyer on Telegram.', go: () => goTracker('bill') },
-  { key: 'shopPay', title: 'Shop payments to check', sub: 'Check PayNow, then mark each one paid.', go: () => goOrders('pay') },
-  { key: 'claimPay', title: 'Claim payments to check', sub: 'Billed and waiting. Mark paid when the money is in.', go: () => goTracker('pay') },
-  { key: 'shopPack', title: 'Shop orders to pack', sub: 'Paid and ready to pack.', go: () => goOrders('pack') },
-  { key: 'claimPack', title: 'Claim orders to pack', sub: 'Paid and ready to pack.', go: () => goTracker('pack') },
-  { key: 'shopShip', title: 'Shop orders to mail', sub: 'Packed. Add the tracking number when you mail them.', go: () => goOrders('ship') },
-  { key: 'claimShip', title: 'Claim orders to mail', sub: 'Packed and ready to go out.', go: () => goTracker('ship') },
+  { key: 'shopPay', title: 'Payments to check', sub: 'Check PayNow, then mark each one paid.', go: () => goOrders('pay') },
+  { key: 'shopPack', title: 'To pack', sub: 'Paid and ready to pack.', go: () => goOrders('pack') },
+  { key: 'shopShip', title: 'To mail', sub: 'Packed. Add the tracking number when you mail them.', go: () => goOrders('ship') },
+  { key: 'claimBill', title: 'Bills to send', sub: 'Copy each bill and send it to the buyer on Telegram.', go: () => goTracker('bill') },
+  { key: 'claimOverdue', tone: 'warn', only: true, title: 'Overdue payments', sub: 'Billed over 24 hours ago. Open one and Copy Reminder.', go: () => goTracker('overdue') },
+  { key: 'claimPay', title: 'Payments to check', sub: 'Billed and waiting. Mark paid when the money is in.', go: () => goTracker('pay') },
+  { key: 'claimPack', title: 'To pack', sub: 'Paid and ready to pack.', go: () => goTracker('pack') },
+  { key: 'claimShip', title: 'To mail', sub: 'Packed and ready to go out.', go: () => goTracker('ship') },
+];
+const TODO_GROUPS = [
+  { name: 'Shop Orders', tab: 'orders', keys: ['shopPay', 'shopPack', 'shopShip'], notes: ['shopPickup'], go: () => goOrders('open') },
+  { name: 'Claim Sales', tab: 'claimLeftovers', keys: ['claimBill', 'claimOverdue', 'claimPay', 'claimPack', 'claimShip'], notes: ['claimHold'], go: () => goTracker('open') },
 ];
 // Worth knowing, not urgent.
 const TODO_NOTES = [
@@ -227,30 +302,38 @@ function renderToday(work) {
   for (const msg of work.errors) if (msg) alerts.push({ tone: 'error', text: `Couldn't load everything: ${msg}` });
   updateBadges(counts, alerts);
 
-  const due = TODOS.filter((t) => counts[t.key] > 0);
-  const total = due.reduce((n, t) => n + counts[t.key], 0);
+  const total = TODOS.reduce((n, t) => n + (counts[t.key] || 0), 0);
   const when = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
   $('#todayDate').textContent = `${when} · ${total ? `${total} thing${total === 1 ? '' : 's'} to do` : 'nothing waiting'}`;
 
-  $('#todoList').innerHTML = due.length
-    ? due
-        .map(
-          (t) => `<button class="todo-card${t.tone ? ' ' + t.tone : ''}" type="button" data-todo="${t.key}">
-            <strong>${counts[t.key]}</strong>
-            <span><b>${esc(t.title)}</b><span class="small muted">${esc(t.sub)}</span></span>
-            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
-          </button>`
-        )
-        .join('')
-    : `<div class="todo-empty"><b>All caught up.</b> No bills to send, payments to check or parcels to pack right now.</div>`;
-
-  const notes = TODO_NOTES.filter((n) => counts[n.key] > 0);
-  if (notes.length) {
-    $('#todoList').insertAdjacentHTML(
-      'beforeend',
-      `<div class="todo-notes">${notes.map((n) => `<button type="button" class="todo-note" data-todo-note="${n.key}">${esc(n.label(counts[n.key]))} →</button>`).join('')}</div>`
-    );
-  }
+  const row = (t) => {
+    const n = counts[t.key] || 0;
+    if (!n) {
+      return `<div class="todo-row done">
+        <strong aria-hidden="true">✓</strong>
+        <span><b>${esc(t.title)}</b><span class="small muted">Nothing waiting</span></span>
+      </div>`;
+    }
+    return `<button class="todo-row${t.tone ? ' ' + t.tone : ''}" type="button" data-todo="${t.key}">
+      <strong>${n}</strong>
+      <span><b>${esc(t.title)}</b><span class="small muted">${esc(t.sub)}</span></span>
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+    </button>`;
+  };
+  $('#todoList').innerHTML = TODO_GROUPS.map((g) => {
+    const steps = g.keys.map((k) => TODOS.find((t) => t.key === k)).filter((t) => !t.only || counts[t.key] > 0);
+    const left = steps.reduce((n, t) => n + (counts[t.key] || 0), 0);
+    const notes = TODO_NOTES.filter((n) => g.notes.includes(n.key) && counts[n.key] > 0);
+    return `<section class="todo-group" aria-label="${esc(g.name)}">
+      <div class="todo-group-head">
+        <h3>${esc(g.name)}</h3>
+        <span class="small muted">${left ? `${left} to do` : 'All caught up'}</span>
+        <a href="#" data-todo-group="${g.tab}">Open →</a>
+      </div>
+      ${steps.map(row).join('')}
+      ${notes.length ? `<div class="todo-notes">${notes.map((n) => `<button type="button" class="todo-note" data-todo-note="${n.key}">${esc(n.label(counts[n.key]))} →</button>`).join('')}</div>` : ''}
+    </section>`;
+  }).join('');
 
   $('#todayAlerts').innerHTML = alerts
     .map(
@@ -272,7 +355,12 @@ $('#todoList').addEventListener('click', (e) => {
   const card = e.target.closest('[data-todo]');
   if (card) return (TODOS.find((t) => t.key === card.dataset.todo) || {}).go?.();
   const note = e.target.closest('[data-todo-note]');
-  if (note) (TODO_NOTES.find((n) => n.key === note.dataset.todoNote) || {}).go?.();
+  if (note) return (TODO_NOTES.find((n) => n.key === note.dataset.todoNote) || {}).go?.();
+  const group = e.target.closest('[data-todo-group]');
+  if (group) {
+    e.preventDefault();
+    (TODO_GROUPS.find((g) => g.tab === group.dataset.todoGroup) || {}).go?.();
+  }
 });
 
 let workInFlight = null;
@@ -548,8 +636,8 @@ function renderAnalytics(data) {
   $('#anTgShare').textContent = data.summary.revenue > 0 ? `${Math.round((tg.revenue / data.summary.revenue) * 100)}%` : '—';
 
   $('#anChartRange').textContent = data.range.from
-    ? `${data.range.from} to ${data.range.to}`
-    : `Through ${data.range.to}`;
+    ? fmtDayRange(data.range.from, data.range.to)
+    : `Up to ${fmtDay(data.range.to)}`;
   $('#anChart').innerHTML = svgBarChart(
     data.daily,
     (d) => d.revenue,
@@ -872,7 +960,7 @@ async function toggleVisibility(id) {
 async function removeProduct(id) {
   const p = productCache.find((x) => x.id === id);
   if (!p) return;
-  if (!confirm(`Delete "${p.name}"? Past orders keep their own copy of the details.`)) return;
+  if (!(await ask({ title: `Delete "${p.name}"?`, body: 'Past orders keep their own copy of the details.', ok: 'Delete', danger: true }))) return;
   try {
     await api(`/api/admin/products/${encodeURIComponent(id)}`, { method: 'DELETE' });
     await Promise.all([loadProducts(), loadStats()]);
@@ -932,7 +1020,7 @@ function openProductModal(id) {
 /**
  * The server refuses (409 'existing_listing') an add that would change the price of a
  * card that's already listed, or take a live listing off sale, until it's confirmed.
- * Returns true/false for the admin's answer, or null when err is some other error.
+ * Resolves to true/false for the admin's answer, or null when err is some other error.
  */
 function confirmListingOverwrite(err) {
   if (!err || err.status !== 409 || !err.data || err.data.code !== 'existing_listing') return null;
@@ -949,11 +1037,13 @@ function confirmListingOverwrite(err) {
     return `• ${c.name} (${detail})\n   You have ${c.qty} listed. Change: ${changes.join(', ')}`;
   });
   if (conflicts.length > 10) lines.push(`…and ${conflicts.length - 10} more`);
-  return window.confirm(
-    `${conflicts.length === 1 ? 'This card is' : 'These cards are'} already listed:\n\n${lines.join('\n')}\n\n` +
-      'OK = add the new copies to the existing listing and use the new price/status.\n' +
-      'Cancel = go back without saving anything.'
-  );
+  return ask({
+    title: `${conflicts.length === 1 ? 'This card is' : 'These cards are'} already listed`,
+    body:
+      `${lines.join('\n')}\n\n` +
+      'Add to Listing puts the new copies on the existing listing and uses the new price and status. Cancel goes back without saving anything.',
+    ok: 'Add to Listing',
+  });
 }
 
 /** POSTs new cards, asking first if that would overwrite an existing listing's price.
@@ -962,7 +1052,7 @@ async function postNewCards(url, payload) {
   try {
     return await api(url, { method: 'POST', body: JSON.stringify(payload) });
   } catch (err) {
-    const ok = confirmListingOverwrite(err);
+    const ok = await confirmListingOverwrite(err);
     if (ok === null) throw err;
     if (!ok) return null;
     return api(url, { method: 'POST', body: JSON.stringify({ ...payload, confirmOverwrite: true }) });
@@ -1243,7 +1333,7 @@ $('#openBulkImport').onclick = () => {
 
 async function backfillArtist() {
   const button = $('#backfillArtist');
-  if (!confirm('Look up the artist for every product missing one? This can take a minute for a large catalogue.')) {
+  if (!(await ask({ title: 'Look up missing artists?', body: 'Finds the artist for every product missing one. This can take a minute for a large catalogue.', ok: 'Look Up' }))) {
     return;
   }
 
@@ -1569,8 +1659,8 @@ $('#openAddCards').onclick = openAddCards;
 $$('#acMode button').forEach((b) => (b.onclick = () => acSetMode(b.dataset.mode)));
 $('#acBack').onclick = acBackToSets;
 $('#acSearch').oninput = () => (ac.mode === 'pokemon' ? acScheduleSearch() : acRenderResults());
-$('#acClear').onclick = () => {
-  if (ac.tray.length && !confirm('Remove every card from the list?')) return;
+$('#acClear').onclick = async () => {
+  if (ac.tray.length && !(await ask({ title: 'Remove every card from the list?', ok: 'Remove All', danger: true }))) return;
   ac.tray = [];
   acRenderTray();
   acRenderResults();
@@ -1880,7 +1970,7 @@ function isDeletableOrder(o) {
 async function removeOrder(id) {
   const o = orderCache.find((x) => x.id === id);
   if (!o) return;
-  if (!confirm(`Delete order ${o.id}? This cannot be undone.`)) return;
+  if (!(await ask({ title: `Delete order ${o.id}?`, body: 'This cannot be undone.', ok: 'Delete Order', danger: true }))) return;
   try {
     await api(`/api/admin/orders/${encodeURIComponent(id)}`, { method: 'DELETE' });
     closeModals();
@@ -1916,17 +2006,21 @@ async function cancelOrder(id) {
   if (o && orderDone(o)) {
     // The cards have gone out. Putting them back on sale is only right if the parcel
     // came back, so this needs more than a single click on OK.
-    const typed = prompt(
-      `Order ${o.id} has already been ${o.status === 'completed' ? 'completed' : 'shipped'}.\n\n` +
+    const sure = await ask({
+      title: `Order ${o.id} has already been ${o.status === 'completed' ? 'completed' : 'shipped'}`,
+      body:
         'Cancelling puts its cards back on sale on the storefront. Only do this if the cards came back to you ' +
-        '(e.g. a returned parcel), or they could be sold twice.\n\nType RESTOCK to cancel and restock anyway.'
-    );
-    if (typed === null) return;
-    if (typed.trim().toUpperCase() !== 'RESTOCK') return toast('Not cancelled: type RESTOCK to confirm.', true);
+        '(e.g. a returned parcel), or they could be sold twice.\n\nType RESTOCK to cancel and restock anyway.',
+      typed: 'RESTOCK',
+      ok: 'Cancel and Restock',
+      cancel: 'Keep Order',
+      danger: true,
+    });
+    if (!sure) return;
     await advanceOrder(id, 'cancelled', { restockShipped: true });
     return;
   }
-  if (!confirm('Cancel this order and return its cards to the storefront?')) return;
+  if (!(await ask({ title: 'Cancel this order?', body: 'Its cards go back on sale on the storefront.', ok: 'Cancel Order', cancel: 'Keep Order', danger: true }))) return;
   await advanceOrder(id, 'cancelled');
 }
 
@@ -2337,7 +2431,7 @@ async function saveReview() {
 async function removeReview(id) {
   const r = reviewCache.find((x) => x.id === id);
   if (!r) return;
-  if (!confirm(`Remove ${r.name}'s review from the site?`)) return;
+  if (!(await ask({ title: `Remove ${r.name}'s review?`, body: 'It comes off the storefront.', ok: 'Remove', danger: true }))) return;
   try {
     await api(`/api/admin/reviews/${encodeURIComponent(id)}`, { method: 'DELETE' });
     await loadReviews();
@@ -2492,11 +2586,9 @@ $('#pickupList').addEventListener('click', async (e) => {
     const who = b.buyer || b.telegram || 'this buyer';
     const msg =
       o.status === 'awaiting payment'
-        ? `Set ${o.id} aside for ${who} to collect at this show?${o.fee > 0 ? `\n\nIts ${money(o.fee)} mailing fee is removed.` : ''}`
-        : `Set ${o.id} aside for ${who} to collect at this show?${
-            o.fee > 0 ? `\n\nThey already paid ${money(o.fee)} for mailing on it. That stays as paid, so refund or credit it yourself if you want to.` : ''
-          }`;
-    if (!confirm(msg)) return;
+        ? o.fee > 0 ? `Its ${money(o.fee)} mailing fee is removed.` : ''
+        : o.fee > 0 ? `They already paid ${money(o.fee)} for mailing on it. That stays as paid, so refund or credit it yourself if you want to.` : '';
+    if (!(await ask({ title: `Set ${o.id} aside for ${who} to collect at this show?`, body: msg, ok: 'Collect Here' }))) return;
     move.disabled = true;
     try {
       await api(`/api/admin/pickups/${encodeURIComponent(o.id)}/move`, { method: 'POST', body: JSON.stringify({ show: pickupData.show }) });
@@ -2512,7 +2604,7 @@ $('#pickupList').addEventListener('click', async (e) => {
   if (!b) return;
   const undo = btn.dataset.collect === 'undo';
   const due = b.orders.filter((o) => o.status === 'awaiting payment').reduce((n, o) => n + o.total, 0);
-  if (!undo && due && !confirm(`${b.buyer || b.telegram} hasn't paid ${money(due)} yet.\n\nMark it paid and collected?`)) return;
+  if (!undo && due && !(await ask({ title: `${b.buyer || b.telegram} hasn't paid ${money(due)} yet`, body: 'Mark it paid and collected?', ok: 'Paid and Collected' }))) return;
   btn.disabled = true;
   try {
     for (const o of b.orders) {
@@ -2642,7 +2734,7 @@ async function saveTradeShow() {
 async function removeTradeShow(id) {
   const s = tradeShowCache.find((x) => x.id === id);
   if (!s) return;
-  if (!confirm(`Delete "${s.venue}"?`)) return;
+  if (!(await ask({ title: `Delete "${s.venue}"?`, ok: 'Delete', danger: true }))) return;
   try {
     await api(`/api/admin/trade-shows/${encodeURIComponent(id)}`, { method: 'DELETE' });
     await loadTradeShows();
@@ -2690,7 +2782,7 @@ function renderPromoCodeRows() {
             }</td>
             <td>${esc(formatDiscount(p))}</td>
             <td>${p.usedCount}${p.maxUses ? ` / ${p.maxUses}` : ''}</td>
-            <td>${esc(p.expiresAt) || '—'}</td>
+            <td>${esc(fmtDay(p.expiresAt)) || '—'}</td>
             <td>${p.minSubtotal ? money(p.minSubtotal) : '—'}</td>
             <td><span class="status status-${p.active ? 'live' : 'hidden'}">${p.active ? 'active' : 'inactive'}</span></td>
             <td><div class="row-actions">
@@ -2790,11 +2882,11 @@ async function removePromoCode(code) {
   const p = promoCodeCache.find((x) => x.code === code);
   const warning =
     p && p.kind === 'referral'
-      ? '\n\nThis is a member\'s referral code: deleting it breaks the link they share with friends. Deactivate it instead to keep it on record.'
+      ? 'This is a member\'s referral code: deleting it breaks the link they share with friends. Deactivate it instead to keep it on record.'
       : p && p.kind === 'reward'
-        ? '\n\nThis is a member\'s thank-you reward code; deleting it takes the reward away from them.'
+        ? 'This is a member\'s thank-you reward code; deleting it takes the reward away from them.'
         : '';
-  if (!confirm(`Delete promo code "${code}"?${warning}`)) return;
+  if (!(await ask({ title: `Delete promo code "${code}"?`, body: warning, ok: 'Delete', danger: true }))) return;
   try {
     await api(`/api/admin/promo-codes/${encodeURIComponent(code)}`, { method: 'DELETE' });
     await loadPromoCodes();
@@ -2903,7 +2995,7 @@ $('#hubPostBtn').onclick = async () => {
     out.textContent = err.message;
     return;
   }
-  if (!confirm('Post the hub message to its topic now and pin it? Your other pinned posts stay pinned.')) return;
+  if (!(await ask({ title: 'Post and pin the hub message now?', body: 'Your other pinned posts stay pinned.', ok: 'Post and Pin' }))) return;
   button.disabled = true;
   try {
     const r = await api('/api/admin/hub/post', { method: 'POST' });
@@ -2961,10 +3053,13 @@ $('#redoRestockBtn').onclick = async () => {
   const l = lastRestock;
   if (!l) return;
   if (
-    !confirm(
-      `Post the last restock again as a picture?\n\n${l.cards} card${l.cards === 1 ? '' : 's'} (${l.setNames.join(', ') || 'no set'}). ` +
-        `The new post goes out first, then the old ${l.messages} message${l.messages === 1 ? '' : 's'} ${l.messages === 1 ? 'is' : 'are'} deleted from the channel.`
-    )
+    !(await ask({
+      title: 'Post the last restock again as a picture?',
+      body:
+        `${l.cards} card${l.cards === 1 ? '' : 's'} (${l.setNames.join(', ') || 'no set'}). ` +
+        `The new post goes out first, then the old ${l.messages} message${l.messages === 1 ? '' : 's'} ${l.messages === 1 ? 'is' : 'are'} deleted from the channel.`,
+      ok: 'Post Again',
+    }))
   )
     return;
   const btn = $('#redoRestockBtn');
@@ -2991,10 +3086,6 @@ $('#redoRestockBtn').onclick = async () => {
 
 /* ------------------------------------------------------- store credit --- */
 
-const fmtDay = (iso) => {
-  const d = new Date(iso);
-  return isNaN(d) ? '' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-};
 const dollars = (n) => '$' + Number(n || 0).toFixed(2);
 
 function renderCredit(data) {
@@ -3223,7 +3314,7 @@ $('#uploadPaynowQr').onclick = () => {
 };
 
 $('#removePaynowQr').onclick = async () => {
-  if (!confirm('Remove the PayNow QR? Buyers will only see the text instructions.')) return;
+  if (!(await ask({ title: 'Remove the PayNow QR?', body: 'Buyers will only see the text instructions.', ok: 'Remove', danger: true }))) return;
   try {
     await api('/api/admin/settings', { method: 'PUT', body: JSON.stringify({ paynowQr: '' }) });
     currentPaynowQr = '';
@@ -3712,10 +3803,11 @@ async function runTrackerBulk(act) {
   const skipped = trackerPicked.size - targets.length;
   if (
     targets.length > 1 &&
-    !confirm(
-      `Mark ${targets.length} orders as ${step.done}?` +
-        (skipped ? `\n\n${skipped} selected order${skipped === 1 ? ' is' : 's are'} at a different step and will be left alone.` : '')
-    )
+    !(await ask({
+      title: `Mark ${targets.length} orders as ${step.done}?`,
+      body: skipped ? `${skipped} selected order${skipped === 1 ? ' is' : 's are'} at a different step and will be left alone.` : '',
+      ok: `Mark ${targets.length} ${step.done[0].toUpperCase()}${step.done.slice(1)}`,
+    }))
   )
     return;
   trackerBusy = true;
@@ -3862,11 +3954,15 @@ $('#trackerBody').addEventListener('click', async (e) => {
     const last = o.items.length === 1;
     const paid = o.status !== 'awaiting payment';
     if (
-      !confirm(
-        `Unclaim "${item.label}" (${money(item.price)}) from ${o.buyer}?\n\nIt comes off the bill and goes on /leftovers.` +
+      !(await ask({
+        title: `Unclaim "${item.label}" (${money(item.price)}) from ${o.buyer}?`,
+        body:
+          'It comes off the bill and goes on /leftovers.' +
           (last ? ' It is their only card on this order, so the order is deleted.' : ' The bill is marked unbilled so you can send the new total.') +
-          (paid ? '\n\nThis order is already paid; refund the buyer yourself.' : '')
-      )
+          (paid ? '\n\nThis order is already paid; refund the buyer yourself.' : ''),
+        ok: 'Unclaim',
+        danger: true,
+      }))
     )
       return;
     unclaim.disabled = true;
@@ -4257,7 +4353,7 @@ async function loadClaimStatus() {
     const r = s.lastRun;
     const when = r ? new Date(r.at).toLocaleString() : '';
     if (!s.userbotConfigured) {
-      box.className = 'notice error';
+      box.className = 'notice warn';
       box.innerHTML = '<b>Not running:</b> the Telegram userbot isn\'t set up on the server, so leftovers can\'t be read. Log it in and set <code>TELEGRAM_USERBOT_SESSION</code> on Railway.';
     } else if (!r) {
       box.className = 'notice';
@@ -4425,7 +4521,10 @@ $$('.modal-bg').forEach((m) => {
   };
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') closeModals();
+  if (e.key !== 'Escape') return;
+  // Escape answers an open question box first, leaving the window behind it open.
+  if (askDone) return askDone(false);
+  closeModals();
 });
 
 loadProducts();
@@ -4485,7 +4584,7 @@ function renderBotSale() {
   const ch = d.channel || {};
   $('#bsChannel').innerHTML = ch.ok
     ? `<div class="notice">Posting to <b>${esc(ch.title || ch.chat)}</b> (${esc(ch.chat)}) as your bot.</div>`
-    : `<div class="notice error"><b>The bot can't post yet:</b> ${esc(ch.problem || 'unknown problem')}</div>`;
+    : `<div class="notice warn"><b>The bot can't post yet:</b> ${esc(ch.problem || 'unknown problem')}</div>`;
 
   const s = d.sale;
   const editable = !s || ['draft', 'scheduled', 'paused'].includes(s.status);
@@ -4670,10 +4769,11 @@ $('#bsAddPair').addEventListener('change', async (e) => {
   if (!files.length) return;
   const pairs = Math.floor(files.length / 2);
   const odd = files.length % 2 === 1;
-  if (odd && !confirm(
-    `You picked ${files.length} photos, an odd number, so the last one has no back.\n\n` +
-    `Add ${pairs ? `${pairs} card${pairs === 1 ? '' : 's'} with front + back and ` : ''}the last photo as a front-only card?`
-  )) return;
+  if (odd && !(await ask({
+    title: `You picked ${files.length} photos, an odd number`,
+    body: `The last one has no back. Add ${pairs ? `${pairs} card${pairs === 1 ? '' : 's'} with front + back and ` : ''}the last photo as a front-only card?`,
+    ok: 'Add Them',
+  }))) return;
   toast(`Uploading ${files.length} photos as ${pairs + (odd ? 1 : 0)} card${pairs + (odd ? 1 : 0) === 1 ? '' : 's'}…`);
   for (let i = 0; i < files.length; i += 2) {
     const front = files[i];
@@ -4738,12 +4838,12 @@ $('#bsCards').addEventListener('click', async (e) => {
   }
   if (e.target.closest('[data-swap]')) return bsCall(`/api/admin/bot-sale/cards/${id}/swap`, { method: 'POST' });
   if (e.target.closest('[data-unback]')) {
-    if (!confirm('Remove the back photo? The card will post with just the front.')) return;
+    if (!(await ask({ title: 'Remove the back photo?', body: 'The card will post with just the front.', ok: 'Remove', danger: true }))) return;
     return bsCall(`/api/admin/bot-sale/cards/${id}`, { method: 'PATCH', body: JSON.stringify({ back: '' }) });
   }
   if (e.target.closest('[data-merge]')) return bsCall(`/api/admin/bot-sale/cards/${id}/merge-up`, { method: 'POST' });
   if (e.target.closest('[data-remove]')) {
-    if (!confirm('Remove this card from the sale?')) return;
+    if (!(await ask({ title: 'Remove this card from the sale?', ok: 'Remove', danger: true }))) return;
     return bsCall(`/api/admin/bot-sale/cards/${id}`, { method: 'DELETE' });
   }
   if (e.target.closest('[data-test]')) {
@@ -4769,7 +4869,7 @@ $('#bsActions').addEventListener('click', async (e) => {
     await bsSaveSettings();
     const s = botSale.sale;
     const resume = s && s.status === 'paused';
-    if (!resume && !confirm(`Schedule ${bsSummary(s.cards).label} to post from ${sgWhen(s.startAt)}?`)) return;
+    if (!resume && !(await ask({ title: `Schedule ${bsSummary(s.cards).label}?`, body: `The bot starts posting from ${sgWhen(s.startAt)}.`, ok: 'Schedule' }))) return;
     const r = await bsCall('/api/admin/bot-sale/schedule', { method: 'POST' });
     if (r) toast(resume ? 'Resumed.' : 'Scheduled. The bot takes it from here.');
   }
@@ -4777,14 +4877,14 @@ $('#bsActions').addEventListener('click', async (e) => {
     await bsSaveSettings();
     const s = botSale.sale;
     const where = (botSale.channel && botSale.channel.chat) || 'your claim channel';
-    if (!confirm(`Start posting ${bsSummary(s.cards).label} in ${where} now?`)) return;
+    if (!(await ask({ title: `Start posting ${bsSummary(s.cards).label} now?`, body: `The first card goes up in ${where} straight away.`, ok: 'Start Now' }))) return;
     const r = await bsCall('/api/admin/bot-sale/start-now', { method: 'POST' });
     if (r) toast('Started. The first post goes up now.');
   }
   if (b.id === 'bsUnschedule') await bsCall('/api/admin/bot-sale/status', { method: 'POST', body: JSON.stringify({ status: 'draft' }) });
   if (b.id === 'bsPause') await bsCall('/api/admin/bot-sale/status', { method: 'POST', body: JSON.stringify({ status: 'paused' }) });
   if (b.id === 'bsStop') {
-    if (!confirm('Stop this sale? Cards not posted yet will not be posted, and you start a fresh sale next time.')) return;
+    if (!(await ask({ title: 'Stop this sale?', body: 'Cards not posted yet will not be posted, and you start a fresh sale next time.', ok: 'Stop Sale', danger: true }))) return;
     await bsCall('/api/admin/bot-sale/status', { method: 'POST', body: JSON.stringify({ status: 'stopped' }) });
   }
   loadBotSale();

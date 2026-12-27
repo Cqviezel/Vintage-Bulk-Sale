@@ -49,15 +49,15 @@
         </div>
         <div class="actions">
           <button class="btn" type="button" id="todayRefresh">Refresh</button>
-          <button class="btn" type="button" data-today-action="addCards">Add Cards</button>
+          <button class="btn" type="button" data-today-action="addCards">Add by Set or Pokémon</button>
           <button class="btn primary open-product-modal"><svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add Product</button>
         </div>
       </div>
 
+      <div id="todayAlerts" class="today-alerts"></div>
+
       <h2 class="today-h">To do</h2>
       <div class="todo-grid" id="todoList" aria-live="polite"><div class="small muted">Loading…</div></div>
-
-      <div id="todayAlerts" class="today-alerts"></div>
 
       <h2 class="today-h">Shop at a glance</h2>
       <div class="stats">
@@ -937,6 +937,18 @@
       <button class="close modal-close" aria-label="Close">&times;</button>
     </div>
     <div class="panel-body" id="restoreBody"></div>
+  </div>
+</div>
+
+<div class="ask-bg" id="askModal">
+  <div class="modal ask-modal" role="alertdialog" aria-modal="true" aria-labelledby="askTitle" aria-describedby="askBody">
+    <h2 id="askTitle"></h2>
+    <div class="ask-body" id="askBody"></div>
+    <input id="askInput" class="hidden" autocomplete="off" spellcheck="false" aria-label="Confirmation word">
+    <div class="ask-actions">
+      <button class="btn" id="askCancel" type="button">Cancel</button>
+      <button class="btn primary" id="askOk" type="button">OK</button>
+    </div>
   </div>
 </div>
 
