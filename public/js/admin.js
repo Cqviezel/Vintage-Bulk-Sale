@@ -1770,7 +1770,7 @@ function orderRow(o) {
     </td>
     <td><div class="ord-items"><span class="ord-thumbs">${thumbs}</span><span class="small">${esc(o.items.map((i) => i.name).join(', '))}</span></div>
       <div class="small muted">${o.items.length} card${o.items.length === 1 ? '' : 's'}${o.promoCode ? ` · code ${esc(o.promoCode)}` : ''}${o.creditUsed ? ` · ${money(o.creditUsed)} credit` : ''}</div></td>
-    <td class="r"><b>${money(o.total)}</b>${o.fee ? `<div class="small muted">incl. ${money(o.fee)} mailing</div>` : ''}</td>
+    <td class="r"><b>${money(o.total)}</b>${o.fee ? `<div class="small muted" title="Includes ${money(o.fee)} mailing">incl. mailing</div>` : ''}</td>
     <td><span class="ord-delivery">${pickup ? 'Pickup' : 'Mail'}</span>${
       o.pickupLabel ? `<div class="small muted trk-collect" title="${esc(o.pickupLabel)}">📍 ${esc(shortShowLabel(o.pickupLabel))}</div>` : ''
     }${trackingLinkHtml(o)}${
@@ -3440,7 +3440,7 @@ function trackerRow(o) {
       </td>
       <td><span class="trk-sale">${esc(saleLabel(o.sale))}</span><div class="small muted">${esc(o.id)}</div>${billNote}</td>
       <td class="trk-cards"><span class="small">${esc(o.items.map((i) => i.label).join(', '))}</span><div class="small muted">${o.items.length} card${o.items.length === 1 ? '' : 's'}</div></td>
-      <td class="r"><b>${money(o.total)}</b>${o.fee ? `<div class="small muted">incl. ${money(o.fee)} mailing</div>` : isMailPaid(o) ? '<div class="small muted" title="Mailing was paid on an earlier order">mailing paid</div>' : isHeld(o) ? '<div class="small muted">mailing later</div>' : ''}</td>
+      <td class="r"><b>${money(o.total)}</b>${o.fee ? `<div class="small muted" title="Includes ${money(o.fee)} mailing">incl. mailing</div>` : isMailPaid(o) ? '<div class="small muted" title="Mailing was paid on an earlier order">mailing paid</div>' : isHeld(o) ? '<div class="small muted">mailing later</div>' : ''}</td>
       <td><select class="trk-delivery" data-delivery aria-label="Delivery"${cancelled ? ' disabled' : ''}>
         <option value="mail"${delivery === 'mail' ? ' selected' : ''}>Mail</option>
         <option value="mailpaid"${delivery === 'mailpaid' ? ' selected' : ''} title="Mailed, but the buyer already paid mailing on an earlier order">Mail – Paid</option>

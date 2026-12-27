@@ -344,8 +344,8 @@ input[type="file"]::file-selector-button:hover{background:var(--border)}
 .tracker-filter button.active{border-color:var(--brand);background:var(--brand);color:#fff;box-shadow:none}
 .tracker-filter button span{height:19px;min-width:20px;border:0;background:var(--hover);color:var(--text-2)}
 .tracker-filter button.active span{background:rgba(255,255,255,.22);color:#fff}
-.tracker-head .panel-controls{flex:1 1 420px;justify-content:flex-end}
-.tracker-head .panel-controls input[type="search"]{flex:1 1 200px;max-width:280px}
+.tracker-head .panel-controls{flex:1 1 100%;justify-content:flex-start}
+.tracker-head .panel-controls input[type="search"]{flex:1 1 220px;max-width:none}
 table.tracker td{padding:10px 7px}
 table.tracker th{padding:0 7px}
 table.tracker td:first-child,table.tracker th:first-child{padding-left:16px}
@@ -915,3 +915,14 @@ table.tracker th.c{padding-left:5px;padding-right:5px}
   #inventoryListView .inv-actions .row-actions{flex-wrap:wrap}
   #inventoryListView .inv-actions .row-actions button{flex:1 1 auto;height:36px}
 }
+
+/* ---------- Post a Sale: every card lines up ---------- */
+/* Name and price share a line; the buttons get a fixed column ("Back of 2" wraps under the
+   arrows) so the name boxes are the same width on every card. */
+@media (min-width:641px){
+  .bs-card{grid-template-columns:28px 148px minmax(0,1fr) 212px}
+  .bs-fields{grid-template-columns:minmax(0,1fr) 132px;column-gap:10px;align-items:center}
+  .bs-fields>.bs-miss,.bs-fields>.bs-sug{grid-column:1/-1}
+  .bs-price{max-width:none}
+}
+.bs-btns{align-content:center}
