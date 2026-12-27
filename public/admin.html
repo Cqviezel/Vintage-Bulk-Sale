@@ -49,6 +49,7 @@
         </div>
         <div class="actions">
           <button class="btn" type="button" id="todayRefresh">Refresh</button>
+          <button class="btn" type="button" data-open-packing><svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5V8z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg>Packing List</button>
           <button class="btn" type="button" data-today-action="addCards">Add by Set or Pokémon</button>
           <button class="btn primary open-product-modal"><svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add Product</button>
         </div>
@@ -127,8 +128,9 @@
     <section class="admin-tab" id="orders">
       <div class="subnav" role="tablist" aria-label="Orders"><button type="button" data-admin-tab="orders">Shop Orders<span class="sub-badge" data-badge="shop" hidden></span></button><button type="button" data-admin-tab="claimLeftovers">Claim Sales<span class="sub-badge" data-badge="claim" hidden></span></button><button type="button" data-admin-tab="scan">Telegram Scan<span class="sub-badge warn" data-badge="scan" hidden></span></button><button type="button" data-admin-tab="postSale">Post a Sale</button></div>
       <div class="admin-top">
-        <div><h1>Shop Orders</h1><p>Orders from the website, from payment through to delivery.</p></div>
+        <div><h1>Shop Orders</h1><p>Orders from the website.</p></div>
         <div class="actions">
+          <button class="btn" type="button" data-open-packing><svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5V8z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg>Packing List</button>
           <button class="btn" id="refreshOrders">Refresh</button>
           <a class="btn" href="/api/admin/orders/export.csv?source=store">Export CSV</a>
         </div>
@@ -184,7 +186,7 @@
       </div>
 
       <div class="panel">
-        <div class="panel-head"><div><h2>From Telegram</h2><div class="small muted">Visits and paid orders that came in through a link in your channel, the hub post or the bot, in this range. An order counts if the buyer came from Telegram in the week before.</div></div></div>
+        <div class="panel-head"><div><h2>From Telegram</h2><div class="small muted">Visits and orders that came from your Telegram links.</div></div></div>
         <div class="stats tg-stats">
           <div class="stat"><span>Visitors</span><strong id="anTgVisitors">—</strong></div>
           <div class="stat"><span>Paid Orders</span><strong id="anTgOrders">—</strong></div>
@@ -230,7 +232,7 @@
       </div>
 
       <div class="panel">
-        <div class="panel-head"><div><h2>Searched But Not Found</h2><div class="small muted">What shoppers searched for in this range that matched no card in the shop or the leftovers. Handy for deciding what to stock next.</div></div></div>
+        <div class="panel-head"><div><h2>Searched But Not Found</h2><div class="small muted">Searches that found nothing: ideas for what to stock.</div></div></div>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Search</th><th>Times</th><th>Last searched</th></tr></thead>
@@ -248,8 +250,8 @@
     <section class="admin-tab" id="claimLeftovers">
       <div class="subnav" role="tablist" aria-label="Orders"><button type="button" data-admin-tab="orders">Shop Orders<span class="sub-badge" data-badge="shop" hidden></span></button><button type="button" data-admin-tab="claimLeftovers">Claim Sales<span class="sub-badge" data-badge="claim" hidden></span></button><button type="button" data-admin-tab="scan">Telegram Scan<span class="sub-badge warn" data-badge="scan" hidden></span></button><button type="button" data-admin-tab="postSale">Post a Sale</button></div>
       <div class="admin-top">
-        <div><h1>Claim Sales</h1><p>Every buyer from your Telegram claim sales, from billing through to shipping.</p></div>
-        <div class="actions"><button class="btn" id="claimAddFromLeftovers" type="button" title="A leftover someone bought from you directly: put it on their bill">Add Claim From Leftovers</button><button class="btn" id="claimRunNow" type="button">Check Telegram Now</button></div>
+        <div><h1>Claim Sales</h1><p>Buyers from your Telegram claim sales.</p></div>
+        <div class="actions"><button class="btn" type="button" data-open-packing><svg class="i i-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5V8z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg>Packing List</button><button class="btn" id="claimAddFromLeftovers" type="button" title="A leftover someone bought from you directly: put it on their bill">Add Claim From Leftovers</button><button class="btn" id="claimRunNow" type="button">Check Telegram Now</button></div>
       </div>
 
       <div class="tracker-stats" id="trackerStats"></div>
@@ -280,8 +282,7 @@
         <div class="table-wrap trk-wrap">
           <table class="tracker">
             <thead><tr>
-              <th><label class="trk-all"><input type="checkbox" id="trackerAll" aria-label="Select all orders shown"> Buyer</label></th><th id="trackerSaleTh" class="sortable" title="Sort by sale date">Sale</th><th>Cards</th><th class="r">Total</th><th>Delivery</th>
-              <th class="c">Billed</th><th class="c">Paid</th><th class="c">Packed</th><th class="c">Shipped</th><th class="r">Next Step</th>
+              <th><label class="trk-all"><input type="checkbox" id="trackerAll" aria-label="Select all orders shown"> Buyer</label></th><th id="trackerSaleTh" class="sortable" title="Sort by sale date">Sale</th><th>Cards</th><th class="r">Total</th><th>Progress</th><th class="r">Next Step</th>
             </tr></thead>
             <tbody id="trackerBody"></tbody>
           </table>
@@ -292,14 +293,14 @@
     <section class="admin-tab" id="postSale">
       <div class="subnav" role="tablist" aria-label="Orders"><button type="button" data-admin-tab="orders">Shop Orders<span class="sub-badge" data-badge="shop" hidden></span></button><button type="button" data-admin-tab="claimLeftovers">Claim Sales<span class="sub-badge" data-badge="claim" hidden></span></button><button type="button" data-admin-tab="scan">Telegram Scan<span class="sub-badge warn" data-badge="scan" hidden></span></button><button type="button" data-admin-tab="postSale">Post a Sale</button></div>
       <div class="admin-top">
-        <div><h1>Post a Sale</h1><p>Prepare a claim sale here and the bot posts it to your Claim Sale Channel for you, one card at a time.</p></div>
+        <div><h1>Post a Sale</h1><p>Add cards, and the bot posts them to your claim channel one at a time.</p></div>
       </div>
       <div id="bsChannel"></div>
       <div id="bsStatus" class="bs-status"></div>
 
       <div class="panel">
         <div class="panel-head">
-          <div><h2>1. Cards</h2><div class="small muted">Cards post in this order. <b>Add Photos</b>: one photo per card (bulk). <b>Add Front + Back</b>: pick each hit's front then its back, and each pair posts together as one album. Type each card as <b>name, number, set</b>, with Holo or Reverse Holo at the end if it is one, e.g. <i>Togetic 16 Neo Genesis Holo</i>.</div></div>
+          <div><h2>1. Cards</h2><div class="small muted">Cards post in this order. <details class="howto"><summary>How?</summary><b>Add Photos</b>: one photo per card. <b>Add Front + Back</b>: pick each card's front, then its back; the two post together. Type each card as <b>name number set</b>, adding Holo or Reverse Holo if it is one, e.g. <i>Togetic 16 Neo Genesis Holo</i>.</details></div></div>
           <div class="actions">
             <label class="btn" id="bsAddPairLabel"><input type="file" id="bsAddPair" accept="image/*" multiple hidden>Add Front + Back</label>
             <label class="btn primary" id="bsAddLabel"><input type="file" id="bsAdd" accept="image/*" multiple hidden>Add Photos</label>
@@ -309,7 +310,7 @@
       </div>
 
       <div class="panel" style="margin-top:20px">
-        <div class="panel-head"><div><h2>2. When</h2><div class="small muted" id="bsWhenNote">Singapore time. Or leave Start empty and tap <b>Start Now</b> when you're ready, e.g. once you have your reacts.</div></div></div>
+        <div class="panel-head"><div><h2>2. When</h2><div class="small muted" id="bsWhenNote">Singapore time. Or leave Start empty and use <b>Start Now</b>.</div></div></div>
         <div class="panel-body bs-when">
           <label>Start<input type="datetime-local" id="bsStart"></label>
           <label>Time between cards<span class="bs-inline"><input type="number" id="bsInterval" min="5" max="3600" step="5"> seconds</span></label>
@@ -323,13 +324,13 @@
     <section class="admin-tab" id="scan">
       <div class="subnav" role="tablist" aria-label="Orders"><button type="button" data-admin-tab="orders">Shop Orders<span class="sub-badge" data-badge="shop" hidden></span></button><button type="button" data-admin-tab="claimLeftovers">Claim Sales<span class="sub-badge" data-badge="claim" hidden></span></button><button type="button" data-admin-tab="scan">Telegram Scan<span class="sub-badge warn" data-badge="scan" hidden></span></button><button type="button" data-admin-tab="postSale">Post a Sale</button></div>
       <div class="admin-top">
-        <div><h1>Telegram Scan</h1><p>How the site reads your Claim Sale Channel, and leftovers on <a href="/leftovers" target="_blank" rel="noopener">/leftovers</a>.</p></div>
+        <div><h1>Telegram Scan</h1><p>Reads your claim channel and lists leftovers on <a href="/leftovers" target="_blank" rel="noopener">/leftovers</a>.</p></div>
         <div class="actions"><button class="btn" type="button" data-admin-tab="telegram">Scan Settings</button></div>
       </div>
 
       <div class="panel">
         <div class="panel-head">
-          <div><h2>Automatic Scan</h2><div class="small muted">Every 30 minutes the site reads your Claim Sale Channel. Claimed cards go on the buyer's bill in Claim Sales; cards nobody claims after 2 hours go on /leftovers for a week. A card claimed after it was listed comes off the site and is added to the buyer's bill, unless it already sold on the site.</div></div>
+          <div><h2>Automatic Scan</h2><div class="small muted">Runs every 30 minutes. Claims go on bills; cards unclaimed after 2 hours go on /leftovers for a week.</div></div>
         </div>
         <div class="panel-body">
           <div class="notice" id="claimStatus">Checking status…</div>
@@ -359,7 +360,7 @@
 
     <section class="admin-tab" id="tradeShows">
       <div class="admin-top">
-        <div><h1>Shows</h1><p>Trade shows and card events shown on the storefront, and the self-collect link for claim buyers.</p></div>
+        <div><h1>Shows</h1><p>Your shows, and who is collecting at them.</p></div>
         <div class="actions"><button class="btn primary" id="openTradeShowModal">Add Show</button></div>
       </div>
       <div class="panel pk-panel" id="pickupPanel">
@@ -377,7 +378,7 @@
       </div>
       <div class="panel" style="margin-top:20px">
         <div class="panel-head">
-          <div><h2>Upcoming &amp; Past Shows</h2><div class="small muted">Shows drop off the storefront automatically once their date has passed.</div></div>
+          <div><h2>Upcoming &amp; Past Shows</h2><div class="small muted">Past shows drop off the storefront by themselves.</div></div>
         </div>
         <div class="table-wrap">
           <table>
@@ -388,7 +389,7 @@
       </div>
       <div class="panel" style="margin-top:20px">
         <div class="panel-head">
-          <div><h2>Self-Collect Link</h2><div class="small muted">Post this in your claim group or Start Here topic. Claim buyers use it to collect at a show instead of mailing.</div></div>
+          <div><h2>Self-Collect Link</h2><div class="small muted">Post this in your claim group so buyers can collect at a show.</div></div>
         </div>
         <div class="panel-body" id="collectLinkBox"></div>
       </div>
@@ -397,12 +398,12 @@
     <section class="admin-tab" id="reviews">
       <div class="subnav" role="tablist" aria-label="Customers"><button type="button" data-admin-tab="credit">Store Credit</button><button type="button" data-admin-tab="promoCodes">Promo Codes</button><button type="button" data-admin-tab="reviews">Reviews</button></div>
       <div class="admin-top">
-        <div><h1>Reviews</h1><p>Kind words from buyers, shown under &ldquo;What Buyers Say&rdquo; on the storefront.</p></div>
+        <div><h1>Reviews</h1><p>Shown under &ldquo;What Buyers Say&rdquo; on the storefront.</p></div>
         <div class="actions"><button class="btn primary" id="openReviewModal">Add Review</button></div>
       </div>
       <div class="panel">
         <div class="panel-head">
-          <div><h2>Buyer Reviews</h2><div class="small muted">Copy them in from Telegram messages. The newest 12 show on the site; the section hides when there are none.</div></div>
+          <div><h2>Buyer Reviews</h2><div class="small muted">The newest 12 show on the site.</div></div>
         </div>
         <div class="table-wrap">
           <table>
@@ -439,12 +440,12 @@
     <section class="admin-tab settings-form" id="credit">
       <div class="subnav" role="tablist" aria-label="Customers"><button type="button" data-admin-tab="credit">Store Credit</button><button type="button" data-admin-tab="promoCodes">Promo Codes</button><button type="button" data-admin-tab="reviews">Reviews</button></div>
       <div class="admin-top">
-        <div><h1>Store Credit</h1><p>Who has credit, adding or taking it off, and how buyers earn it.</p></div>
+        <div><h1>Store Credit</h1><p>Who has credit, and how buyers earn it.</p></div>
       </div>
 
       <div class="panel credit-admin" data-no-dirty>
         <div class="panel-head">
-          <div><h2>Buyers' Credit</h2><div class="small muted">Look up a buyer, or add or take off credit with a note (e.g. sorry for the late parcel).</div></div>
+          <div><h2>Buyers' Credit</h2><div class="small muted">Look up a buyer, or add or take off credit.</div></div>
         </div>
         <div class="panel-body">
           <div class="credit-adjust">
@@ -466,7 +467,7 @@
 
       <div class="settings-grid" style="margin-top:20px">
         <section class="settings-section">
-          <div class="section-intro"><h3>How Credit Works</h3><p>Buyers earn credit on online-store cards once an order is paid (not claim sales, leftovers or postage) and spend it on store cards. Balances are worked out from orders, so a cancelled order gives its credit back by itself.</p></div>
+          <div class="section-intro"><h3>How Credit Works</h3><p>Buyers earn credit on paid store orders and spend it on store cards. Claim sales and postage don't count.</p></div>
           <div class="form-grid">
             <div class="full"><label class="check-label" for="settingCreditEnabled"><input type="checkbox" id="settingCreditEnabled"> Store credit is on</label>
               <div class="field-hint">Off hides it everywhere and stops buyers using it. Balances are kept for when it's back on.</div></div>
@@ -482,13 +483,13 @@
 
     <section class="admin-tab settings-form" id="telegram">
       <div class="admin-top">
-        <div><h1>Telegram</h1><p>Your channels, the bot, the pinned hub post and the claim sale scan.</p></div>
+        <div><h1>Telegram</h1><p>Your channels, the bot and the hub post.</p></div>
         <div class="actions"><button class="btn" type="button" data-admin-tab="scan">Scan Status</button></div>
       </div>
 
       <div class="settings-grid">
         <section class="settings-section">
-          <div class="section-intro"><h3>Channels &amp; Bot</h3><p>Where the store's Telegram links go, who buyers message about orders, and what the bot sends.</p></div>
+          <div class="section-intro"><h3>Channels &amp; Bot</h3><p>Your channel links and what the bot sends.</p></div>
           <div class="form-grid">
             <div class="full" id="telegramStatus"></div>
             <div><label for="settingTelegram">Main Channel</label><input id="settingTelegram" placeholder="@crazedtcg"></div>
@@ -497,26 +498,26 @@
               <div class="field-hint">The handle buyers are told to message with payment screenshots.</div></div>
             <div class="full">
               <label class="check-label" for="settingBuyerUpdates"><input type="checkbox" id="settingBuyerUpdates" aria-describedby="settingBuyerUpdatesHelp"> Message buyers on Telegram about their order</label>
-              <div class="field-hint" id="settingBuyerUpdatesHelp">Buyers who log in with Telegram get a short message from the bot when their order is paid, mailed (with the tracking link) or cancelled. Claim sale buyers get the paid and mailed messages. Buyers who have never started the bot can't be messaged.</div>
+              <div class="field-hint" id="settingBuyerUpdatesHelp">Paid, mailed and cancelled updates, for buyers who have started the bot.</div>
             </div>
             <div class="full">
               <label class="check-label" for="settingRestockAlerts"><input type="checkbox" id="settingRestockAlerts" aria-describedby="settingRestockAlertsHelp"> Restock alerts on the Telegram bot</label>
-              <div class="field-hint" id="settingRestockAlertsHelp">Buyers list cards with /wishlist and the bot messages them when one is back. Off hides the links to it (hub post, restock posts, empty searches) and the bot stops sending alerts.</div>
+              <div class="field-hint" id="settingRestockAlertsHelp">Buyers add cards with /wishlist and get a message when one is back.</div>
             </div>
           </div>
         </section>
 
         <section class="settings-section">
-          <div class="section-intro"><h3>Hub Post</h3><p>Your main group, where the bot posts restocks. The bot strikes cards out as SOLD in its own restock posts, and can post and pin a hub post with live stock numbers and an Open Shop button in a topic of its own.</p></div>
+          <div class="section-intro"><h3>Hub Post</h3><p>A pinned post in your group with live stock numbers and an Open Shop button.</p></div>
           <div class="form-grid">
             <div class="full" id="hubStatus"><p class="small muted" style="margin:0">Checking the channel…</p></div>
             <div class="full"><label for="settingHubTopic">Hub Topic Link</label><input id="settingHubTopic" maxlength="200" inputmode="url" placeholder="https://t.me/crazedtcg/123" aria-describedby="settingHubTopicHelp">
-              <div class="field-hint" id="settingHubTopicHelp">The topic the hub post goes in, so it stays out of General. In Telegram, make a topic such as <b>🛒 Start Here</b>, long-press it → <b>Copy Link</b>, paste it here and press Post.</div></div>
+              <div class="field-hint" id="settingHubTopicHelp">The topic the hub post goes in. <details class="howto"><summary>How?</summary>In Telegram, make a topic such as <b>🛒 Start Here</b>, long-press it → <b>Copy Link</b>, paste it here and press Post.</details></div></div>
             <div class="full"><label for="settingHubIntro">Hub Post Intro Line</label><input id="settingHubIntro" maxlength="300" placeholder="Vintage Pokémon singles. Pay by PayNow, tracked mail across Singapore.">
-              <div class="field-hint">Shown under your shop's name in the pinned hub post. Save, then Update Numbers Now to put it on the post.</div></div>
+              <div class="field-hint">Shown under your shop's name. Save, then Update Numbers Now.</div></div>
             <div class="full">
               <label class="check-label" for="settingMiniApp"><input type="checkbox" id="settingMiniApp" aria-describedby="settingMiniAppHelp"> Open the shop inside Telegram (Mini App)</label>
-              <div class="field-hint" id="settingMiniAppHelp">The hub post's Open Shop button and the links in restock posts open the shop inside Telegram, with the buyer already logged in, and the bot gets a <b>Shop</b> button. Set it up in <b>@BotFather</b> first: /mybots → your bot → <b>Bot Settings</b> → <b>Configure Mini App</b> → <b>Enable Mini App</b> → send <code>https://crazedtcg.com/</code>. Then tick this and save.</div>
+              <div class="field-hint" id="settingMiniAppHelp">Shop links open inside Telegram, already logged in. <details class="howto"><summary>How to set up</summary>In <b>@BotFather</b>: /mybots → your bot → <b>Bot Settings</b> → <b>Configure Mini App</b> → <b>Enable Mini App</b> → send <code>https://crazedtcg.com/</code>. Then tick this and save.</details></div>
             </div>
             <div class="full hub-actions" data-no-dirty>
               <button class="btn" type="button" id="hubPostBtn">Post &amp; Pin Hub Message</button>
@@ -527,7 +528,7 @@
         </section>
 
         <section class="settings-section">
-          <div class="section-intro"><h3>Restock Posts</h3><p>New cards are announced in the channel as one picture of the best cards, with the list and shop links underneath. You can redo the last announcement in this style; the old messages are deleted.</p></div>
+          <div class="section-intro"><h3>Restock Posts</h3><p>New cards are announced as one picture. You can redo the last one; its old messages are deleted.</p></div>
           <div class="form-grid">
             <div class="full" data-no-dirty>
               <div class="notice" id="lastRestockBox"><span class="small muted">Checking the last restock post…</span></div>
@@ -540,10 +541,10 @@
         </section>
 
         <section class="settings-section">
-          <div class="section-intro"><h3>Claim Sale Scan</h3><p>What happens to cards nobody claims. The scan's live status and the Load This Sale tool are under <a href="#" data-goto="scan">Orders → Telegram Scan</a>.</p></div>
+          <div class="section-intro"><h3>Claim Sale Scan</h3><p>What happens to unclaimed cards. The live status is under <a href="#" data-goto="scan">Telegram Scan</a>.</p></div>
           <div class="form-grid">
             <div><label for="settingAutoLeftovers">Claim Sale Leftovers</label><select id="settingAutoLeftovers" aria-describedby="settingAutoLeftoversHelp"><option value="on">List unclaimed cards automatically</option><option value="off">Off (don't list leftovers)</option></select>
-              <div class="field-hint" id="settingAutoLeftoversHelp">Off only stops unclaimed cards going on /leftovers. Claimed cards are still added to bills, and a card claimed after it was listed still comes off the site.</div></div>
+              <div class="field-hint" id="settingAutoLeftoversHelp">Claimed cards still go on bills either way.</div></div>
             <div><label for="settingLeftoverCondition">Leftover Condition</label><select id="settingLeftoverCondition"><option value="NM">NM</option><option value="LP">LP</option><option value="MP">MP</option><option value="HP">HP</option></select>
               <div class="field-hint">Captions don't state a condition, so leftovers are listed as this.</div></div>
           </div>
@@ -553,7 +554,7 @@
 
     <section class="admin-tab settings-form" id="settings">
       <div class="admin-top">
-        <div><h1>Settings</h1><p>Your store's name, payment, checkout and billing message. Telegram and store credit have their own pages.</p></div>
+        <div><h1>Settings</h1><p>Store name, payment, checkout and the billing message.</p></div>
       </div>
       <nav class="settings-jump" aria-label="Jump to">
         <a href="#setStore">Store</a><a href="#setPaynow">PayNow</a><a href="#setCheckout">Checkout &amp; Delivery</a><a href="#setBilling">Claim Sale Billing</a><a href="#setEarlier">Earlier Sales</a>
@@ -580,7 +581,7 @@
                 <div class="image-preview" style="aspect-ratio:1"><img id="paynowQrPreview" alt="PayNow QR"></div>
                 <div style="flex:1;min-width:220px">
                   <input id="paynowQrFile" type="file" accept="image/*">
-                  <div class="field-hint">Choose a screenshot of your PayNow QR from your banking app. It is uploaded and saved as soon as you pick it.</div>
+                  <div class="field-hint">A screenshot from your banking app. It saves as soon as you pick it.</div>
                   <div class="actions" style="margin-top:10px">
                     <button class="btn" id="uploadPaynowQr" type="button">Upload QR</button>
                     <button class="btn danger" id="removePaynowQr" type="button">Remove</button>
@@ -597,20 +598,20 @@
             <div><label for="settingMailing">Tracked Mailing Fee ($)</label><input id="settingMailing" type="number" step="0.01" min="0"></div>
             <div><label for="settingMinimum">Minimum Card Subtotal ($)</label><input id="settingMinimum" type="number" step="0.01" min="0"></div>
             <div><label for="settingReservation">Reservation Minutes</label><input id="settingReservation" type="number" min="0" step="1" aria-describedby="settingReservationHelp">
-              <p id="settingReservationHelp" class="small muted" style="margin:4px 0 0">Unpaid online orders are cancelled after this many minutes and the cards go back on sale. You get a Telegram message when it happens. 0 = never. Claim sale bills are not affected.</p></div>
+              <p id="settingReservationHelp" class="small muted" style="margin:4px 0 0">Unpaid website orders are cancelled after this long. 0 = never. Claim bills aren't affected.</p></div>
           </div>
         </section>
 
         <section class="settings-section" id="setBilling">
-          <div class="section-intro"><h3>Claim Sale Billing</h3><p>The message the Claim Sales page writes for each buyer. Fill-ins: <code>{name}</code> <code>{items}</code> <code>{subtotal}</code> <code>{mailing}</code> <code>{total}</code> <code>{paynow}</code>.</p></div>
+          <div class="section-intro"><h3>Claim Sale Billing</h3><p>The message Claim Sales writes for each buyer. Fill-ins: <code>{name}</code> <code>{items}</code> <code>{subtotal}</code> <code>{mailing}</code> <code>{total}</code> <code>{paynow}</code>.</p></div>
           <div class="form-grid">
             <div class="full"><label for="settingBillingTemplate">Billing Message</label><textarea id="settingBillingTemplate" style="min-height:260px"></textarea>
-              <div class="field-hint"><code>{items}</code> becomes one line per card (plus mailing), e.g. <i>• Mew 29 Fates Collide Holo – $20.00</i>. <code>{paynow}</code> is the PayNow number above.</div></div>
+              <div class="field-hint"><code>{items}</code> is one line per card, e.g. <i>• Mew 29 Fates Collide Holo – $20.00</i>.</div></div>
           </div>
         </section>
 
         <section class="settings-section" id="setEarlier">
-          <div class="section-intro"><h3>Earlier Sales</h3><p>The shop page shows "orders shipped" and "cards sold", counted from orders in this system. Add sales from before it (or outside it, like trade shows) here and they're added on top.</p></div>
+          <div class="section-intro"><h3>Earlier Sales</h3><p>Sales from before this system, or at shows. Added to the totals on the shop page.</p></div>
           <div class="form-grid">
             <div><label for="settingPriorCardsSold">Earlier Cards Sold</label><input id="settingPriorCardsSold" type="number" min="0" step="1" placeholder="0"></div>
             <div><label for="settingPriorOrdersShipped">Earlier Orders Shipped</label><input id="settingPriorOrdersShipped" type="number" min="0" step="1" placeholder="0"></div>
@@ -937,6 +938,19 @@
       <button class="close modal-close" aria-label="Close">&times;</button>
     </div>
     <div class="panel-body" id="restoreBody"></div>
+  </div>
+</div>
+
+<div class="modal-bg" id="packModal">
+  <div class="modal pack-modal" role="dialog" aria-modal="true" aria-labelledby="packTitle">
+    <div class="panel-head">
+      <div><h2 id="packTitle">Packing List</h2><div class="small muted" id="packSummary"></div></div>
+      <div class="actions">
+        <button class="btn" id="packPrint" type="button">Print</button>
+        <button class="close modal-close" aria-label="Close">&times;</button>
+      </div>
+    </div>
+    <div class="panel-body" id="packBody"></div>
   </div>
 </div>
 

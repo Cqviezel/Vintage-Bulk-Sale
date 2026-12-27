@@ -196,6 +196,185 @@ function closeModals() {
   modalReturnFocus = null;
 }
 
+/* ------------------------------------------------------------ packing --- */
+
+// Packing day: every paid order that isn't packed yet, shop and claim together, one card
+// per buyer and way of sending. Ticks on the cards are only a checklist for the person
+// packing (kept in this browser); "Mark Packed" is what moves the orders on.
+let packGroups = [];
+const PACK_TICKS_KEY = 'ctcg_pack_ticks';
+let packTicks = new Set();
+try {
+  packTicks = new Set(JSON.parse(localStorage.getItem(PACK_TICKS_KEY) || '[]'));
+} catch {
+  /* a checklist only */
+}
+function savePackTicks() {
+  try {
+    localStorage.setItem(PACK_TICKS_KEY, JSON.stringify([...packTicks]));
+  } catch {
+    /* a checklist only */
+  }
+}
+
+const PACK_SECTIONS = [
+  ['mail', 'To mail', 'Pack these and mail them.'],
+  ['hold', 'Holding', 'Pack these and keep them aside for a combined parcel.'],
+  ['pickup', 'Pickups', 'Pack these and bring them to the show.'],
+];
+
+function packHow(o) {
+  if (o.delivery === 'Self-Pickup') return 'pickup';
+  if (o.kind === 'claim' && isHeld(o)) return 'hold';
+  return 'mail';
+}
+
+function packItemLabel(o, i) {
+  if (o.kind === 'claim') return i.label;
+  const extra = [i.condition, i.variant && i.variant !== 'Normal' ? i.variant : ''].filter(Boolean).join(', ');
+  return [i.name, i.number, i.set].filter(Boolean).join(' ') + (extra ? ` (${extra})` : '');
+}
+
+function buildPackGroups(shop, claim) {
+  const map = new Map();
+  const add = (o) => {
+    const how = packHow(o);
+    const key = `${how}|${String(o.telegram || o.buyer || o.id).toLowerCase()}`;
+    if (!map.has(key)) map.set(key, { key, how, buyer: o.buyer, telegram: o.telegram, orders: [], items: [], where: '', done: false });
+    const g = map.get(key);
+    g.orders.push(o);
+    o.items.forEach((i, n) => g.items.push({ key: `${o.id}:${i.id}:${n}`, label: packItemLabel(o, i), image: i.image || '' }));
+    if (how === 'mail' && o.address && !g.where) g.where = o.address;
+    if (how === 'pickup' && o.pickupLabel && !g.where) g.where = shortShowLabel(o.pickupLabel);
+  };
+  shop.filter((o) => o.status === 'paid').forEach((o) => add({ ...o, kind: 'shop' }));
+  claim.filter((o) => o.status === 'paid').forEach((o) => add({ ...o, kind: 'claim' }));
+  return [...map.values()].sort((a, b) => String(a.buyer).localeCompare(String(b.buyer)));
+}
+
+function packCardHtml(g) {
+  const ticked = g.items.filter((i) => packTicks.has(i.key)).length;
+  const all = ticked === g.items.length;
+  const user = String(g.telegram || '').replace(/^@/, '');
+  return `<article class="pack-card${g.done ? ' done' : ''}${all && !g.done ? ' ready' : ''}" data-pack="${esc(g.key)}">
+    <header>
+      <div><b>${esc(g.buyer)}</b><span class="small muted">${user ? '@' + esc(user) + ' · ' : ''}${g.orders.map((o) => esc(o.id)).join(', ')}</span></div>
+      <span class="pack-count" aria-label="${ticked} of ${g.items.length} cards ticked">${g.done ? '✓' : `${ticked}/${g.items.length}`}</span>
+    </header>
+    ${g.where ? `<div class="pack-where">${g.how === 'pickup' ? '📍 ' : ''}${esc(g.where)}</div>` : ''}
+    <ul class="pack-items">${g.items
+      .map(
+        (i) => `<li><label><input type="checkbox" data-pack-tick="${esc(i.key)}"${packTicks.has(i.key) || g.done ? ' checked' : ''}${g.done ? ' disabled' : ''}>${
+          i.image ? `<img src="${esc(i.image)}" alt="" loading="lazy">` : '<i class="trk-noimg"></i>'
+        }<span>${esc(i.label)}</span></label></li>`
+      )
+      .join('')}</ul>
+    <footer>${
+      g.done
+        ? '<span class="pack-done">Packed</span>'
+        : `<button class="btn${all ? ' primary' : ''}" type="button" data-pack-done>Mark Packed</button>`
+    }</footer>
+  </article>`;
+}
+
+function renderPack() {
+  const left = packGroups.filter((g) => !g.done);
+  const cards = left.reduce((n, g) => n + g.items.length, 0);
+  $('#packSummary').textContent = !packGroups.length
+    ? 'Nothing to pack'
+    : left.length
+      ? `${left.length} parcel${left.length === 1 ? '' : 's'} · ${cards} card${cards === 1 ? '' : 's'} to pack`
+      : 'All packed. Nice one!';
+  if (!packGroups.length) {
+    $('#packBody').innerHTML = '<div class="empty">Nothing to pack right now. Paid orders show up here.</div>';
+    return;
+  }
+  $('#packBody').innerHTML = PACK_SECTIONS.map(([how, title, hint]) => {
+    const groups = packGroups.filter((g) => g.how === how);
+    if (!groups.length) return '';
+    return `<section class="pack-section">
+      <h3>${title} <span>${groups.length}</span></h3>
+      <p class="small muted">${hint}</p>
+      <div class="pack-grid">${groups.map(packCardHtml).join('')}</div>
+    </section>`;
+  }).join('');
+}
+
+async function openPacking() {
+  openModal('#packModal');
+  $('#packSummary').textContent = '';
+  $('#packBody').innerHTML = '<div class="small muted">Loading…</div>';
+  try {
+    const [shop, claim] = await Promise.all([api('/api/admin/orders'), api('/api/admin/claim-orders')]);
+    packGroups = buildPackGroups(shop, claim);
+    // Forget ticks for cards that are no longer waiting to be packed.
+    const live = new Set(packGroups.flatMap((g) => g.items.map((i) => i.key)));
+    for (const k of [...packTicks]) if (!live.has(k)) packTicks.delete(k);
+    savePackTicks();
+    renderPack();
+  } catch (err) {
+    $('#packBody').innerHTML = `<div class="notice error">${esc(err.message)}</div>`;
+  }
+}
+
+function redrawPackCard(g) {
+  const el = $(`#packBody [data-pack="${CSS.escape(g.key)}"]`);
+  if (el) el.outerHTML = packCardHtml(g);
+  renderPackSummaryOnly();
+}
+function renderPackSummaryOnly() {
+  const left = packGroups.filter((g) => !g.done);
+  const cards = left.reduce((n, g) => n + g.items.length, 0);
+  $('#packSummary').textContent = left.length
+    ? `${left.length} parcel${left.length === 1 ? '' : 's'} · ${cards} card${cards === 1 ? '' : 's'} to pack`
+    : 'All packed. Nice one!';
+}
+
+$('#packBody').addEventListener('change', (e) => {
+  const key = e.target.dataset.packTick;
+  if (!key) return;
+  e.target.checked ? packTicks.add(key) : packTicks.delete(key);
+  savePackTicks();
+  const g = packGroups.find((x) => x.key === e.target.closest('[data-pack]').dataset.pack);
+  if (g) redrawPackCard(g);
+});
+
+$('#packBody').addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-pack-done]');
+  if (!btn) return;
+  const g = packGroups.find((x) => x.key === btn.closest('[data-pack]').dataset.pack);
+  if (!g || g.done) return;
+  btn.disabled = true;
+  btn.textContent = 'Saving…';
+  try {
+    for (const o of g.orders) {
+      if (o.kind === 'shop') {
+        await api(`/api/admin/orders/${encodeURIComponent(o.id)}/status`, { method: 'POST', body: JSON.stringify({ status: 'packed' }) });
+      } else {
+        await api(`/api/admin/claim-orders/${encodeURIComponent(o.id)}`, { method: 'PATCH', body: JSON.stringify({ status: 'packed' }) });
+      }
+    }
+    g.done = true;
+    g.items.forEach((i) => packTicks.delete(i.key));
+    savePackTicks();
+    redrawPackCard(g);
+    toast(`${g.buyer}'s parcel marked packed`);
+    // Keep the order pages and Today's counts in step.
+    loadOrders();
+    loadClaimTracker();
+    loadToday();
+  } catch (err) {
+    toast(err.message, true);
+    btn.disabled = false;
+    btn.textContent = 'Mark Packed';
+  }
+});
+
+$('#packPrint').onclick = () => window.print();
+document.addEventListener('click', (e) => {
+  if (e.target.closest('[data-open-packing]')) openPacking();
+});
+
 /* ---------------------------------------------------------------- today --- */
 
 // Everything waiting on the seller, from the same lists the Orders and Claim Sales pages
@@ -244,12 +423,12 @@ function goTracker(filter) {
 // the rest stay and show a tick, so the page reads as the whole bill → pay → pack → mail flow.
 const TODOS = [
   { key: 'shopPay', title: 'Payments to check', sub: 'Check PayNow, then mark each one paid.', go: () => goOrders('pay') },
-  { key: 'shopPack', title: 'To pack', sub: 'Paid and ready to pack.', go: () => goOrders('pack') },
+  { key: 'shopPack', title: 'To pack', sub: 'Paid and ready to pack. Opens the packing list.', go: () => openPacking() },
   { key: 'shopShip', title: 'To mail', sub: 'Packed. Add the tracking number when you mail them.', go: () => goOrders('ship') },
   { key: 'claimBill', title: 'Bills to send', sub: 'Copy each bill and send it to the buyer on Telegram.', go: () => goTracker('bill') },
   { key: 'claimOverdue', tone: 'warn', only: true, title: 'Overdue payments', sub: 'Billed over 24 hours ago. Open one and Copy Reminder.', go: () => goTracker('overdue') },
   { key: 'claimPay', title: 'Payments to check', sub: 'Billed and waiting. Mark paid when the money is in.', go: () => goTracker('pay') },
-  { key: 'claimPack', title: 'To pack', sub: 'Paid and ready to pack.', go: () => goTracker('pack') },
+  { key: 'claimPack', title: 'To pack', sub: 'Paid and ready to pack. Opens the packing list.', go: () => openPacking() },
   { key: 'claimShip', title: 'To mail', sub: 'Packed and ready to go out.', go: () => goTracker('ship') },
 ];
 const TODO_GROUPS = [
@@ -3199,9 +3378,8 @@ async function loadSettings() {
            <div style="margin-top:10px"><button class="btn" id="testTelegram" type="button">Send test message</button></div>
          </div>`
       : `<div class="notice warn">
-           <strong>Telegram is not configured.</strong> Orders will still be saved, but you will not be pinged.
-           Set <code>TELEGRAM_BOT_TOKEN</code> and <code>TELEGRAM_ADMIN_CHAT_ID</code> in your <code>.env</code>
-           and restart the server. These live on the server only — never in the browser.
+           <strong>Telegram isn't set up.</strong> Orders are still saved, but you won't get alerts.
+           Set <code>TELEGRAM_BOT_TOKEN</code> and <code>TELEGRAM_ADMIN_CHAT_ID</code> on the server.
          </div>`;
 
     const testButton = $('#testTelegram');
@@ -3513,9 +3691,29 @@ function trackerRow(o) {
       : isOverdue(o)
         ? `<div class="trk-overdue" title="Billed ${agoText(sinceBilled)}; the bill asks for payment within 24 hours">Overdue · ${agoText(sinceBilled).replace(' ago', '')}</div>`
         : `<div class="small muted">Billed ${agoText(sinceBilled)}</div>`;
-  // data-label shows the tick's name above it in the phone layout (admin.css).
-  const tick = (field, on, label, disabled) =>
-    `<td class="c" data-label="${label}"><input type="checkbox" class="tick" data-tick="${field}"${on ? ' checked' : ''}${disabled ? ' disabled' : ''} aria-label="${label}"></td>`;
+  const shipLabel = delivery === 'pickup' ? 'Collected' : 'Shipped';
+  // The four steps as a progress line on the row; the tick boxes to change them are in Details.
+  const steps = [
+    ['Billed', o.billed || paid],
+    ['Paid', paid],
+    ['Packed', packed],
+    [shipLabel, shipped],
+  ];
+  const stepsDone = steps.filter((s) => s[1]).map((s) => s[0]);
+  const progress = cancelled
+    ? '<span class="status order-cancelled">Cancelled</span>'
+    : `<div class="trk-steps" role="img" aria-label="${esc(stepsDone.length ? stepsDone.join(', ') : 'Not billed yet')}">${steps
+        .map(([label, on]) => `<span class="${on ? 'on' : ''}">${label}</span>`)
+        .join('')}</div>`;
+  const deliveryText = {
+    mail: 'Mail',
+    mailpaid: 'Mail · postage already paid',
+    hold: 'Holding for a combined parcel',
+    holdpaid: 'Holding · postage paid',
+    pickup: o.pickupLabel ? `📍 Pickup · ${shortShowLabel(o.pickupLabel)}` : '📍 Pickup',
+  }[delivery];
+  const check = (field, on, label, disabled) =>
+    `<label class="trk-check${on ? ' on' : ''}"><input type="checkbox" class="tick" data-tick="${field}"${on ? ' checked' : ''}${disabled ? ' disabled' : ''}> ${label}</label>`;
   return `
     <tr class="trk-row${cancelled ? ' cancelled' : ''}${open ? ' open' : ''}${trackerPicked.has(o.id) ? ' picked' : ''}" data-order="${esc(o.id)}">
       <td>
@@ -3531,18 +3729,8 @@ function trackerRow(o) {
       </td>
       <td><span class="trk-sale">${esc(saleLabel(o.sale))}</span><div class="small muted">${esc(o.id)}</div>${billNote}</td>
       <td class="trk-cards"><span class="small">${esc(o.items.map((i) => i.label).join(', '))}</span><div class="small muted">${o.items.length} card${o.items.length === 1 ? '' : 's'}</div></td>
-      <td class="r"><b>${money(o.total)}</b>${o.fee ? `<div class="small muted" title="Includes ${money(o.fee)} mailing">incl. mailing</div>` : isMailPaid(o) ? '<div class="small muted" title="Mailing was paid on an earlier order">mailing paid</div>' : isHeld(o) ? '<div class="small muted">mailing later</div>' : ''}</td>
-      <td><select class="trk-delivery" data-delivery aria-label="Delivery"${cancelled ? ' disabled' : ''}>
-        <option value="mail"${delivery === 'mail' ? ' selected' : ''}>Mail</option>
-        <option value="mailpaid"${delivery === 'mailpaid' ? ' selected' : ''} title="Mailed, but the buyer already paid mailing on an earlier order">Mail – Paid</option>
-        <option value="hold"${delivery === 'hold' ? ' selected' : ''}>Hold</option>
-        <option value="holdpaid"${delivery === 'holdpaid' ? ' selected' : ''} title="Held for a later parcel, mailing already paid">Hold – Paid</option>
-        <option value="pickup"${delivery === 'pickup' ? ' selected' : ''}>Pickup</option>
-      </select>${o.pickupLabel && delivery === 'pickup' ? `<div class="small muted trk-collect" title="${esc(o.pickupLabel)}">📍 ${esc(shortShowLabel(o.pickupLabel))}</div>` : ''}${trackingLinkHtml(o)}</td>
-      ${tick('billed', o.billed || paid, 'Billed', cancelled || paid)}
-      ${tick('paid', paid, 'Paid', cancelled || packed)}
-      ${tick('packed', packed, 'Packed', cancelled || !paid || shipped)}
-      ${tick('shipped', shipped, delivery === 'pickup' ? 'Collected' : 'Shipped', cancelled || !packed)}
+      <td class="r"><b>${money(o.total)}</b>${o.fee ? `<div class="small muted" title="Includes ${money(o.fee)} mailing">incl. mailing</div>` : ''}</td>
+      <td class="trk-progress">${progress}<div class="small muted trk-deliv" title="${esc(o.pickupLabel && delivery === 'pickup' ? o.pickupLabel : deliveryText)}">${esc(deliveryText)}</div>${trackingLinkHtml(o)}</td>
       <td class="r"><div class="trk-actions">${
         next
           ? `<button class="btn primary trk-next" type="button" data-next="${next.act}">${next.label}</button>`
@@ -3551,11 +3739,28 @@ function trackerRow(o) {
             : isHeld(o) && !isDone(o)
               ? '<span class="small muted">On hold</span>'
               : ''
-      }<button class="row-toggle" type="button" data-expand aria-expanded="${open}" aria-label="${open ? 'Hide' : 'Show'} ${esc(o.buyer)}'s bill">${open ? 'Hide' : 'Bill'}</button></div></td>
+      }<button class="row-toggle" type="button" data-expand aria-expanded="${open}" aria-label="${open ? 'Hide' : 'Show'} ${esc(o.buyer)}'s details">${open ? 'Hide' : 'Details'}</button></div></td>
     </tr>
     ${
       open
         ? `<tr class="trk-detail"><td colspan="10">
+            <div class="trk-status" data-order="${esc(o.id)}">
+              <label class="trk-status-deliv">Delivery
+                <select class="trk-delivery" data-delivery${cancelled ? ' disabled' : ''}>
+                  <option value="mail"${delivery === 'mail' ? ' selected' : ''}>Mail</option>
+                  <option value="mailpaid"${delivery === 'mailpaid' ? ' selected' : ''}>Mail, postage already paid</option>
+                  <option value="hold"${delivery === 'hold' ? ' selected' : ''}>Hold for a combined parcel</option>
+                  <option value="holdpaid"${delivery === 'holdpaid' ? ' selected' : ''}>Hold, postage already paid</option>
+                  <option value="pickup"${delivery === 'pickup' ? ' selected' : ''}>Pickup at a show</option>
+                </select>
+              </label>
+              <div class="trk-checks" role="group" aria-label="Steps done">
+                ${check('billed', o.billed || paid, 'Billed', cancelled || paid)}
+                ${check('paid', paid, 'Paid', cancelled || packed)}
+                ${check('packed', packed, 'Packed', cancelled || !paid || shipped)}
+                ${check('shipped', shipped, shipLabel, cancelled || !packed)}
+              </div>
+            </div>
             <div class="trk-detail-grid">
               <ul class="bill-items">${o.items
                 .map(
@@ -3942,7 +4147,9 @@ $('#trackerBody').addEventListener('click', async (e) => {
   const row = e.target.closest('[data-order]') || (e.target.closest('.trk-detail') || {}).previousElementSibling;
   if (!row) return;
   const id = row.dataset.order;
-  if (e.target.closest('[data-expand]')) {
+  const onRow = row.matches('tr.trk-row') && !e.target.closest('button, a, input, select, label, textarea');
+  if (e.target.closest('[data-expand]') || onRow) {
+    if (onRow && window.getSelection && String(window.getSelection())) return; // selecting text, not opening
     trackerOpen.has(id) ? trackerOpen.delete(id) : trackerOpen.add(id);
     return renderTracker();
   }

@@ -408,6 +408,21 @@ tr.trk-detail:hover td{background:var(--subtle)}
 .tracking-row input{flex:1;min-width:0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.02em}
 .tracking-row .btn{flex-shrink:0}
 .trk-tracking{margin-top:14px}
+/* Claim Sales: the order's steps as a progress line, and its details panel */
+#trackerBody tr.trk-row{cursor:pointer}
+.trk-progress{min-width:200px}
+.trk-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;max-width:260px}
+.trk-steps span{padding-top:7px;border-top:4px solid var(--border);font-size:11px;font-weight:600;line-height:1.2;color:var(--text-3);white-space:nowrap}
+.trk-steps span.on{border-top-color:var(--brand);color:var(--brand-ink)}
+.trk-deliv{margin-top:6px;max-width:260px;overflow:hidden;text-overflow:ellipsis}
+.trk-status{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 18px;padding:4px 0 14px}
+.trk-status-deliv{display:grid;gap:5px;margin:0;font-size:12px;font-weight:600;color:var(--text-2)}
+#trackerBody .trk-status .trk-delivery{width:250px;height:38px;min-height:38px;font-size:13.5px}
+.trk-checks{display:flex;flex-wrap:wrap;gap:6px}
+.trk-check{display:inline-flex;align-items:center;gap:7px;height:38px;margin:0;padding:0 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface);font-size:13px;font-weight:600;color:var(--text);cursor:pointer}
+.trk-check.on{border-color:#d6ccfb;background:var(--brand-soft);color:var(--brand-ink)}
+.trk-check:has(input:disabled){cursor:default;opacity:.6}
+.trk-check input{margin:0}
 .trk-tracking-link{margin-top:4px}
 .trk-tracking-link a{color:var(--text-2);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;text-decoration:underline;text-decoration-color:var(--border-strong);text-underline-offset:3px}
 .trk-tracking-link a:hover{color:var(--text)}
@@ -605,12 +620,8 @@ table.tracker td.c,table.tracker th.c{width:46px;padding-left:2px;padding-right:
   #trackerBody tr.trk-row>td:nth-child(2){grid-column:5/7}
   #trackerBody tr.trk-row>td:nth-child(3){grid-column:7/11}
   #trackerBody tr.trk-row>td:nth-child(4){grid-column:11/13}
-  #trackerBody tr.trk-row>td:nth-child(5){grid-column:1/4}
-  #trackerBody tr.trk-row>td:nth-child(6){grid-column:4/5}
-  #trackerBody tr.trk-row>td:nth-child(7){grid-column:5/6}
-  #trackerBody tr.trk-row>td:nth-child(8){grid-column:6/7}
-  #trackerBody tr.trk-row>td:nth-child(9){grid-column:7/8}
-  #trackerBody tr.trk-row>td:nth-child(10){grid-column:8/13}
+  #trackerBody tr.trk-row>td:nth-child(5){grid-column:1/8}
+  #trackerBody tr.trk-row>td:nth-child(6){grid-column:8/13}
   #ordersBody tr.trk-row>td:nth-child(1){grid-column:1/3}
   #ordersBody tr.trk-row>td:nth-child(2){grid-column:3/6}
   #ordersBody tr.trk-row>td:nth-child(3){grid-column:6/11}
@@ -633,6 +644,8 @@ table.tracker td.c,table.tracker th.c{width:46px;padding-left:2px;padding-right:
   table.tracker tr.trk-row>td:nth-child(3){grid-row:3;grid-column:1/-1}
   table.tracker tr.trk-row>td.c,table.tracker tr.trk-row>td:last-child{grid-row:4}
   /* Claim Sales: the next-step + Bill buttons get their own full-width row under the ticks. */
+  #trackerBody tr.trk-row>td:nth-child(2){grid-row:2;grid-column:1/-1}
+  #trackerBody tr.trk-row>td:nth-child(5){grid-row:4;grid-column:1/-1;text-align:left}
   #trackerBody tr.trk-row>td:last-child{grid-row:5;grid-column:1/-1}
   #ordersBody tr.trk-row>td:last-child{grid-column:4/6}
 }
@@ -906,6 +919,14 @@ table.tracker td.c,table.tracker th.c{width:48px}
 table.tracker th.c{padding-left:5px;padding-right:5px}
 #ordersBody td .small.muted.trk-collect{max-width:190px}
 #trackerBody td .small.muted.trk-collect{max-width:150px}
+@container trk (max-width:900px){
+  .trk-progress{min-width:0}
+  .trk-steps,.trk-deliv{max-width:none}
+  .trk-steps span{font-size:12px}
+  #trackerBody .trk-status .trk-delivery,.trk-status-deliv{width:100%}
+  .trk-checks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
+  .trk-check{height:42px}
+}
 @media (max-width:600px){
   #orders .tracker-head .panel-controls input[type="date"]{flex:1 1 40%;max-width:none}
   #orders .tracker-head .panel-controls select{flex:1 1 100%}
@@ -943,3 +964,59 @@ table.tracker th.c{padding-left:5px;padding-right:5px}
   .bs-price{max-width:none}
 }
 .bs-btns{align-content:center}
+@container trk (max-width:600px){
+  #trackerBody tr.trk-row>td:nth-child(2){display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px}
+}
+
+/* ---------- packing list ---------- */
+.modal.pack-modal{width:min(1180px,100%);height:min(92vh,1000px);max-height:none;display:flex;flex-direction:column;overflow:hidden}
+.pack-modal>.panel-head .actions{flex-wrap:nowrap}
+.pack-modal>.panel-body{flex:1;overflow:auto;background:var(--bg)}
+.pack-section+.pack-section{margin-top:26px}
+.pack-section h3{display:flex;align-items:center;gap:8px;font-size:16px;font-weight:650}
+.pack-section h3 span{display:inline-grid;place-items:center;min-width:24px;height:22px;padding:0 7px;border-radius:999px;background:var(--brand-soft);color:var(--brand-ink);font-size:12px}
+.pack-section>p{margin:2px 0 12px}
+.pack-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:12px;align-items:start}
+.pack-card{display:flex;flex-direction:column;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface);box-shadow:var(--shadow-xs)}
+.pack-card.ready{border-color:var(--brand);box-shadow:0 0 0 1px var(--brand)}
+.pack-card.done{opacity:.6}
+.pack-card header{display:flex;align-items:flex-start;gap:10px;padding:12px 14px 8px}
+.pack-card header>div{flex:1;min-width:0}
+.pack-card header b{display:block;font-size:14.5px;overflow-wrap:anywhere}
+.pack-card header .small{display:block;overflow-wrap:anywhere}
+.pack-count{flex-shrink:0;padding:3px 9px;border-radius:999px;background:var(--hover);font-size:12.5px;font-weight:700;color:var(--text-2);font-variant-numeric:tabular-nums}
+.pack-card.ready .pack-count,.pack-card.done .pack-count{background:var(--brand-soft);color:var(--brand-ink)}
+.pack-where{margin:0 14px 8px;padding:7px 10px;border-radius:8px;background:var(--hover);font-size:13px;line-height:1.4;color:var(--text-2)}
+.pack-items{margin:0;padding:0 6px;list-style:none}
+.pack-items li+li{border-top:1px solid var(--border)}
+.pack-items label{display:flex;align-items:center;gap:10px;margin:0;padding:7px 8px;font-size:13.5px;font-weight:500;color:var(--text);cursor:pointer}
+.pack-items input{width:20px!important;height:20px;min-height:0;flex-shrink:0;margin:0}
+.pack-items img,.pack-items .trk-noimg{width:30px;height:42px;object-fit:contain;flex-shrink:0;border-radius:3px}
+.pack-items span{flex:1;min-width:0}
+.pack-items input:checked~span{color:var(--text-3);text-decoration:line-through}
+.pack-card footer{display:flex;justify-content:flex-end;padding:10px 14px 12px}
+.pack-card footer .btn{width:100%}
+.pack-done{width:100%;padding:8px;border-radius:8px;background:var(--green-soft);color:var(--green-ink);font-weight:650;text-align:center}
+.pack-done::before{content:'✓ '}
+@media (max-width:640px){
+  .modal-bg#packModal{padding:0}
+  .modal.pack-modal{height:100%;border-radius:0}
+  .pack-items label{padding:10px 8px}
+  .pack-card footer .btn{height:44px}
+}
+@media print{
+  body>*:not(#packModal){display:none!important}
+  #packModal{position:static;display:block;padding:0;background:none;backdrop-filter:none}
+  #packModal .modal{width:100%;height:auto;box-shadow:none;border-radius:0;overflow:visible}
+  #packModal .panel-body{overflow:visible;background:none}
+  #packModal .actions,#packModal footer{display:none}
+  .pack-card{break-inside:avoid;box-shadow:none}
+  .pack-card.done{display:none}
+}
+
+/* "How?" help that stays folded until asked for */
+.howto{display:inline}
+.howto summary{display:inline;list-style:none;cursor:pointer;font-weight:600;color:var(--brand-ink);text-decoration:underline;text-decoration-color:var(--border-strong);text-underline-offset:3px}
+.howto summary::-webkit-details-marker{display:none}
+.howto[open]{display:block;margin-top:6px;padding:8px 10px;border-radius:8px;background:var(--hover);color:var(--text-2)}
+.howto[open] summary{display:block;margin-bottom:4px}
