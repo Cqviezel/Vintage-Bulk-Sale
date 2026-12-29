@@ -41,7 +41,7 @@ code{padding:1px 5px;border-radius:5px;background:var(--hover);border:1px solid 
 :focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 
 /* ---------- layout ---------- */
-.admin-layout{display:grid;grid-template-columns:248px minmax(0,1fr);min-height:100vh}
+.admin-layout{display:grid;grid-template-columns:224px minmax(0,1fr);min-height:100vh}
 .sidebar{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;background:var(--surface);border-right:1px solid var(--border)}
 .brand{display:flex;align-items:center;gap:11px;height:64px;padding:0 18px;border-bottom:1px solid var(--border)}
 .brand img{width:32px;height:32px;border-radius:8px}
@@ -56,12 +56,17 @@ code{padding:1px 5px;border-radius:5px;background:var(--hover);border:1px solid 
 .sidebar-foot{display:grid;gap:2px;padding:12px;border-top:1px solid var(--border)}
 .sidebar-foot a,.sidebar-foot button{display:flex;align-items:center;gap:11px;width:100%;height:36px;padding:0 10px;border:0;border-radius:7px;background:transparent;font-size:13.5px;font-weight:500;color:var(--text-2);text-align:left}
 .sidebar-foot a:hover,.sidebar-foot button:hover{background:var(--hover);color:var(--text)}
-.admin-main{min-width:0;padding:28px 32px 64px;max-width:1360px}
-.admin-tab{display:none}
+/* Fills the space beside the menu, up to a comfortable reading width, centred on big screens. */
+.admin-main{width:100%;min-width:0;max-width:1440px;justify-self:center;padding:24px 28px 64px}
+/* Each page is also the target of its own link (/admin#orders); the margin keeps the browser
+   from scrolling the page down to it on load. */
+.admin-tab{display:none;scroll-margin-top:120px}
 .admin-tab.active{display:block}
 
 /* ---------- page header ---------- */
-.admin-top{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:22px}
+.admin-top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 16px;margin-bottom:20px}
+.admin-top>div:first-child{flex:1 1 300px;min-width:0}
+.admin-top>.actions,.admin-top>.range-toggle{flex:0 0 auto;margin-left:auto}
 .admin-top h1{font-size:24px;font-weight:650;letter-spacing:-.02em}
 .admin-top p{margin-top:4px;font-size:14px;color:var(--text-2)}
 .admin-top p a{color:var(--brand-ink);font-weight:600;text-decoration:underline;text-underline-offset:3px}
@@ -74,6 +79,8 @@ code{padding:1px 5px;border-radius:5px;background:var(--hover);border:1px solid 
 .btn.primary:hover:not(:disabled){background:var(--brand-hover);border-color:var(--brand-hover)}
 .btn.danger{color:var(--red-ink)}
 .btn.danger:hover:not(:disabled){background:var(--red-soft);border-color:#f0d3d0}
+.btn.danger-solid{background:#c2413a;border-color:#c2413a;color:#fff}
+.btn.danger-solid:hover:not(:disabled){background:#a8352f;border-color:#a8352f}
 .btn:disabled{opacity:.5;cursor:not-allowed}
 .close{display:grid;place-items:center;width:34px;height:34px;flex-shrink:0;border:0;border-radius:8px;background:transparent;font-size:20px;line-height:1;color:var(--text-3)}
 .close:hover{background:var(--hover);color:var(--text)}
@@ -126,8 +133,8 @@ td .small{color:var(--text-3)}
 .row-actions button{height:30px;padding:0 10px;border:1px solid var(--border);border-radius:7px;background:var(--surface);font-size:12.5px;font-weight:600;color:var(--text-2);white-space:nowrap}
 .row-actions button:hover:not(:disabled){background:var(--hover);color:var(--text)}
 .row-actions button:disabled{opacity:.4;cursor:not-allowed}
-.row-actions button[data-delete],.row-actions button[data-delete-order],.row-actions button[data-delete-show],.row-actions button[data-delete-promo]{color:var(--red-ink)}
-.row-actions button[data-delete]:hover:not(:disabled),.row-actions button[data-delete-order]:hover:not(:disabled),.row-actions button[data-delete-show]:hover:not(:disabled),.row-actions button[data-delete-promo]:hover:not(:disabled){background:var(--red-soft);border-color:#f0d3d0}
+.row-actions button[data-delete],.row-actions button[data-delete-order],.row-actions button[data-delete-show],.row-actions button[data-delete-promo],.row-actions button[data-delete-review]{color:var(--red-ink)}
+.row-actions button[data-delete]:hover:not(:disabled),.row-actions button[data-delete-order]:hover:not(:disabled),.row-actions button[data-delete-show]:hover:not(:disabled),.row-actions button[data-delete-promo]:hover:not(:disabled),.row-actions button[data-delete-review]:hover:not(:disabled){background:var(--red-soft);border-color:#f0d3d0}
 
 /* ---------- status badges ---------- */
 .status{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;border-radius:6px;font-size:11.5px;font-weight:600;white-space:nowrap;text-transform:capitalize;background:var(--grey-soft);color:var(--grey-ink)}
@@ -167,7 +174,8 @@ input[type="file"]::file-selector-button:hover{background:var(--border)}
 
 /* ---------- notices ---------- */
 .notice{padding:12px 14px;border-radius:10px;border:1px solid #e2daf9;background:var(--brand-soft);color:#43369a;font-size:13px;line-height:1.55}
-.notice.warn{border-color:var(--gold-border);background:var(--gold-soft);color:#86224f}
+/* warn = not set up yet / needs a look (amber); error = something failed (red) */
+.notice.warn{border-color:#f3dba5;background:#fff8e8;color:#7a4a05}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 /* Restore Order window */
 .restore-list{list-style:none;margin:12px 0 0;padding:0;max-height:min(42vh,360px);overflow:auto;border:1px solid var(--border);border-radius:10px}
@@ -286,6 +294,14 @@ input[type="file"]::file-selector-button:hover{background:var(--border)}
 /* ---------- modals ---------- */
 .modal-bg{position:fixed;inset:0;z-index:110;display:none;align-items:center;justify-content:center;padding:16px;background:rgba(30,22,60,.45);backdrop-filter:blur(2px)}
 .modal-bg.show{display:flex}
+/* the "are you sure?" box: above any open modal */
+.ask-bg{position:fixed;inset:0;z-index:130;display:none;align-items:center;justify-content:center;padding:16px;background:rgba(30,22,60,.35)}
+.ask-bg.show{display:flex}
+.modal.ask-modal{width:min(440px,100%);padding:22px 22px 18px}
+.ask-modal h2{font-size:17px;font-weight:650;line-height:1.35;letter-spacing:-.01em}
+.ask-body{margin-top:8px;font-size:14px;line-height:1.55;color:var(--text-2);white-space:pre-line}
+.ask-modal input{width:100%;margin-top:14px}
+.ask-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
 .modal{width:min(820px,100%);max-height:92vh;overflow:auto;border-radius:16px;background:var(--surface);box-shadow:var(--shadow-lg)}
 .modal>.panel-head{position:sticky;top:0;z-index:5;background:var(--surface)}
 .modal>.panel-head h2{font-size:17px}
@@ -321,19 +337,37 @@ input[type="file"]::file-selector-button:hover{background:var(--border)}
 .bill-order{display:inline-flex;align-items:center}
 
 /* ---------- claim sale tracker ---------- */
-.tracker-stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-bottom:16px}
-.stat-btn{text-align:left;cursor:pointer;transition:border-color .15s,box-shadow .15s}
-.stat-btn:hover{border-color:var(--border-strong)}
-.stat-btn.on{border-color:var(--brand);box-shadow:0 0 0 1px var(--brand)}
-.stat-btn em{display:block;margin-top:4px;font-style:normal;font-size:12px;color:var(--text-3)}
-.tracker-head{align-items:center}
-.tracker-filter{flex-wrap:wrap}
-.tracker-filter button{height:32px;padding:0 11px;font-size:13px}
-table.tracker td{padding:10px 9px}
-table.tracker th{padding:0 9px}
+/* The count cards above Orders and Claim Sales double as quick filters: kept short so the
+   list itself starts higher up the screen. */
+.tracker-stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.tracker-stats .stat{padding:11px 14px;font:inherit;color:inherit}
+.tracker-stats .stat strong{margin-top:3px;font-size:21px}
+.stat-btn{text-align:left;cursor:pointer;transition:border-color .15s,box-shadow .15s,background .15s}
+.stat-btn:hover{border-color:var(--border-strong);background:var(--subtle)}
+.stat-btn.on{border-color:var(--brand);box-shadow:0 0 0 1px var(--brand);background:var(--brand-soft)}
+.stat-btn.on span{color:var(--brand-ink)}
+.stat-btn em{display:block;margin-top:1px;font-style:normal;font-size:12px;color:var(--text-3)}
+.tracker-head{align-items:center;padding:12px 16px}
+/* Filters as a row of pills: they wrap neatly onto a second line on a narrow screen. */
+.tracker-filter{flex-wrap:wrap;gap:6px;padding:0;background:none;border:0;border-radius:0}
+.tracker-filter button{flex-shrink:0;height:32px;padding:0 11px;gap:6px;border:1px solid var(--border);border-radius:999px;background:var(--surface);font-size:13px;white-space:nowrap}
+.tracker-filter button:hover{border-color:var(--border-strong);color:var(--text)}
+.tracker-filter button.active{border-color:var(--brand);background:var(--brand);color:#fff;box-shadow:none}
+.tracker-filter button span{height:19px;min-width:20px;border:0;background:var(--hover);color:var(--text-2)}
+.tracker-filter button.active span{background:rgba(255,255,255,.22);color:#fff}
+.tracker-head .panel-controls{flex:1 1 100%;justify-content:flex-start}
+.tracker-head .panel-controls input[type="search"]{flex:1 1 220px;max-width:none}
+table.tracker td{padding:10px 7px}
+table.tracker th{padding:0 7px}
+table.tracker td:first-child,table.tracker th:first-child{padding-left:16px}
+table.tracker td:last-child,table.tracker th:last-child{padding-right:16px}
 table.tracker .c{text-align:center;width:64px}
+table.tracker th.c{font-size:10.5px;letter-spacing:.02em}
 table.tracker .r{text-align:right}
-.trk-buyer{display:flex;align-items:center;gap:10px;min-width:150px}
+/* Money notes under a total ("incl. $2.50 mailing") wrap instead of widening the column. */
+table.tracker td.r>.small.muted{white-space:normal;max-width:96px;margin-left:auto;line-height:1.3}
+table.tracker .bill-avatar{width:30px;height:30px;font-size:13px}
+.trk-buyer{display:flex;align-items:center;gap:8px;min-width:150px}
 .trk-buyer>div{min-width:0}
 .trk-buyer>div b,.trk-buyer>div>span{display:block;white-space:nowrap;max-width:130px;overflow:hidden;text-overflow:ellipsis}
 .trk-buyer a{color:var(--brand-ink)}
@@ -353,8 +387,7 @@ th.sortable[data-dir="up"]::after{content:" ↑"}
 .tick{width:18px!important;height:18px;cursor:pointer}
 .tick:disabled{cursor:default;opacity:.5}
 .trk-row.cancelled td{color:var(--text-3);text-decoration:line-through}
-#trackerFilter button[data-filter="done"]{margin-left:8px;border-left:1px solid var(--border);border-radius:0 7px 7px 0}
-#trackerFilter button[data-filter="done"].active{border-left-color:transparent;border-radius:7px}
+#trackerFilter button[data-filter="done"]{margin-left:10px}
 .trk-row.open td{background:var(--subtle)}
 .row-toggle{height:30px;padding:0 12px;border:1px solid var(--border);border-radius:7px;background:var(--surface);font-size:12.5px;font-weight:600;color:var(--text-2)}
 .row-toggle:hover{background:var(--hover);color:var(--text)}
@@ -375,15 +408,30 @@ tr.trk-detail:hover td{background:var(--subtle)}
 .tracking-row input{flex:1;min-width:0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.02em}
 .tracking-row .btn{flex-shrink:0}
 .trk-tracking{margin-top:14px}
+/* Claim Sales: the order's steps as a progress line, and its details panel */
+#trackerBody tr.trk-row{cursor:pointer}
+.trk-progress{min-width:200px}
+.trk-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;max-width:260px}
+.trk-steps span{padding-top:7px;border-top:4px solid var(--border);font-size:11px;font-weight:600;line-height:1.2;color:var(--text-3);white-space:nowrap}
+.trk-steps span.on{border-top-color:var(--brand);color:var(--brand-ink)}
+.trk-deliv{margin-top:6px;max-width:260px;overflow:hidden;text-overflow:ellipsis}
+.trk-status{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 18px;padding:4px 0 14px}
+.trk-status-deliv{display:grid;gap:5px;margin:0;font-size:12px;font-weight:600;color:var(--text-2)}
+#trackerBody .trk-status .trk-delivery{width:250px;height:38px;min-height:38px;font-size:13.5px}
+.trk-checks{display:flex;flex-wrap:wrap;gap:6px}
+.trk-check{display:inline-flex;align-items:center;gap:7px;height:38px;margin:0;padding:0 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface);font-size:13px;font-weight:600;color:var(--text);cursor:pointer}
+.trk-check.on{border-color:#d6ccfb;background:var(--brand-soft);color:var(--brand-ink)}
+.trk-check:has(input:disabled){cursor:default;opacity:.6}
+.trk-check input{margin:0}
 .trk-tracking-link{margin-top:4px}
 .trk-tracking-link a{color:var(--text-2);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;text-decoration:underline;text-decoration-color:var(--border-strong);text-underline-offset:3px}
 .trk-tracking-link a:hover{color:var(--text)}
 /* next-step button, selection, bulk bar, overdue flags */
-.trk-actions{display:flex;flex-direction:column;align-items:stretch;gap:5px;min-width:112px;white-space:nowrap}
+.trk-actions{display:flex;flex-direction:column;align-items:stretch;gap:5px;min-width:104px;white-space:nowrap}
 .trk-actions .row-toggle{height:28px}
 .trk-actions>.small{text-align:center}
 .trk-next{height:30px;padding:0 10px;font-size:12.5px}
-table.tracker td.c,table.tracker th.c{width:50px;padding-left:3px;padding-right:3px}
+table.tracker td.c,table.tracker th.c{width:46px;padding-left:2px;padding-right:2px}
 #trackerBody .trk-delivery{width:112px}
 .trk-pick{width:18px!important;height:18px;min-height:0;flex-shrink:0;cursor:pointer}
 .trk-all{display:inline-flex;align-items:center;gap:8px;margin:0;font:inherit;color:inherit;cursor:pointer}
@@ -394,7 +442,8 @@ table.tracker td.c,table.tracker th.c{width:50px;padding-left:3px;padding-right:
 .trk-bulk{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 16px;border-bottom:1px solid var(--border);background:var(--brand-soft)}
 .trk-bulk>b{margin-right:auto;color:var(--brand-ink)}
 .trk-bulk .btn{height:34px}
-@media (max-width:1100px){.tracker-stats{grid-template-columns:repeat(3,minmax(0,1fr))}.trk-detail-grid{grid-template-columns:1fr}}
+@media (max-width:1100px){.trk-detail-grid{grid-template-columns:1fr}}
+@media (max-width:900px){.tracker-stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:600px){.tracker-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 /* ---------- orders ---------- */
@@ -501,7 +550,6 @@ table.tracker td.c,table.tracker th.c{width:50px;padding-left:3px;padding-right:
 }
 @media (max-width:860px){
   .admin-layout{grid-template-columns:minmax(0,1fr)}
-  .table-wrap table{min-width:720px}
   td{white-space:nowrap}
   .sidebar{position:sticky;top:0;z-index:40;height:auto;border-right:0;border-bottom:1px solid var(--border)}
   .brand{height:56px}
@@ -515,6 +563,8 @@ table.tracker td.c,table.tracker th.c{width:50px;padding-left:3px;padding-right:
   .sidebar-foot a,.sidebar-foot button{width:36px;justify-content:center;padding:0}
   .admin-main{padding:20px 16px 48px}
   .admin-top{flex-direction:column;align-items:flex-start}
+  .admin-top>div:first-child{flex:0 0 auto}
+  .admin-top>.actions,.admin-top>.range-toggle{margin-left:0;max-width:100%}
   .form-grid,.order-detail-grid{grid-template-columns:1fr}
   .full{grid-column:auto}
   .api-actions{grid-template-columns:1fr 1fr}
@@ -524,27 +574,22 @@ table.tracker td.c,table.tracker th.c{width:50px;padding-left:3px;padding-right:
   .stats{grid-template-columns:1fr 1fr}
 }
 
-/* ---------- phones: Orders + Claim Sales trackers as stacked cards ----------
-   Each row becomes a card: who + total, sale/order + delivery, the cards, then a row of
-   labelled ticks (names from data-label) and the Bill / View button. Desktop is unchanged. */
-@media (max-width:700px){
+/* ---------- Orders + Claim Sales: stacked cards when the table doesn't fit ----------
+   Measured on the table's own width (a container query), not the screen's, so a small
+   laptop gets cards too instead of a table that scrolls sideways. Each row becomes a card:
+   who + total, sale/order + delivery, the cards, then a row of labelled ticks (names from
+   data-label) and the Bill / View button. */
+.trk-wrap{container:trk/inline-size}
+@container trk (max-width:900px){
   .table-wrap table.tracker{min-width:0}
   table.tracker,table.tracker tbody,table.tracker tr,table.tracker tbody td{display:block}
   table.tracker thead{display:none}
   table.tracker td,table.tracker td .small.muted{white-space:normal}
-  table.tracker tr.trk-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) auto;gap:10px 6px;align-items:center;padding:14px 16px;border-bottom:1px solid var(--border)}
+  table.tracker tr.trk-row{display:grid;gap:10px 6px;align-items:center;padding:14px 16px;border-bottom:1px solid var(--border)}
   table.tracker tbody tr:last-child{border-bottom:0}
   table.tracker tr.trk-row.open{background:var(--subtle);border-bottom:0}
   table.tracker tr.trk-detail{background:var(--subtle);border-bottom:1px solid var(--border)}
   table.tracker tr.trk-row>td{min-width:0;padding:0;border:0;background:none}
-  table.tracker tr.trk-row>td:nth-child(1){grid-row:1;grid-column:1/5}
-  table.tracker tr.trk-row>td:nth-child(4){grid-row:1;grid-column:5}
-  table.tracker tr.trk-row>td:nth-child(2){grid-row:2;grid-column:1/4}
-  table.tracker tr.trk-row>td:nth-child(5){grid-row:2;grid-column:4/6;text-align:right}
-  table.tracker tr.trk-row>td:nth-child(3){grid-row:3;grid-column:1/-1}
-  table.tracker tr.trk-row>td.c,table.tracker tr.trk-row>td:last-child{grid-row:4}
-  /* Claim Sales: the next-step + Bill buttons get their own full-width row under the ticks. */
-  #trackerBody tr.trk-row>td:last-child{grid-row:5;grid-column:1/-1}
   #trackerBody .trk-actions{flex-direction:row;min-width:0}
   #trackerBody .trk-actions>*{flex:1 1 0}
   #trackerBody .trk-delivery{width:100%}
@@ -552,21 +597,63 @@ table.tracker td.c,table.tracker th.c{width:50px;padding-left:3px;padding-right:
   #trackerBody .trk-actions>.small{text-align:center}
   .trk-next{height:40px;font-size:14px}
   .trk-pick{width:22px!important;height:22px}
-  .trk-bulk>b{flex:1 0 100%}
-  .trk-bulk .btn{flex:1 1 auto;height:38px}
-  #ordersBody tr.trk-row>td:last-child{grid-column:4/6}
   table.tracker tr.trk-row>td.c{display:flex;flex-direction:column;align-items:center;gap:5px;width:auto;padding:7px 2px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface)}
   table.tracker tr.trk-row>td.c::before{content:attr(data-label);font-size:10.5px;font-weight:600;line-height:1.2;color:var(--text-3)}
   table.tracker .tick{width:24px!important;height:24px}
   .trk-buyer{min-width:0}
+  table.tracker .bill-avatar{width:34px;height:34px}
   .trk-buyer>div b,.trk-buyer>div>span,.trk-sale{white-space:normal}
   .trk-buyer>div b,.trk-buyer>div>span{max-width:none;overflow-wrap:anywhere}
   .trk-cards,.ord-items{max-width:none}
   .trk-delivery{width:100%;height:38px;min-height:38px}
-  .row-actions button,.row-toggle{height:36px;padding:0 14px}
   table.tracker tr.trk-detail td{padding:4px 16px 16px;white-space:normal}
   .trk-unclaim{width:32px;height:32px}
   .trk-detail .bill-actions .btn{flex:1 1 auto}
+}
+/* Mid-size (small laptop, tablet): two lines per order. Line 1 who, sale, cards, total;
+   line 2 delivery, the ticks and the buttons. */
+@container trk (min-width:601px) and (max-width:900px){
+  table.tracker tr.trk-row{grid-template-columns:repeat(12,minmax(0,1fr));gap:10px 8px}
+  table.tracker tr.trk-row>td{grid-row:1}
+  table.tracker tr.trk-row>td:nth-child(n+5){grid-row:2}
+  #trackerBody tr.trk-row>td:nth-child(1){grid-column:1/5}
+  #trackerBody tr.trk-row>td:nth-child(2){grid-column:5/7}
+  #trackerBody tr.trk-row>td:nth-child(3){grid-column:7/11}
+  #trackerBody tr.trk-row>td:nth-child(4){grid-column:11/13}
+  #trackerBody tr.trk-row>td:nth-child(5){grid-column:1/8}
+  #trackerBody tr.trk-row>td:nth-child(6){grid-column:8/13}
+  #ordersBody tr.trk-row>td:nth-child(1){grid-column:1/3}
+  #ordersBody tr.trk-row>td:nth-child(2){grid-column:3/6}
+  #ordersBody tr.trk-row>td:nth-child(3){grid-column:6/11}
+  #ordersBody tr.trk-row>td:nth-child(4){grid-column:11/13}
+  #ordersBody tr.trk-row>td:nth-child(5){grid-column:1/5}
+  #ordersBody tr.trk-row>td:nth-child(6){grid-column:5/6}
+  #ordersBody tr.trk-row>td:nth-child(7){grid-column:6/7}
+  #ordersBody tr.trk-row>td:nth-child(8){grid-column:7/8}
+  #ordersBody tr.trk-row>td:nth-child(9){grid-column:8/13}
+  #ordersBody .row-actions{justify-content:flex-end}
+  #trackerBody .trk-actions .trk-next,#trackerBody .trk-actions .row-toggle{height:38px}
+}
+/* Phones: who + total, sale + delivery, the cards, the ticks, then the buttons. */
+@container trk (max-width:600px){
+  table.tracker tr.trk-row{grid-template-columns:repeat(4,minmax(0,1fr)) auto}
+  table.tracker tr.trk-row>td:nth-child(1){grid-row:1;grid-column:1/5}
+  table.tracker tr.trk-row>td:nth-child(4){grid-row:1;grid-column:5}
+  table.tracker tr.trk-row>td:nth-child(2){grid-row:2;grid-column:1/4}
+  table.tracker tr.trk-row>td:nth-child(5){grid-row:2;grid-column:4/6;text-align:right}
+  table.tracker tr.trk-row>td:nth-child(3){grid-row:3;grid-column:1/-1}
+  table.tracker tr.trk-row>td.c,table.tracker tr.trk-row>td:last-child{grid-row:4}
+  /* Claim Sales: the next-step + Bill buttons get their own full-width row under the ticks. */
+  #trackerBody tr.trk-row>td:nth-child(2){grid-row:2;grid-column:1/-1}
+  #trackerBody tr.trk-row>td:nth-child(5){grid-row:4;grid-column:1/-1;text-align:left}
+  #trackerBody tr.trk-row>td:last-child{grid-row:5;grid-column:1/-1}
+  #ordersBody tr.trk-row>td:last-child{grid-column:4/6}
+}
+/* Touch sizes on phones, for the controls outside the tables too. */
+@media (max-width:700px){
+  .trk-bulk>b{flex:1 0 100%}
+  .trk-bulk .btn{flex:1 1 auto;height:38px}
+  .row-actions button,.row-toggle{height:36px;padding:0 14px}
 }
 
 /* Settings > Store Credit: manual adjust row and balances */
@@ -581,7 +668,7 @@ table.tracker td.c,table.tracker th.c{width:50px;padding-left:3px;padding-right:
 .hub-checks{margin:8px 0 0;padding:0;list-style:none;display:grid;gap:4px;font-size:13px}
 .hub-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .hub-actions p{flex-basis:100%}
-.tg-stats{padding:0 16px 16px}
+.tg-stats{padding:16px;margin-bottom:0}
 
 /* Trade Shows: the self-collect link */
 #collectLinkBox{padding:16px 20px}
@@ -611,21 +698,28 @@ kbd{display:inline-block;padding:1px 6px;border:1px solid var(--border);border-b
 /* ---------- Today ---------- */
 .today-h{margin:4px 0 12px;font-size:15px;font-weight:650;letter-spacing:-.01em}
 .today-h ~ .today-h{margin-top:26px}
-.todo-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
-.todo-card{display:flex;align-items:center;gap:14px;padding:14px 16px;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface);box-shadow:var(--shadow-xs);text-align:left;transition:border-color .15s,box-shadow .15s}
-.todo-card:hover{border-color:var(--brand);box-shadow:0 0 0 1px var(--brand)}
-.todo-card strong{flex-shrink:0;min-width:44px;font-size:26px;font-weight:700;line-height:1;letter-spacing:-.02em;color:var(--brand-ink);font-variant-numeric:tabular-nums}
-.todo-card>span{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
-.todo-card>span b{font-size:14px}
-.todo-card .i{flex-shrink:0;width:18px;height:18px;color:var(--text-3)}
-.todo-card.warn{border-color:#f0d3d0;background:var(--red-soft)}
-.todo-card.warn strong{color:var(--red-ink)}
-.todo-empty{grid-column:1/-1;padding:18px 20px;border:1px dashed var(--border-strong);border-radius:var(--radius-lg);background:var(--surface);color:var(--text-2)}
-.todo-empty b{color:var(--brand-ink)}
-.todo-notes{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px}
+/* Today: one card per side of the business, its jobs listed in the order they happen */
+.todo-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:16px;align-items:start}
+.todo-group{display:flex;flex-direction:column;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface);box-shadow:var(--shadow-xs);overflow:hidden}
+.todo-group-head{display:flex;align-items:baseline;gap:10px;padding:14px 18px 12px}
+.todo-group-head h3{font-size:15px;font-weight:650}
+.todo-group-head a{margin-left:auto;font-size:13px;font-weight:600;color:var(--brand-ink)}
+.todo-group-head a:hover{text-decoration:underline;text-underline-offset:3px}
+.todo-row{display:flex;align-items:center;gap:14px;width:100%;padding:12px 18px;border:0;border-top:1px solid var(--border);background:none;text-align:left;font:inherit;color:inherit;transition:background .15s}
+button.todo-row:hover{background:var(--brand-soft)}
+.todo-row strong{flex-shrink:0;min-width:40px;font-size:24px;font-weight:700;line-height:1;letter-spacing:-.02em;color:var(--brand-ink);font-variant-numeric:tabular-nums}
+.todo-row>span{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.todo-row>span b{font-size:14px}
+.todo-row .i{flex-shrink:0;width:18px;height:18px;color:var(--text-3)}
+.todo-row.warn{background:var(--red-soft)}
+.todo-row.warn strong{color:var(--red-ink)}
+.todo-row.done strong{font-size:18px;color:var(--green-ink)}
+.todo-row.done>span b{font-weight:500;color:var(--text-2)}
+.todo-group .todo-notes{padding:12px 18px;border-top:1px solid var(--border);background:var(--hover)}
+.todo-notes{display:flex;flex-wrap:wrap;gap:8px}
 .todo-note{height:32px;padding:0 12px;border:1px solid var(--border);border-radius:999px;background:var(--surface);font-size:13px;font-weight:500;color:var(--text-2)}
 .todo-note:hover{border-color:var(--border-strong);color:var(--text)}
-.today-alerts{display:grid;gap:8px;margin-top:14px}
+.today-alerts{display:grid;gap:8px;margin:0 0 20px}
 .today-alerts:empty{display:none}
 .today-alert a{font-weight:600;text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
 
@@ -669,9 +763,9 @@ body.has-save-bar .admin-main{padding-bottom:110px}
 
 /* ---------- Candy headings: Fredoka for titles and big numbers, as on the storefront ---------- */
 .brand b,.admin-top h1,.panel-head h2,.section-intro h3,.modal .panel-head h2,.today-h,
-.stat strong,.todo-card strong,.login-card h1{font-family:var(--display);font-weight:600;letter-spacing:0}
+.stat strong,.todo-row strong,.login-card h1{font-family:var(--display);font-weight:600;letter-spacing:0}
 .admin-top h1{font-size:27px}
-.stat strong,.todo-card strong{font-weight:600}
+.stat strong,.todo-row strong{font-weight:600}
 
 /* ---------- Claim Sales → Holding: one row per buyer ---------- */
 tr.trk-group>td{padding:0;background:var(--surface)}
@@ -686,7 +780,8 @@ tr.trk-group+tr.trk-row td{border-top:0}
 .hold-tags{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
 .hold-total{font-family:var(--display);font-weight:600;font-size:15px;font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
 .hold-main .row-toggle{display:inline-flex;align-items:center}
-@media (max-width:860px){
+/* Narrow table (stacked cards): name + total, then the facts and tags underneath. */
+@container trk (max-width:900px){
   .hold-group{align-items:flex-start;padding:12px}
   .hold-main{grid-template-columns:minmax(0,1fr) auto;gap:6px 10px}
   .hold-who{grid-column:1}
@@ -771,7 +866,6 @@ tr.hold-filter-row>td{padding:10px 16px;background:var(--subtle)}
 .bs-inline{display:flex;align-items:center;gap:8px;font-weight:400}
 .bs-inline input{width:100px}
 .bs-actions{display:flex;justify-content:flex-end;gap:10px;margin:20px 0 40px}
-.btn.danger{color:#b42318;border-color:#f1c4c0}
 label.btn.disabled{opacity:.5;pointer-events:none}
 .bs-photos{display:grid;gap:4px;justify-items:start;align-content:start}
 .bs-photos.two{grid-template-columns:72px 72px}
@@ -804,3 +898,125 @@ label.btn.disabled{opacity:.5;pointer-events:none}
 .sl-empty{padding:8px 2px}
 .sl-picked{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px;border:1px solid var(--brand);border-radius:12px;background:var(--brand-soft, #f4f0ff)}
 .sl-picked img{width:48px;height:67px;object-fit:cover;border-radius:6px}
+
+/* ---------- overhaul: page rhythm ---------- */
+/* Analytics has six headline numbers: one row of six, or two rows of three, never 5 + 1. */
+#analytics>.stats{grid-template-columns:repeat(6,minmax(0,1fr))}
+@media (max-width:1180px){#analytics>.stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:600px){#analytics>.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Claim Sales table on a wide screen: the tick box already marks each row, so the letter
+   circle goes and its room goes to the totals. It comes back in the stacked cards. */
+#trackerBody .trk-buyer .bill-avatar{display:none}
+@container trk (max-width:900px){#trackerBody .trk-buyer .bill-avatar{display:grid}}
+table.tracker td.c,table.tracker th.c{width:48px}
+/* Phones: the count cards become one row you swipe through, and the search box is full width. */
+@media (max-width:600px){
+  .tracker-stats{display:grid;grid-auto-flow:column;grid-template-columns:none;grid-auto-columns:minmax(132px,40%);overflow-x:auto;scrollbar-width:none;margin:0 -16px 14px;padding:0 16px 2px;scroll-padding:0 16px}
+  .tracker-stats::-webkit-scrollbar{display:none}
+  .tracker-head .panel-controls{flex-basis:100%;justify-content:stretch}
+  .tracker-head .panel-controls input[type="search"]{max-width:none;flex-basis:100%}
+}
+table.tracker th.c{padding-left:5px;padding-right:5px}
+#ordersBody td .small.muted.trk-collect{max-width:190px}
+#trackerBody td .small.muted.trk-collect{max-width:150px}
+@container trk (max-width:900px){
+  .trk-progress{min-width:0}
+  .trk-steps,.trk-deliv{max-width:none}
+  .trk-steps span{font-size:12px}
+  #trackerBody .trk-status .trk-delivery,.trk-status-deliv{width:100%}
+  .trk-checks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
+  .trk-check{height:42px}
+}
+@media (max-width:600px){
+  #orders .tracker-head .panel-controls input[type="date"]{flex:1 1 40%;max-width:none}
+  #orders .tracker-head .panel-controls select{flex:1 1 100%}
+}
+
+/* ---------- Products list: stacked rows when the table doesn't fit ---------- */
+.inv-meta{display:none}
+.inv-wrap{container:inv/inline-size}
+@container inv (max-width:720px){
+  #inventoryListView table{min-width:0}
+  #inventoryListView table,#inventoryListView tbody{display:block}
+  #inventoryListView thead{display:none}
+  #inventoryListView tr.inv-row{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:2px 12px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--border)}
+  #inventoryListView tbody tr.inv-row:last-child{border-bottom:0}
+  #inventoryListView tr.inv-row>td{padding:0;border:0;background:none;white-space:normal}
+  #inventoryListView .inv-img{grid-row:1/3;align-self:start}
+  #inventoryListView .inv-name{grid-column:2;grid-row:1/3;font-weight:600}
+  #inventoryListView .inv-name .small{font-weight:400}
+  #inventoryListView .inv-meta{display:block;margin-top:2px}
+  #inventoryListView .inv-col{display:none}
+  #inventoryListView .inv-price{grid-column:3;grid-row:1;text-align:right;font-weight:700}
+  #inventoryListView .inv-status{grid-column:3;grid-row:2;text-align:right}
+  #inventoryListView .inv-actions{grid-column:1/-1;grid-row:3;margin-top:10px}
+  #inventoryListView .inv-actions .row-actions{flex-wrap:wrap}
+  #inventoryListView .inv-actions .row-actions button{flex:1 1 auto;height:36px}
+}
+
+/* ---------- Post a Sale: every card lines up ---------- */
+/* Name and price share a line; the buttons get a fixed column ("Back of 2" wraps under the
+   arrows) so the name boxes are the same width on every card. */
+@media (min-width:641px){
+  .bs-card{grid-template-columns:28px 148px minmax(0,1fr) 212px}
+  .bs-fields{grid-template-columns:minmax(0,1fr) 132px;column-gap:10px;align-items:center}
+  .bs-fields>.bs-miss,.bs-fields>.bs-sug{grid-column:1/-1}
+  .bs-price{max-width:none}
+}
+.bs-btns{align-content:center}
+@container trk (max-width:600px){
+  #trackerBody tr.trk-row>td:nth-child(2){display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px}
+}
+
+/* ---------- packing list ---------- */
+.modal.pack-modal{width:min(1180px,100%);height:min(92vh,1000px);max-height:none;display:flex;flex-direction:column;overflow:hidden}
+.pack-modal>.panel-head .actions{flex-wrap:nowrap}
+.pack-modal>.panel-body{flex:1;overflow:auto;background:var(--bg)}
+.pack-section+.pack-section{margin-top:26px}
+.pack-section h3{display:flex;align-items:center;gap:8px;font-size:16px;font-weight:650}
+.pack-section h3 span{display:inline-grid;place-items:center;min-width:24px;height:22px;padding:0 7px;border-radius:999px;background:var(--brand-soft);color:var(--brand-ink);font-size:12px}
+.pack-section>p{margin:2px 0 12px}
+.pack-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:12px;align-items:start}
+.pack-card{display:flex;flex-direction:column;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--surface);box-shadow:var(--shadow-xs)}
+.pack-card.ready{border-color:var(--brand);box-shadow:0 0 0 1px var(--brand)}
+.pack-card.done{opacity:.6}
+.pack-card header{display:flex;align-items:flex-start;gap:10px;padding:12px 14px 8px}
+.pack-card header>div{flex:1;min-width:0}
+.pack-card header b{display:block;font-size:14.5px;overflow-wrap:anywhere}
+.pack-card header .small{display:block;overflow-wrap:anywhere}
+.pack-count{flex-shrink:0;padding:3px 9px;border-radius:999px;background:var(--hover);font-size:12.5px;font-weight:700;color:var(--text-2);font-variant-numeric:tabular-nums}
+.pack-card.ready .pack-count,.pack-card.done .pack-count{background:var(--brand-soft);color:var(--brand-ink)}
+.pack-where{margin:0 14px 8px;padding:7px 10px;border-radius:8px;background:var(--hover);font-size:13px;line-height:1.4;color:var(--text-2)}
+.pack-items{margin:0;padding:0 6px;list-style:none}
+.pack-items li+li{border-top:1px solid var(--border)}
+.pack-items label{display:flex;align-items:center;gap:10px;margin:0;padding:7px 8px;font-size:13.5px;font-weight:500;color:var(--text);cursor:pointer}
+.pack-items input{width:20px!important;height:20px;min-height:0;flex-shrink:0;margin:0}
+.pack-items img,.pack-items .trk-noimg{width:30px;height:42px;object-fit:contain;flex-shrink:0;border-radius:3px}
+.pack-items span{flex:1;min-width:0}
+.pack-items input:checked~span{color:var(--text-3);text-decoration:line-through}
+.pack-card footer{display:flex;justify-content:flex-end;padding:10px 14px 12px}
+.pack-card footer .btn{width:100%}
+.pack-done{width:100%;padding:8px;border-radius:8px;background:var(--green-soft);color:var(--green-ink);font-weight:650;text-align:center}
+.pack-done::before{content:'✓ '}
+@media (max-width:640px){
+  .modal-bg#packModal{padding:0}
+  .modal.pack-modal{height:100%;border-radius:0}
+  .pack-items label{padding:10px 8px}
+  .pack-card footer .btn{height:44px}
+}
+@media print{
+  body>*:not(#packModal){display:none!important}
+  #packModal{position:static;display:block;padding:0;background:none;backdrop-filter:none}
+  #packModal .modal{width:100%;height:auto;box-shadow:none;border-radius:0;overflow:visible}
+  #packModal .panel-body{overflow:visible;background:none}
+  #packModal .actions,#packModal footer{display:none}
+  .pack-card{break-inside:avoid;box-shadow:none}
+  .pack-card.done{display:none}
+}
+
+/* "How?" help that stays folded until asked for */
+.howto{display:inline}
+.howto summary{display:inline;list-style:none;cursor:pointer;font-weight:600;color:var(--brand-ink);text-decoration:underline;text-decoration-color:var(--border-strong);text-underline-offset:3px}
+.howto summary::-webkit-details-marker{display:none}
+.howto[open]{display:block;margin-top:6px;padding:8px 10px;border-radius:8px;background:var(--hover);color:var(--text-2)}
+.howto[open] summary{display:block;margin-bottom:4px}
