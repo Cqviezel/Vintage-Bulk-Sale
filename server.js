@@ -18,7 +18,6 @@ const publicRoutes = require('./src/routes/public');
 const { router: customerRoutes } = require('./src/routes/customer');
 const adminRoutes = require('./src/routes/admin');
 const claimSale = require('./src/claimSale');
-const csiTracker = require('./src/csiTracker');
 const reservations = require('./src/reservations');
 const cardImages = require('./src/cardImages');
 
@@ -485,10 +484,6 @@ const server = app.listen(PORT, HOST, () => {
   if (telegramUserbot2.isConfigured()) {
     telegramUserbot2.start().catch((err) => console.error('[telegram] userbot2 login failed:', err.message));
   }
-  // CoolStuffInc stock tracker: scans hourly and posts changes to its own topic.
-  // Only runs when TELEGRAM_TOPIC_CSI_TRACKER is set.
-  csiTracker.startAutoRun();
-
   // Cancels online shop orders left unpaid past Settings → Reservation Minutes.
   reservations.start();
 });
@@ -501,7 +496,6 @@ async function shutdown(signal) {
   telegram.stopPolling();
   telegramUserbot.stop().catch(() => {});
   telegramUserbot2.stop().catch(() => {});
-  csiTracker.stop();
   reservations.stop();
   await telegram.flushRestocks().catch((err) => console.error('[telegram] flush on shutdown failed:', err.message));
   server.close(() => {
